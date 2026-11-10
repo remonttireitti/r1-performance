@@ -41,6 +41,18 @@ object R1Colors {
     val Warning = Color(0xFFC2410C)
     val Danger = Color(0xFFDC2626)
 
+    /** Tilojen taustavärit ("pillerit"). */
+    val OkBg = Color(0xFFE7F6EC)
+    val WarnBg = Color(0xFFFDF1DC)
+    val BadBg = Color(0xFFFDECEC)
+
+    /** Tumma otsikko- ja navigointialue. */
+    val Header = Color(0xFF12263F)
+    val HeaderSub = Color(0xFF9DB4CE)
+    val HeaderText = Color(0xFFFFFFFF)
+    val HeaderTextSoft = Color(0xFFCBD5E1)
+    val HeaderSurface = Color(0xFF1B3355)
+
     /** Kylmäpiirin värit (kaavion osalta). */
     val Suction = Color(0xFF2563EB)
     val Discharge = Color(0xFFDC2626)

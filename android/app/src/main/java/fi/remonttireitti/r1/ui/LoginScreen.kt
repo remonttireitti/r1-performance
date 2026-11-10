@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -50,26 +51,35 @@ fun LoginScreen(
     var password by remember { mutableStateOf("") }
 
     Box(
-        modifier = Modifier.fillMaxSize().background(R1Colors.BgPage),
+        modifier = Modifier.fillMaxSize().background(R1Colors.Header),
         contentAlignment = Alignment.Center,
     ) {
         Card(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = R1Colors.BgSurface),
-            border = androidx.compose.foundation.BorderStroke(1.dp, R1Colors.Border),
             modifier = Modifier.width(420.dp).padding(24.dp),
         ) {
             Column(modifier = Modifier.padding(28.dp)) {
-                Text(
-                    "R1 Mittari",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = R1Colors.Primary,
-                )
-                Text(
-                    "Kirjaudu bc-smartappiin",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = R1Colors.TextMuted,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(R1Colors.BgMuted)
+                        .padding(16.dp),
+                ) {
+                    Column {
+                        Text(
+                            "R1 Mittari",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = R1Colors.Primary,
+                        )
+                        Text(
+                            "Kirjaudu bc-smartappiin",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = R1Colors.TextMuted,
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(20.dp))
 

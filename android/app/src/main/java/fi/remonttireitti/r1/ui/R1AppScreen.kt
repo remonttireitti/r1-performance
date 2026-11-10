@@ -128,65 +128,123 @@ fun R1AppScreen(
 
     Row(modifier = Modifier.fillMaxSize().background(R1Colors.BgPage)) {
         Sidebar(state = state, tab = tab, onTabChange = { tab = it }, onLogout = onLogout)
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            when (tab) {
-                AppTab.Measurement -> {
-                    MeasurementPanel(
+        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            TopBar(state = state, tab = tab)
+            Column(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                when (tab) {
+                    AppTab.Measurement -> {
+                        MeasurementPanel(
+                            state = state,
+                            onStart = onStartMeasurement,
+                            onStop = onStopMeasurement,
+                        )
+                        ChargePanel(
+                            state = state,
+                            onScaleWeightChange = onScaleWeightChange,
+                            onScaleZeroChange = onScaleZeroChange,
+                            onChargeChange = onChargeChange,
+                        )
+                    }
+                    AppTab.Sensors -> ProbePanel(
                         state = state,
-                        onStart = onStartMeasurement,
-                        onStop = onStopMeasurement,
+                        onChannelRoleChange = onChannelRoleChange,
+                        onAirDuctChange = onAirDuctChange,
                     )
-                    ChargePanel(
+                    AppTab.Reports -> ReportPanel(
                         state = state,
-                        onScaleWeightChange = onScaleWeightChange,
-                        onScaleZeroChange = onScaleZeroChange,
-                        onChargeChange = onChargeChange,
+                        onKindChange = onReportKindChange,
+                        onConfigChange = onReportConfigChange,
+                        onStart = onStartReport,
+                        onStop = onStopReport,
+                        onSave = onSaveReport,
+                        onDelete = onDeleteReport,
+                        onExport = onExportReport,
                     )
+                    AppTab.Connections -> ConnectionPanel(
+                        state = state,
+                        onTestoHostChange = onTestoHostChange,
+                    )
+                    AppTab.Settings -> {
+                        ConfigPanel(
+                            state = state,
+                            onRefrigerantChange = onRefrigerantChange,
+                            onDeviceTypeChange = onDeviceTypeChange,
+                            onSupplyPhaseChange = onSupplyPhaseChange,
+                        )
+                        ElectricalPanel(
+                            state = state,
+                            onElectricalSourceChange = onElectricalSourceChange,
+                            onManualPowerChange = onManualPowerChange,
+                            onReferenceCopChange = onReferenceCopChange,
+                        )
+                    }
                 }
-                AppTab.Sensors -> ProbePanel(
-                    state = state,
-                    onChannelRoleChange = onChannelRoleChange,
-                    onAirDuctChange = onAirDuctChange,
-                )
-                AppTab.Reports -> ReportPanel(
-                    state = state,
-                    onKindChange = onReportKindChange,
-                    onConfigChange = onReportConfigChange,
-                    onStart = onStartReport,
-                    onStop = onStopReport,
-                    onSave = onSaveReport,
-                    onDelete = onDeleteReport,
-                    onExport = onExportReport,
-                )
-                AppTab.Connections -> ConnectionPanel(
-                    state = state,
-                    onTestoHostChange = onTestoHostChange,
-                )
-                AppTab.Settings -> {
-                    ConfigPanel(
-                        state = state,
-                        onRefrigerantChange = onRefrigerantChange,
-                        onDeviceTypeChange = onDeviceTypeChange,
-                        onSupplyPhaseChange = onSupplyPhaseChange,
-                    )
-                    ElectricalPanel(
-                        state = state,
-                        onElectricalSourceChange = onElectricalSourceChange,
-                        onManualPowerChange = onManualPowerChange,
-                        onReferenceCopChange = onReferenceCopChange,
-                    )
-                }
+                Spacer(modifier = Modifier.height(24.dp))
             }
-            Spacer(modifier = Modifier.height(24.dp))
         }
     }
+}
+
+/**
+ * Yläreuna: näkymän nimi ja nopea tilayhteenveto.
+ *
+ * Palkki pysyy paikallaan, joten mittauksen tila on aina näkyvissä
+ * riippumatta siitä, mikä näkymä on auki.
+ */
+@Composable
+private fun TopBar(state: AppState, tab: AppTab) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(R1Colors.BgSurface)
+            .border(1.dp, R1Colors.Border)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                tab.label,
+                style = MaterialTheme.typography.titleLarge,
+                color = R1Colors.Text,
+            )
+            Text(
+                "R1 Mittari · kylmäpiirin suorituskyky",
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.TextMuted,
+            )
+        }
+        StatusChip(
+            label = if (state.measuring) "Mittaus käynnissä" else "Ei mittausta",
+            ok = state.measuring,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        StatusChip(
+            label = if (state.testoConnected) "Testo yhdetetty" else "Testo ei yhteydessä",
+            ok = state.testoConnected,
+        )
+    }
+}
+
+/** Pieni tila-"pilleri" yläreunassa. */
+@Composable
+private fun StatusChip(label: String, ok: Boolean) {
+    val bg = if (ok) R1Colors.OkBg else R1Colors.BgMuted
+    val fg = if (ok) R1Colors.Success else R1Colors.TextMuted
+    Text(
+        label,
+        style = MaterialTheme.typography.labelSmall,
+        color = fg,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 /** Vasen navigointipalkki. */
@@ -201,19 +259,19 @@ private fun Sidebar(
         modifier = Modifier
             .width(230.dp)
             .fillMaxHeight()
-            .background(R1Colors.BgSurface)
-            .border(1.dp, R1Colors.Border)
+            .background(R1Colors.Header)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
             "R1 Mittari",
             style = MaterialTheme.typography.titleLarge,
-            color = R1Colors.Primary,
+            color = R1Colors.HeaderText,
         )
         Text(
             "Kylmäpiirin suorituskyky",
             style = MaterialTheme.typography.bodySmall,
+            color = R1Colors.HeaderSub,
         )
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -232,7 +290,9 @@ private fun Sidebar(
         OutlinedButton(
             onClick = onLogout,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(6.dp),
+            shape = RoundedCornerShape(8.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = R1Colors.HeaderTextSoft),
+            border = androidx.compose.foundation.BorderStroke(1.dp, R1Colors.HeaderSurface),
         ) {
             Text("Kirjaudu ulos")
         }
@@ -249,15 +309,15 @@ private fun SidebarItem(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (active) R1Colors.Primary else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,
-            color = if (active) Color.White else R1Colors.TextSecondary,
+            color = if (active) R1Colors.HeaderText else R1Colors.HeaderTextSoft,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
         )
     }
@@ -267,23 +327,28 @@ private fun SidebarItem(
 @Composable
 private fun DeviceInfoCard(state: AppState) {
     Card(
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.cardColors(containerColor = R1Colors.BgMuted),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = R1Colors.HeaderSurface),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text("Tämä laite", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Tämä laite",
+                style = MaterialTheme.typography.titleSmall,
+                color = R1Colors.HeaderText,
+            )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 state.deviceName,
                 style = MaterialTheme.typography.bodyMedium,
+                color = R1Colors.HeaderText,
                 fontWeight = FontWeight.Medium,
             )
             Text(
                 state.hardwareId,
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
-                color = R1Colors.TextSubtle,
+                color = R1Colors.HeaderSub,
             )
             Spacer(modifier = Modifier.height(8.dp))
             StatusLine(
@@ -303,7 +368,7 @@ private fun DeviceInfoCard(state: AppState) {
                 Text(
                     state.deviceScope,
                     style = MaterialTheme.typography.labelSmall,
-                    color = R1Colors.TextSubtle,
+                    color = R1Colors.HeaderSub,
                 )
             }
         }
@@ -323,15 +388,19 @@ private fun StatusLine(label: String, ok: Boolean, detail: String) {
                 modifier = Modifier
                     .size(8.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(if (ok) R1Colors.Success else R1Colors.BorderStrong),
+                    .background(if (ok) R1Colors.Success else R1Colors.HeaderSub),
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.bodySmall)
+            Text(
+                label,
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.HeaderTextSoft,
+            )
         }
         Text(
             detail,
             style = MaterialTheme.typography.labelSmall,
-            color = R1Colors.TextSubtle,
+            color = R1Colors.HeaderSub,
         )
     }
 }
@@ -480,32 +549,34 @@ private fun ConnectionTile(
     modifier: Modifier = Modifier,
 ) {
     Card(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = R1Colors.BgMuted),
+        border = androidx.compose.foundation.BorderStroke(1.dp, R1Colors.Border),
         modifier = modifier,
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (ok) R1Colors.Success else R1Colors.BorderStrong),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
+        Row(modifier = Modifier.padding(12.dp)) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (ok) R1Colors.Success else R1Colors.BorderStrong),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
                 Text(
                     title,
                     style = MaterialTheme.typography.labelSmall,
                     color = R1Colors.TextSubtle,
                 )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(value, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = R1Colors.TextSubtle,
+                )
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(value, style = MaterialTheme.typography.titleMedium)
-            Text(
-                detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = R1Colors.TextSubtle,
-            )
         }
     }
 }
@@ -604,33 +675,46 @@ private fun KpiTile(
     accent: Color = R1Colors.Text,
 ) {
     Card(
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.cardColors(containerColor = R1Colors.BgSurface),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = R1Colors.BgMuted),
         border = androidx.compose.foundation.BorderStroke(1.dp, R1Colors.Border),
         modifier = modifier,
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                label,
-                style = MaterialTheme.typography.labelSmall,
-                color = R1Colors.TextSubtle,
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accent),
             )
-            Spacer(modifier = Modifier.height(3.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
                 Text(
-                    value,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = accent,
-                    fontFamily = FontFamily.Monospace,
+                    label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.TextSubtle,
                 )
-                if (unit.isNotEmpty()) {
-                    Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        unit,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = R1Colors.TextSubtle,
-                        modifier = Modifier.padding(bottom = 3.dp),
+                        value,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = accent,
+                        fontFamily = FontFamily.Monospace,
                     )
+                    if (unit.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            unit,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = R1Colors.TextSubtle,
+                            modifier = Modifier.padding(bottom = 3.dp),
+                        )
+                    }
                 }
             }
         }
@@ -698,8 +782,10 @@ private fun ChannelRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .border(1.dp, R1Colors.Border, RoundedCornerShape(6.dp))
-            .padding(10.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(R1Colors.BgMuted)
+            .border(1.dp, R1Colors.Border, RoundedCornerShape(12.dp))
+            .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
@@ -1547,14 +1633,28 @@ fun PanelCard(
     content: @Composable () -> Unit,
 ) {
     Card(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = R1Colors.BgSurface),
         border = androidx.compose.foundation.BorderStroke(1.dp, R1Colors.Border),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(20.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(R1Colors.Primary),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = R1Colors.Text,
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
             content()
         }
     }

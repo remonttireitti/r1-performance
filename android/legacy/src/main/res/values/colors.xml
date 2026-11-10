@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    R1 Mittari -legacyversion värit (Galaxy Tab 3, Android 4.4).
+
+    Yksityinen väripaletti: tumma sininen otsikko, vaalea tausta ja
+    valkoiset kortit, joissa mittauksen luvut erottuvat selvästi.
+-->
+<resources>
+    <!-- Taustat -->
+    <color name="r1_bg">#EEF2F7</color>
+    <color name="r1_surface">#FFFFFF</color>
+    <color name="r1_surface_alt">#F8FAFC</color>
+    <color name="r1_border">#D9E1EC</color>
+
+    <!-- Otsikko -->
+    <color name="r1_header">#12263F</color>
+    <color name="r1_header_sub">#9DB4CE</color>
+
+    <!-- Korostus -->
+    <color name="r1_primary">#1D63D6</color>
+    <color name="r1_primary_dark">#154AA6</color>
+    <color name="r1_accent">#0EA5A5</color>
+
+    <!-- Tekstit -->
+    <color name="r1_text">#0F172A</color>
+    <color name="r1_text_muted">#5A6B80</color>
+    <color name="r1_text_subtle">#8A99AC</color>
+    <color name="r1_text_on_dark">#FFFFFF</color>
+
+    <!-- Tilat -->
+    <color name="r1_ok">#15803D</color>
+    <color name="r1_ok_bg">#E7F6EC</color>
+    <color name="r1_warn">#B45309</color>
+    <color name="r1_warn_bg">#FDF1DC</color>
+    <color name="r1_bad">#C62828</color>
+    <color name="r1_bad_bg">#FDECEC</color>
+    <color name="r1_neutral_bg">#EEF2F7</color>
+</resources>

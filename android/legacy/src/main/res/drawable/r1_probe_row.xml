@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Anturikanavan rivi: vaalea "kortti" yhden kanavan tiedoille. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/r1_surface_alt" />
+    <corners android:radius="10dp" />
+</shape>

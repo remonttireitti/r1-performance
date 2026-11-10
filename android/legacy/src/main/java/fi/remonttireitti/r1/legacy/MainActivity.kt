@@ -2,7 +2,6 @@ package fi.remonttireitti.r1.legacy
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -18,6 +17,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 import fi.remonttireitti.r1.cop.CopCalculator
 import fi.remonttireitti.r1.cop.RefrigerantProperties
 import fi.remonttireitti.r1.cop.RefrigerantTableLoader
@@ -44,6 +44,7 @@ import fi.remonttireitti.r1.report.ReportPdf
 import fi.remonttireitti.r1.report.ReportPoint
 import fi.remonttireitti.r1.report.ReportStore
 import fi.remonttireitti.r1.report.ServiceReport
+import fi.remonttireitti.r1.report.Verdict
 import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.testo.TestoChannelKeys
 import fi.remonttireitti.r1.testo.TestoHttpClient
@@ -129,8 +130,12 @@ class MainActivity : Activity() {
     private lateinit var electricalValue: TextView
     private lateinit var airCapacityValue: TextView
     private lateinit var superheatValue: TextView
+    private lateinit var refrigerantValue: TextView
     private lateinit var warnings: TextView
     private lateinit var startButton: Button
+    private lateinit var saveReadingButton: Button
+    private lateinit var headerStatus: TextView
+    private lateinit var measurementBadge: TextView
     private lateinit var probeContainer: LinearLayout
     private lateinit var probeHint: TextView
     private lateinit var electricalSourceSpinner: Spinner
@@ -149,11 +154,13 @@ class MainActivity : Activity() {
 
     // Näkymät (navigointipalkki).
     private lateinit var connectionSection: LinearLayout
-    private lateinit var rightColumn: LinearLayout
     private lateinit var measurementSection: LinearLayout
     private lateinit var sensorSection: LinearLayout
     private lateinit var chargeSection: LinearLayout
     private lateinit var reportSection: LinearLayout
+
+    /** Aktiivisen välilehdon painike. */
+    private val tabButtons = linkedMapOf<Tab, Button>()
 
     // ------------------------------------------------------------ elinkaari
 
@@ -190,8 +197,12 @@ class MainActivity : Activity() {
         electricalValue = findViewById(R.id.electricalValue)
         airCapacityValue = findViewById(R.id.airCapacityValue)
         superheatValue = findViewById(R.id.superheatValue)
+        refrigerantValue = findViewById(R.id.refrigerantValue)
         warnings = findViewById(R.id.warnings)
         startButton = findViewById(R.id.startButton)
+        saveReadingButton = findViewById(R.id.saveReadingButton)
+        headerStatus = findViewById(R.id.headerStatus)
+        measurementBadge = findViewById(R.id.measurementBadge)
         probeContainer = findViewById(R.id.probeContainer)
         probeHint = findViewById(R.id.probeHint)
         electricalSourceSpinner = findViewById(R.id.electricalSourceSpinner)
@@ -209,18 +220,20 @@ class MainActivity : Activity() {
         savedReports = findViewById(R.id.savedReports)
 
         connectionSection = findViewById(R.id.connectionSection)
-        rightColumn = findViewById(R.id.rightColumn)
         measurementSection = findViewById(R.id.measurementSection)
         sensorSection = findViewById(R.id.sensorSection)
         chargeSection = findViewById(R.id.chargeSection)
         reportSection = findViewById(R.id.reportSection)
 
         // Navigointipalkki: kukin näkymä omana sivuna.
-        findViewById<Button>(R.id.tabMeasurement).setOnClickListener { showTab(Tab.MEASUREMENT) }
-        findViewById<Button>(R.id.tabSensors).setOnClickListener { showTab(Tab.SENSORS) }
-        findViewById<Button>(R.id.tabConnections).setOnClickListener { showTab(Tab.CONNECTIONS) }
-        findViewById<Button>(R.id.tabCharge).setOnClickListener { showTab(Tab.CHARGE) }
-        findViewById<Button>(R.id.tabReports).setOnClickListener { showTab(Tab.REPORTS) }
+        tabButtons[Tab.MEASUREMENT] = findViewById(R.id.tabMeasurement)
+        tabButtons[Tab.SENSORS] = findViewById(R.id.tabSensors)
+        tabButtons[Tab.CONNECTIONS] = findViewById(R.id.tabConnections)
+        tabButtons[Tab.CHARGE] = findViewById(R.id.tabCharge)
+        tabButtons[Tab.REPORTS] = findViewById(R.id.tabReports)
+        for ((tab, button) in tabButtons) {
+            button.setOnClickListener { showTab(tab) }
+        }
         showTab(Tab.MEASUREMENT)
 
         findViewById<Button>(R.id.loginButton).setOnClickListener { login() }
@@ -238,6 +251,7 @@ class MainActivity : Activity() {
         startButton.setOnClickListener {
             if (measuring) stopMeasurement() else startMeasurement()
         }
+        saveReadingButton.setOnClickListener { saveReading() }
 
         // Sähkötehon lähde.
         electricalSourceSpinner.adapter = spinnerAdapter(ElectricalSource.entries.map { it.label })
@@ -333,21 +347,68 @@ class MainActivity : Activity() {
      * Näyttää vain valitun näkymän osat.
      *
      * Mittausnäkymä pysyy siistinä: yhteydet, anturit, kylmäaine ja
-     * raportit ovat omissa näkymissään.
+     * raportit ovat omissa näkymissään. Aktiivinen välilehti korostuu
+     * sinisellä taustalla.
      */
     private fun showTab(tab: Tab) {
         connectionSection.visibility = if (tab == Tab.CONNECTIONS) View.VISIBLE else View.GONE
-        rightColumn.visibility = if (tab == Tab.CONNECTIONS) View.GONE else View.VISIBLE
         measurementSection.visibility =
             if (tab == Tab.MEASUREMENT) View.VISIBLE else View.GONE
         sensorSection.visibility = if (tab == Tab.SENSORS) View.VISIBLE else View.GONE
         chargeSection.visibility = if (tab == Tab.CHARGE) View.VISIBLE else View.GONE
         reportSection.visibility = if (tab == Tab.REPORTS) View.VISIBLE else View.GONE
+
+        for ((key, button) in tabButtons) {
+            val active = key == tab
+            button.setBackgroundResource(
+                if (active) R.drawable.r1_btn_primary else R.drawable.r1_btn_secondary,
+            )
+            button.setTextColor(
+                color(if (active) R.color.r1_text_on_dark else R.color.r1_primary),
+            )
+        }
     }
 
-    /** Luo yksinkertaisen spinner-adapterin. */    private fun spinnerAdapter(labels: List<String>): ArrayAdapter<String> {
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+    /** Lukee värin resurssivarannosta. */
+    @Suppress("DEPRECATION")
+    private fun color(id: Int): Int = resources.getColor(id)
+
+    /**
+     * Asettaa tilanäytön "pilleri"-tyylisen taustan.
+     *
+     * @param view näytettävä tilateksti
+     * @param tone tilan väri: vihreä, keltainen, punainen tai harmaa
+     */
+    private fun pill(view: TextView, tone: Tone) {
+        view.setBackgroundResource(
+            when (tone) {
+                Tone.OK -> R.drawable.r1_status_ok
+                Tone.WARN -> R.drawable.r1_status_warn
+                Tone.BAD -> R.drawable.r1_status_bad
+                Tone.NEUTRAL -> R.drawable.r1_status_neutral
+            },
+        )
+        view.setTextColor(
+            color(
+                when (tone) {
+                    Tone.OK -> R.color.r1_ok
+                    Tone.WARN -> R.color.r1_warn
+                    Tone.BAD -> R.color.r1_bad
+                    Tone.NEUTRAL -> R.color.r1_text_muted
+                },
+            ),
+        )
+        val pad = (10 * resources.displayMetrics.density).toInt()
+        view.setPadding(pad, pad / 2, pad, pad / 2)
+    }
+
+    /** Tilavärit pilleritaustaa varten. */
+    private enum class Tone { OK, WARN, BAD, NEUTRAL }
+
+    /** Luo yksinkertaisen spinner-adapterin. */
+    private fun spinnerAdapter(labels: List<String>): ArrayAdapter<String> {
+        val adapter = ArrayAdapter(this, R.layout.r1_spinner_item, labels)
+        adapter.setDropDownViewResource(R.layout.r1_spinner_dropdown)
         return adapter
     }
 
@@ -392,6 +453,7 @@ class MainActivity : Activity() {
         } else {
             "Kirjaudu bc-smartappiin"
         }
+        pill(loginStatus, if (loggedIn) Tone.OK else Tone.NEUTRAL)
 
         // Tallennetut kanavakohtaiset roolit.
         for ((key, name) in prefs.channelRoles()) {
@@ -420,11 +482,13 @@ class MainActivity : Activity() {
             if (refreshDeviceKey()) {
                 loginPanel.visibility = View.GONE
                 loginStatus.text = "Kirjautuneena: ${prefs.email}"
+                pill(loginStatus, Tone.OK)
                 syncCustomers(token)
             } else {
                 prefs.clearAuth()
                 loginPanel.visibility = View.VISIBLE
                 loginStatus.text = "Istunto vanhentui - kirjaudu uudelleen"
+                pill(loginStatus, Tone.BAD)
             }
         }
     }
@@ -542,10 +606,12 @@ class MainActivity : Activity() {
         val password = passwordInput.text.toString()
         if (email.isEmpty() || password.isEmpty()) {
             loginStatus.text = "Anna sähköposti ja salasana"
+            pill(loginStatus, Tone.BAD)
             return
         }
 
         loginStatus.text = "Kirjaudutaan..."
+        pill(loginStatus, Tone.NEUTRAL)
         scope.launch {
             supabase.signIn(email, password)
                 .onSuccess { auth ->
@@ -553,10 +619,13 @@ class MainActivity : Activity() {
                     prefs.refreshToken = auth.refreshToken
                     prefs.email = email
                     passwordInput.setText("")
+                    loginStatus.text = "Kirjautuminen onnistui"
+                    pill(loginStatus, Tone.OK)
                     registerDevice(auth.accessToken)
                 }
                 .onFailure { error ->
                     loginStatus.text = error.message ?: "Kirjautuminen epäonnistui"
+                    pill(loginStatus, Tone.BAD)
                 }
         }
     }
@@ -574,11 +643,13 @@ class MainActivity : Activity() {
                     prefs.deviceId = registration.deviceId
                     loginPanel.visibility = View.GONE
                     loginStatus.text = "Kirjautuneena: ${prefs.email}"
+                    pill(loginStatus, Tone.OK)
                     syncCustomers(accessToken)
                     refreshStatus()
                 }
                 .onFailure { error ->
                     loginStatus.text = error.message ?: "Laitteen rekisteröinti epäonnistui"
+                    pill(loginStatus, Tone.BAD)
                 }
         }
     }
@@ -589,6 +660,7 @@ class MainActivity : Activity() {
         measuring = true
         engine?.setRunning(true)
         startButton.text = "Pysäytä mittaus"
+        startButton.setBackgroundResource(R.drawable.r1_btn_danger)
         startSyncLoop()
         refreshStatus()
     }
@@ -597,10 +669,26 @@ class MainActivity : Activity() {
         measuring = false
         engine?.setRunning(false)
         startButton.text = "Aloita mittaus"
+        startButton.setBackgroundResource(R.drawable.r1_btn_primary)
         syncJob?.cancel()
         syncJob = null
         flushSample()
         refreshStatus()
+    }
+
+    /** Tallentaa hetkellisen lukeman bc-smartappiin ilman jatkuvaa synkkiä. */
+    private fun saveReading() {
+        if (prefs.deviceKey.isNullOrBlank()) {
+            toast("Kirjaudu ensin bc-smartappiin")
+            return
+        }
+        flushSample()
+        toast("Lukema lähetetty bc-smartappiin")
+    }
+
+    /** Näyttää lyhyen ilmoituksen käyttäjälle. */
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
     /** Lähettää näytteet bc-smartappiin kymmenen sekunnin välein. */
@@ -700,20 +788,24 @@ class MainActivity : Activity() {
 
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    setPadding(0, 6, 0, 6)
+                    setBackgroundResource(R.drawable.r1_probe_row)
+                    setPadding(12, 8, 8, 8)
                 }
 
                 val label = TextView(this).apply {
                     text = "${probe.deviceId} · ${channel.name}\n${channel.format(2)}"
                     textSize = 13f
-                    setTextColor(Color.parseColor("#0f172a"))
+                    setTextColor(color(R.color.r1_text))
+                    gravity = android.view.Gravity.CENTER_VERTICAL
                 }
                 row.addView(
                     label,
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f),
                 )
 
-                val spinner = Spinner(this)
+                val spinner = Spinner(this).apply {
+                    setBackgroundResource(R.drawable.r1_input)
+                }
                 val options = ProbeRole.entries.filter {
                     it == ProbeRole.None || it.kind == channel.kind
                 }
@@ -763,30 +855,38 @@ class MainActivity : Activity() {
     private fun buildDuctRow(key: String): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, 8)
+            setBackgroundResource(R.drawable.r1_probe_row)
+            setPadding(12, 6, 8, 8)
         }
 
-        val directionSpinner = Spinner(this)
+        val directionSpinner = Spinner(this).apply {
+            setBackgroundResource(R.drawable.r1_input)
+        }
         directionSpinner.adapter = spinnerAdapter(AirFlowDirection.entries.map { it.label })
-        val shapeSpinner = Spinner(this)
+        val shapeSpinner = Spinner(this).apply {
+            setBackgroundResource(R.drawable.r1_input)
+        }
         shapeSpinner.adapter = spinnerAdapter(AirFlowShape.entries.map { it.label })
         val diameterInput = EditText(this).apply {
             hint = "Halkaisija mm"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or
                 android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             textSize = 12f
+            setBackgroundResource(R.drawable.r1_input)
         }
         val widthInput = EditText(this).apply {
             hint = "Leveys mm"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or
                 android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             textSize = 12f
+            setBackgroundResource(R.drawable.r1_input)
         }
         val heightInput = EditText(this).apply {
             hint = "Korkeus mm"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or
                 android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             textSize = 12f
+            setBackgroundResource(R.drawable.r1_input)
         }
 
         val duct = airDucts[key] ?: AirDuct()
@@ -964,6 +1064,16 @@ class MainActivity : Activity() {
                 result.notes.forEach { append("\n• $it") }
             }
         }
+        pill(
+            reportStatus,
+            when {
+                reportRecording -> Tone.OK
+                reportPoints.size < 2 -> Tone.NEUTRAL
+                result.verdict == Verdict.Pass -> Tone.OK
+                result.verdict == Verdict.Fail -> Tone.BAD
+                else -> Tone.WARN
+            },
+        )
     }
 
     /** Päivittää tallennettujen raporttien listan. */
@@ -1003,6 +1113,14 @@ class MainActivity : Activity() {
                 else -> Unit
             }
         }
+        pill(
+            testoStatus,
+            when {
+                testoOk -> Tone.OK
+                testoState is TestoHttpClient.State.Failed -> Tone.BAD
+                else -> Tone.NEUTRAL
+            },
+        )
 
         val powerState = powerMeter.state.value
         powerStatus.text = if (powerState is PowerMeterUdpClient.State.Connected) {
@@ -1012,20 +1130,25 @@ class MainActivity : Activity() {
         } else {
             "Odottaa mittasalkkua (UDP :47811)"
         }
+        pill(
+            powerStatus,
+            if (powerState is PowerMeterUdpClient.State.Connected) Tone.OK else Tone.NEUTRAL,
+        )
 
         if (!measuring && syncStatus.text.isNullOrBlank()) {
             syncStatus.text = "Ei mittausta käynnissä"
         }
+        pill(syncStatus, if (syncStatus.text.startsWith("Synkki epäonnistui")) Tone.BAD else Tone.NEUTRAL)
 
         val engineState = engine?.state?.value
         val cop = engineState?.cop
         copValue.text = cop?.cop?.let { format(it, 2) } ?: "-"
         copValue.setTextColor(
             when {
-                cop?.cop == null -> Color.parseColor("#475569")
-                cop.cop < 2.0 -> Color.parseColor("#dc2626")
-                cop.cop < 3.0 -> Color.parseColor("#c2410c")
-                else -> Color.parseColor("#15803d")
+                cop?.cop == null -> color(R.color.r1_text_subtle)
+                cop.cop < 2.0 -> color(R.color.r1_bad)
+                cop.cop < 3.0 -> color(R.color.r1_warn)
+                else -> color(R.color.r1_ok)
             },
         )
         coolingValue.text = cop?.coolingCapacityKw?.let { format(it, 2) } ?: "-"
@@ -1036,10 +1159,18 @@ class MainActivity : Activity() {
             val sc = it.subcoolingK?.let { v -> format(v, 1) } ?: "-"
             "$sh / $sc"
         } ?: "-"
+        refrigerantValue.text = engineState?.scale?.netKg?.let { format(it, 2) } ?: "-"
 
-        warnings.text = cop?.warnings?.filter { it.isNotBlank() }
+        val warningText = cop?.warnings?.filter { it.isNotBlank() }
             ?.joinToString("\n") { "• $it" }
             .orEmpty()
+        warnings.text = warningText
+        if (warningText.isEmpty()) {
+            warnings.visibility = View.GONE
+        } else {
+            warnings.visibility = View.VISIBLE
+            pill(warnings, Tone.WARN)
+        }
 
         electricalStatus.text = buildString {
             append("Lähde: ${engineState?.electricalSource?.label ?: "-"}")
@@ -1047,6 +1178,29 @@ class MainActivity : Activity() {
             engineState?.evapCapacityKw?.let { append(" · Ilmapuolen teho: ${format(it, 2)} kW") }
             engineState?.sideCop?.let { append(" · Ilmapuolen COP: ${format(it, 2)}") }
         }
+
+        // Otsikkorivi: yhteyden ja mittauksen tila yhdellä silmäyksellä.
+        val connected = testoOk
+        headerStatus.text = when {
+            measuring && connected -> "MITTAUS"
+            measuring -> "MITTAUS · ei yhteyttä"
+            connected -> "YHTEYS"
+            else -> "EI YHTEYTTÄ"
+        }
+        headerStatus.setBackgroundResource(R.drawable.r1_badge_dark)
+        headerStatus.setTextColor(
+            color(
+                when {
+                    measuring && connected -> R.color.r1_ok_bg
+                    connected -> R.color.r1_text_on_dark
+                    else -> R.color.r1_warn_bg
+                },
+            ),
+        )
+
+        // Mittauskortin tila.
+        measurementBadge.text = if (measuring) "Mittaus käynnissä" else "Ei mittausta"
+        pill(measurementBadge, if (measuring) Tone.OK else Tone.NEUTRAL)
 
         refreshChargeStatus()
         if (reportRecording || reportPoints.isNotEmpty()) refreshReportStatus()
@@ -1058,6 +1212,7 @@ class MainActivity : Activity() {
         chargeStatus.text = "Järjestelmässä: ${format(scale.netKg ?: 0.0, 2)} kg" +
             " · Lisätty ${format(scale.addedKg, 2)} kg" +
             " · Talteen ${format(scale.recoveredKg, 2)} kg"
+        pill(chargeStatus, Tone.NEUTRAL)
     }
 
     /** Muotoilee luvun suomalaisella desimaalipilkulla. */
