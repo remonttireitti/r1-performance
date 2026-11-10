@@ -124,6 +124,13 @@ class TestoHttpClient(
     @Volatile
     private var broadcastData: BroadcastData? = null
 
+    /** Oma WLAN-IP ja sen haettuaika. */
+    @Volatile
+    private var cachedOwnIp: String? = null
+
+    @Volatile
+    private var cachedOwnIpAt: Long = 0L
+
     private var discoveryJob: Job? = null
     private var broadcastJob: Job? = null
     private var pollJob: Job? = null
@@ -243,28 +250,40 @@ class TestoHttpClient(
     /**
      * Pollaa HTTP-rajapintaa osoitteeseen, joka on käytössä.
      *
-     * Osoite valitaan näin:
+     * Osoitteet kokeillaan tässä järjestyksessä:
      *  1. käsin annettu IP
      *  2. viimeisin löydetty IP (discovery / broadcast)
-     *  3. localhost (Testo Smart samalla laitteella)
+     *  3. `127.0.0.1` - Testo Smart samalla laitteella
+     *  4. oma WLAN-IP - Testo Smart samalla laitteella, mutta palvelin on
+     *     sidottu vain verkkoliitäntään (ei loopbackiin)
      */
     private suspend fun pollLoop(pollIntervalMs: Long) {
         while (pollJob?.isActive == true) {
-            val host = manualHost ?: discoveredHost ?: LOCALHOST
-            val result = fetchLive(host)
+            val hosts = candidateHosts()
+            var connected = false
 
-            if (result != null) {
-                publish(host, result, Transport.Http)
-            } else {
-                val fallback = if (host != LOCALHOST) fetchLive(LOCALHOST) else null
-                if (fallback != null) {
-                    publish(LOCALHOST, fallback, Transport.Http)
-                } else {
-                    publishFailure(host)
+            for (host in hosts) {
+                val result = fetchLive(host)
+                if (result != null) {
+                    publish(host, result, Transport.Http)
+                    connected = true
+                    break
                 }
             }
+
+            if (!connected) publishFailure(hosts)
             delay(pollIntervalMs)
         }
+    }
+
+    /** Osoitteet, joita kokeillaan vuorotellen. */
+    private suspend fun candidateHosts(): List<String> {
+        val hosts = LinkedHashSet<String>()
+        manualHost?.let { hosts.add(it) }
+        discoveredHost?.let { hosts.add(it) }
+        hosts.add(LOCALHOST)
+        ownIp()?.let { hosts.add(it) }
+        return hosts.toList()
     }
 
     /**
@@ -416,19 +435,38 @@ class TestoHttpClient(
     }
 
     /** Julkaisee virhetilan, jos broadcast-data ei ole tuoretta. */
-    private fun publishFailure(host: String) {
+    private fun publishFailure(hosts: List<String>) {
         val fresh = freshBroadcast()
         if (fresh != null) {
             _state.value = State.Streaming(fresh.host, fresh.data, Transport.Broadcast)
         } else {
             _state.value = State.Failed(
                 if (manualHost != null) {
-                    "Testo Smart -palvelimeen ($host) ei saada yhteyttä"
+                    "Testo Smart -palvelimeen (${manualHost}) ei saada yhteyttä"
                 } else {
-                    "Testo Smart -sovellusta ei löydy lähiverkosta"
+                    "Testo Smart -sovellusta ei löydy (kokeiltu: ${hosts.joinToString(", ")})"
                 },
             )
         }
+    }
+
+    /**
+     * Tabletin oma WLAN-IP-osoite.
+     *
+     * Testo Smart saattaa sitoa HTTP-palvelimensa vain verkkoliitäntään,
+     * jolloin `127.0.0.1` ei tavoita sitä - mutta oma IP-osoite tavoittaa.
+     */
+    private suspend fun ownIp(): String? {
+        val now = System.currentTimeMillis()
+        val cached = cachedOwnIp
+        if (cached != null && now - cachedOwnIpAt < OWN_IP_CACHE_MS) return cached
+
+        val ip = localIpv4()
+        if (ip != null) {
+            cachedOwnIp = ip
+            cachedOwnIpAt = now
+        }
+        return ip
     }
 
     /** Palauttaa broadcast-datan, jos se on vielä tuoretta. */
@@ -480,6 +518,9 @@ class TestoHttpClient(
 
         /** Kuinka usein skannataan, jos palvelinta ei ole löytynyt. */
         private const val SCAN_REPEAT_DELAY_MS = 30_000L
+
+        /** Kuinka kauan oma IP-osoite pidetään välimuistissa. */
+        private const val OWN_IP_CACHE_MS = 30_000L
 
         /**
          * Paikallinen osoite.

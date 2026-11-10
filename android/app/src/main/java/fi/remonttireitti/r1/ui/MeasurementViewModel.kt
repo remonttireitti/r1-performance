@@ -386,7 +386,13 @@ class MeasurementViewModel(
             calculated = R1PayloadMapper.buildCalculated(engine.state.value.cop),
         )
 
-        supabase.ingest(deviceKey, listOf(reading))
+        var result = supabase.ingest(deviceKey, listOf(reading))
+        if (result.isFailure && refreshDeviceRegistration()) {
+            // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
+            result = supabase.ingest(deviceStore.deviceKey() ?: deviceKey, listOf(reading))
+        }
+
+        result
             .onSuccess {
                 _state.value = _state.value.copy(
                     pendingUpload = 0,
@@ -400,6 +406,32 @@ class MeasurementViewModel(
                     syncError = error.message ?: "Synkki epäonnistui",
                 )
             }
+    }
+
+    /**
+     * Uusii istunnon ja laitteen avaimen.
+     *
+     * Supasen access token vanhenee tunnin kuluttua ja laitteen avain voi
+     * vaihtua, joten tabletti uusii tunnukset itse - käyttäjän ei tarvitse
+     * kirjautua uudelleen.
+     *
+     * @return true, jos laite on nyt käyttökunnossa
+     */
+    private suspend fun refreshDeviceRegistration(): Boolean {
+        val refreshToken = deviceStore.refreshToken() ?: return false
+        val session = supabase.refreshSession(refreshToken).getOrNull() ?: return false
+        deviceStore.saveTokens(session)
+
+        val profile = supabase.fetchProfile(session.accessToken).getOrNull() ?: return false
+        val companyId = profile.companyId ?: return false
+        val registration = supabase.ensureDeviceRegistered(
+            accessToken = session.accessToken,
+            companyId = companyId,
+            name = deviceIdentity.displayName,
+        ).getOrNull() ?: return false
+
+        deviceStore.saveDevice(registration)
+        return true
     }
 
     // --------------------------------------------------------- tietolähteet

@@ -186,6 +186,57 @@ class MainActivity : Activity() {
         } else {
             "Kirjaudu bc-smartappiin"
         }
+
+        if (loggedIn) ensureSession()
+    }
+
+    /**
+     * Varmistaa, että tallennettu istunto on voimassa.
+     *
+     * Access token vanhenee tunnin kuluttua, joten se uusitaan
+     * refresh tokenilla ilman käyttäjän toimia - kirjautumisnäkymää ei
+     * tarvitse avata uudelleen.
+     */
+    private fun ensureSession() {
+        val token = prefs.accessToken ?: return
+        scope.launch {
+            if (supabase.fetchProfile(token).isSuccess) {
+                loginPanel.visibility = View.GONE
+                return@launch
+            }
+            if (refreshDeviceKey()) {
+                loginPanel.visibility = View.GONE
+                loginStatus.text = "Kirjautuneena: ${prefs.email}"
+            } else {
+                prefs.clearAuth()
+                loginPanel.visibility = View.VISIBLE
+                loginStatus.text = "Istunto vanhentui - kirjaudu uudelleen"
+            }
+        }
+    }
+
+    /**
+     * Uusii istunnon ja laitteen avaimen.
+     *
+     * @return true, jos laite on nyt rekisteröity ja käyttökunnossa
+     */
+    private suspend fun refreshDeviceKey(): Boolean {
+        val refresh = prefs.refreshToken ?: return false
+        val session = supabase.refreshSession(refresh).getOrNull() ?: return false
+        prefs.accessToken = session.accessToken
+        prefs.refreshToken = session.refreshToken
+
+        val profile = supabase.fetchProfile(session.accessToken).getOrNull() ?: return false
+        val companyId = profile.companyId ?: return false
+        val registration = supabase.ensureDeviceRegistered(
+            accessToken = session.accessToken,
+            companyId = companyId,
+            name = deviceIdentity.displayName,
+        ).getOrNull() ?: return false
+
+        prefs.deviceKey = registration.deviceKey
+        prefs.deviceId = registration.deviceId
+        return true
     }
 
     /** Luo mittausmoottorin (taulukot ladataan assetsista). */
@@ -353,7 +404,12 @@ class MainActivity : Activity() {
         )
 
         scope.launch {
-            supabase.ingest(deviceKey, listOf(reading))
+            var result = supabase.ingest(deviceKey, listOf(reading))
+            if (result.isFailure && refreshDeviceKey()) {
+                // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
+                result = supabase.ingest(prefs.deviceKey ?: deviceKey, listOf(reading))
+            }
+            result
                 .onSuccess {
                     syncStatus.text = "Synkkitty: ${sample.recordedAt}"
                 }
@@ -447,7 +503,7 @@ class MainActivity : Activity() {
 
             val label = TextView(this).apply {
                 text = describeProbe(probe)
-                textSize = 14f
+                textSize = 13f
                 setTextColor(Color.parseColor("#0f172a"))
             }
             row.addView(

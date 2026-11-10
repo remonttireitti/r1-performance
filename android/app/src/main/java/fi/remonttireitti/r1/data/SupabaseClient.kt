@@ -106,6 +106,42 @@ class SupabaseClient(
         }
 
     /**
+     * Uusii istunnon vanhentuneen access tokenin korvaamiseksi.
+     *
+     * Supasen access token vanhenee tunnin kuluttua. Ilman tätä tabletti
+     * vaatisi kirjautumista uudelleen joka tunti - käyttäjän ei tarvitse
+     * tehdä mitään, kun vain refresh token on tallessa.
+     *
+     * @param refreshToken kirjautumisen yhteydessä saatu refresh token
+     */
+    suspend fun refreshSession(refreshToken: String): Result<SupabaseAuthResponse> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val body = buildJsonObject {
+                    put("refresh_token", refreshToken)
+                }.toString()
+
+                val response = request(
+                    method = "POST",
+                    path = "/auth/v1/token?grant_type=refresh_token",
+                    headers = mapOf(
+                        "apikey" to anonKey,
+                        "Content-Type" to jsonMediaType,
+                    ),
+                    body = body,
+                )
+
+                if (response.code !in 200..299) {
+                    throw SupabaseException(
+                        "Istunnon uusiminen epäonnistui (${response.code}). " +
+                            "Kirjaudu uudelleen sisään.",
+                    )
+                }
+                supabaseJson.decodeFromString(SupabaseAuthResponse.serializer(), response.body)
+            }
+        }
+
+    /**
      * Hakee kirjautuneen käyttäjän profiilin ja yrityksen.
      */
     suspend fun fetchProfile(accessToken: String): Result<SupabaseProfile> =

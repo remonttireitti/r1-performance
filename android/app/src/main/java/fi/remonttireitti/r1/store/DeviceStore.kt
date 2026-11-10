@@ -56,6 +56,21 @@ class DeviceStore(private val context: Context) {
         }
     }
 
+    /**
+     * Tallentaa uusitut tunnukset (istunnon virkistys).
+     *
+     * Sähköpostiosoitetta ei tarvita, koska se säilyy ennallaan.
+     */
+    suspend fun saveTokens(response: SupabaseAuthResponse) {
+        context.deviceDataStore.edit { prefs ->
+            prefs[accessTokenKey] = response.accessToken
+            prefs[refreshTokenKey] = response.refreshToken
+        }
+    }
+
+    /** Hakee kirjautumisen refresh tokenin. */
+    suspend fun refreshToken(): String? = context.deviceDataStore.data.first()[refreshTokenKey]
+
     /** Tallentaa rekisteröidyn laitteen tiedot. */
     suspend fun saveDevice(registration: DeviceRegistration) {
         context.deviceDataStore.edit { prefs ->
