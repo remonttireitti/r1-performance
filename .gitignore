@@ -11,6 +11,10 @@ web/dist/
 worker/node_modules/
 worker/.wrangler/
 
+# PlatformIO
+firmware/*/.pio/
+firmware/*/*.bak
+
 # Editor / OS
 .idea/
 .vscode/
