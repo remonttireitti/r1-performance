@@ -9,6 +9,7 @@ import fi.remonttireitti.r1.cop.RefrigerantTableLoader
 import fi.remonttireitti.r1.cop.RefrigerantTables
 import fi.remonttireitti.r1.store.DeviceStore
 import fi.remonttireitti.r1.data.R1PayloadMapper
+import fi.remonttireitti.r1.data.R1Customer
 import fi.remonttireitti.r1.data.R1Reading
 import fi.remonttireitti.r1.data.SupabaseClient
 import fi.remonttireitti.r1.device.DeviceIdentity
@@ -121,6 +122,12 @@ data class AppState(
 
     /** Kylmäaine. */
     val refrigerant: String = "R410A",
+
+    /** Asiakkaat, joille käyttäjä voi kirjoittaa raportteja. */
+    val customers: List<R1Customer> = emptyList(),
+
+    /** Laitteen laajuus (yrityskohtainen / käyttäjäkohtainen). */
+    val deviceScope: String = "",
 
     /** Aktiivisen mittauksen tila. */
     val measuring: Boolean = false,
@@ -241,7 +248,8 @@ class MeasurementViewModel(
             value
         }
         _state.value = _state.value.copy(loggedIn = true, userEmail = email)
-        ensureDeviceRegistered(token)
+        val profile = supabase.fetchProfile(token).getOrNull()
+        ensureDeviceRegistered(token, profile?.companyId)
     }
 
     /**
@@ -288,27 +296,40 @@ class MeasurementViewModel(
     /**
      * Varmistaa, että tabletti on rekisteröity bc-smartappin
      * `r1_devices`-rekisteriin.
+     *
+     * Laite voi olla yrityskohtainen tai käyttäjäkohtainen: yritystä ei
+     * tarvita, jotta laite toimii.
      */
     private suspend fun ensureDeviceRegistered(
         accessToken: String,
         companyId: String? = null,
     ) {
-        val company = companyId ?: supabase.fetchProfile(accessToken).getOrNull()?.companyId
-        if (company == null) {
-            _state.value = _state.value.copy(
-                error = "Käyttäjällä ei ole yritystä. Laitteen rekisteröinti vaatii yrityksen.",
-            )
-            return
-        }
-        supabase.ensureDeviceRegistered(accessToken, company, deviceIdentity.displayName)
+        supabase.ensureDeviceRegistered(accessToken, companyId, deviceIdentity.displayName)
             .onSuccess { registration ->
                 deviceStore.saveDevice(registration)
-                _state.value = _state.value.copy(error = null)
+                _state.value = _state.value.copy(
+                    error = null,
+                    deviceScope = if (companyId != null) "Yrityskohtainen laite" else "Käyttäjäkohtainen laite",
+                )
+                syncCustomers(accessToken)
             }
             .onFailure { error ->
                 _state.value = _state.value.copy(
                     error = error.message ?: "Laitteen rekisteröinti epäonnistui",
                 )
+            }
+    }
+
+    /**
+     * Synkronoi asiakkaat, joille käyttäjä voi kirjoittaa raportteja.
+     *
+     * Synkronointi noudattaa käyttäjän oikeuksia, joten tabletti näyttää
+     * vain ne asiakkaat, joille raportti saa kirjoittaa.
+     */
+    private suspend fun syncCustomers(accessToken: String) {
+        supabase.fetchReportableCustomers(accessToken)
+            .onSuccess { customers ->
+                _state.value = _state.value.copy(customers = customers)
             }
     }
 

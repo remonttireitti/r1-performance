@@ -57,6 +57,7 @@ import fi.remonttireitti.r1.measurement.SupplyPhase
 import fi.remonttireitti.r1.report.ReportConfig
 import fi.remonttireitti.r1.report.ReportKind
 import fi.remonttireitti.r1.report.ServiceReport
+import fi.remonttireitti.r1.data.R1Customer
 import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.testo.MeasuredChannel
 import fi.remonttireitti.r1.testo.TestoChannelKeys
@@ -298,6 +299,13 @@ private fun DeviceInfoCard(state: AppState) {
                 ok = state.powerConnected,
                 detail = if (state.powerConnected) "ESP32" else "ei yhteyttä",
             )
+            if (state.deviceScope.isNotBlank()) {
+                Text(
+                    state.deviceScope,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.TextSubtle,
+                )
+            }
         }
     }
 }
@@ -1136,8 +1144,7 @@ private fun ReportPanel(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
+        Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Asiakas", style = MaterialTheme.typography.labelSmall)
@@ -1157,6 +1164,16 @@ private fun ReportPanel(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+        }
+
+        // Synkronoidut asiakkaat: vain ne, joille käyttäjä voi kirjoittaa.
+        if (state.customers.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            CustomerPicker(
+                customers = state.customers,
+                selected = report.config.customer,
+                onSelect = { onConfigChange(report.config.copy(customer = it)) },
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -1326,6 +1343,47 @@ private fun ReportPanel(
                         Text("Poista")
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Synkronoitujen asiakkaiden valitsin raporttia varten. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomerPicker(
+    customers: List<R1Customer>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val options = listOf<String?>(null) + customers.map { it.name }
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+    ) {
+        OutlinedTextField(
+            value = selected ?: "Valitse asiakas",
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text("Asiakas (synkattu)") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier.fillMaxWidth().menuAnchor(),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option ?: "Ei asiakasta") },
+                    onClick = {
+                        onSelect(option)
+                        expanded = false
+                    },
+                )
             }
         }
     }

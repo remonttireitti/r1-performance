@@ -33,6 +33,8 @@ data class SupabaseUser(
 data class SupabaseProfile(
     val id: String,
     @SerialName("company_id") val companyId: String? = null,
+    /** Asiakasportaalissa käyttäjä on sidottu yhteen asiakkaaseen. */
+    @SerialName("customer_id") val customerId: String? = null,
     val full_name: String? = null,
     val role: String? = null,
 )

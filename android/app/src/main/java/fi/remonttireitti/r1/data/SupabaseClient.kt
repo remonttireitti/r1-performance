@@ -168,24 +168,31 @@ class SupabaseClient(
      * Varmistaa, että tabletti on rekisteröity bc-smartappin
      * `r1_devices`-rekisteriin, ja palauttaa laitteen `device_key`:n.
      *
-     * **Käytetään olemassa olevaa rakennetta** – ei uusia tauluja:
-     *  1. Jos laite on jo rekisteröity, kutsutaan olemassa olevaa
-     *     `rotate_r1_device_key`-RPC:ää, joka palauttaa uuden avaimen.
-     *     (`device_key`-saraketta ei voi lukea RLS:n vuoksi, joten avain
-     *     on saatavissa vain tällä tavalla.)
-     *  2. Jos laitetta ei ole, rekisteröidään se itse `r1_devices`-tauluun
-     *     käyttäjän tunnuksilla. RLS sallii insertin omaan yritykseen.
+     * **Laite voi olla käyttäjäkohtainen.** Uusi `r1_register_device`-RPC
+     * rekisteröi laitteen käyttäjän omaksi (yritys on valinnainen). Jos
+     * migraatiota ei ole vielä ajettu, käytetään vanhaa yrityspohjaista
+     * polkua.
      *
      * @param accessToken käyttäjän access token
-     * @param companyId käyttäjän yrityksen id
+     * @param companyId käyttäjän yrityksen id (valinninen)
      * @param name laitteen nimi
      */
     suspend fun ensureDeviceRegistered(
         accessToken: String,
-        companyId: String,
+        companyId: String?,
         name: String,
     ): Result<DeviceRegistration> = withContext(Dispatchers.IO) {
         runCatching {
+            // 1) Uusi käyttäjäkohtainen rekisteröinti.
+            val rpc = registerDeviceRpc(accessToken, name)
+            if (rpc != null) return@runCatching rpc
+
+            // 2) Vanha yrityspohjainen rekisteröinti (varmuusvaihtoehto).
+            val company = companyId
+                ?: throw SupabaseException(
+                    "Laitteen rekisteröinti vaatii yrityksen. " +
+                        "Aja bc-smartappin migraatio 20261110000000_r1_user_scoped_devices_and_customers.sql.",
+                )
             val existing = findDevice(accessToken, deviceIdentity.hardwareId)
 
             if (existing != null) {
@@ -202,7 +209,7 @@ class SupabaseClient(
                 // Uusi laite: generoidaan avain ja rekisteröidään.
                 val deviceKey = generateDeviceKey()
                 val body = buildJsonObject {
-                    put("company_id", companyId)
+                    put("company_id", company)
                     put("hardware_id", deviceIdentity.hardwareId)
                     put("device_key", deviceKey)
                     put("name", name)
@@ -231,6 +238,66 @@ class SupabaseClient(
             }
         }
     }
+
+    /**
+     * Rekisteröi laitteen käyttäjäkohtaisesti `r1_register_device`-RPC:llä.
+     *
+     * @return rekisteröinti tai null, jos RPC:ää ei ole vielä olemassa
+     */
+    private fun registerDeviceRpc(accessToken: String, name: String): DeviceRegistration? {
+        val body = buildJsonObject {
+            put("p_hardware_id", deviceIdentity.hardwareId)
+            put("p_name", name)
+            put("p_firmware_version", deviceIdentity.firmwareVersion)
+        }.toString()
+
+        val response = request(
+            method = "POST",
+            path = "/rest/v1/rpc/r1_register_device",
+            headers = authHeaders(accessToken) + mapOf("Content-Type" to jsonMediaType),
+            body = body,
+        )
+
+        if (response.code !in 200..299) return null
+
+        return runCatching {
+            val obj = supabaseJson.parseToJsonElement(response.body).jsonObject
+            DeviceRegistration(
+                deviceId = obj["device_id"].toString().trim('"'),
+                hardwareId = obj["hardware_id"]?.toString()?.trim('"')
+                    ?: deviceIdentity.hardwareId,
+                deviceKey = obj["device_key"].toString().trim('"'),
+                name = obj["name"]?.toString()?.trim('"') ?: name,
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * Hakee asiakkaat, joille käyttäjä voi kirjoittaa raportteja.
+     *
+     * Synkronointi noudattaa käyttäjän oikeuksia: yrityskäyttäjä saa oman
+     * yrityksen asiakkaat (ja kumppaniyrityksen asiakkaat, jos oikeus on),
+     * asiakaskäyttäjä oman asiakasrivinsä.
+     *
+     * @param accessToken käyttäjän access token
+     */
+    suspend fun fetchReportableCustomers(accessToken: String): Result<List<R1Customer>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val response = request(
+                    method = "GET",
+                    path = "/rest/v1/rpc/r1_reportable_customers",
+                    headers = authHeaders(accessToken),
+                )
+                if (response.code !in 200..299) {
+                    throw SupabaseException("Asiakassynkki epäonnistui (${response.code})")
+                }
+                supabaseJson.decodeFromString(
+                    kotlinx.serialization.builtins.ListSerializer(R1Customer.serializer()),
+                    response.body,
+                )
+            }
+        }
 
     /** Etsii laitteen `hardware_id`:n perusteella. */
     private fun findDevice(accessToken: String, hardwareId: String): DeviceRow? {

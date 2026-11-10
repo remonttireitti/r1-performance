@@ -424,11 +424,10 @@ class MainActivity : Activity() {
         prefs.accessToken = session.accessToken
         prefs.refreshToken = session.refreshToken
 
-        val profile = supabase.fetchProfile(session.accessToken).getOrNull() ?: return false
-        val companyId = profile.companyId ?: return false
+        val profile = supabase.fetchProfile(session.accessToken).getOrNull()
         val registration = supabase.ensureDeviceRegistered(
             accessToken = session.accessToken,
-            companyId = companyId,
+            companyId = profile?.companyId,
             name = deviceIdentity.displayName,
         ).getOrNull() ?: return false
 
@@ -532,11 +531,8 @@ class MainActivity : Activity() {
     private fun registerDevice(accessToken: String) {
         scope.launch {
             val profile = supabase.fetchProfile(accessToken).getOrNull()
+            // Yritys on valinnainen: laite voi olla käyttäjäkohtainen.
             val companyId = profile?.companyId
-            if (companyId == null) {
-                loginStatus.text = "Käyttäjällä ei ole yritystä - laitteen rekisteröinti vaatii yrityksen."
-                return@launch
-            }
 
             supabase.ensureDeviceRegistered(accessToken, companyId, deviceIdentity.displayName)
                 .onSuccess { registration ->
