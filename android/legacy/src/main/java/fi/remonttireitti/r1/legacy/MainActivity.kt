@@ -40,6 +40,7 @@ import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.SensorMapper
 import fi.remonttireitti.r1.measurement.SensorSnapshot
 import fi.remonttireitti.r1.measurement.SupplyPhase
+import fi.remonttireitti.r1.measurement.TrendChartCopy
 import fi.remonttireitti.r1.measurement.TrendMetric
 import fi.remonttireitti.r1.measurement.hasData
 import fi.remonttireitti.r1.power.PowerMeterUdpClient
@@ -108,7 +109,7 @@ class MainActivity : Activity() {
     private val testoConnection = TestoConnectionState()
 
     /** Kaaviossa näytettävä mittari. */
-    private var trendMetric: TrendMetric = TrendMetric.CoolingCapacity
+    private var trendMetric: TrendMetric = TrendMetric.TSuctionC
 
     /** Viimeisin tiedonsiirtotapa (HTTP tai broadcast). */
     private var testoTransportLabel: String? = null
@@ -196,6 +197,11 @@ class MainActivity : Activity() {
     private lateinit var reportStatus: TextView
     private lateinit var savedReports: TextView
     private lateinit var trendChart: TrendChartView
+    private lateinit var trendMetricSpinner: Spinner
+    private lateinit var trendSubtitle: TextView
+    private lateinit var trendLegend: TextView
+    private lateinit var trendSourceCount: TextView
+    private lateinit var trendExplanation: TextView
 
     // Näkymät (navigointipalkki).
     private lateinit var connectionSection: LinearLayout
@@ -280,6 +286,13 @@ class MainActivity : Activity() {
         reportStatus = findViewById(R.id.reportStatus)
         savedReports = findViewById(R.id.savedReports)
         trendChart = findViewById(R.id.trendChart)
+        trendMetricSpinner = findViewById(R.id.trendMetricSpinner)
+        trendSubtitle = findViewById(R.id.trendSubtitle)
+        trendSubtitle.text = TrendChartCopy.SUBTITLE
+        trendLegend = findViewById(R.id.trendLegend)
+        trendSourceCount = findViewById(R.id.trendSourceCount)
+        trendExplanation = findViewById(R.id.trendExplanation)
+        trendExplanation.text = TrendChartCopy.EXPLANATION
 
         connectionSection = findViewById(R.id.connectionSection)
         measurementSection = findViewById(R.id.measurementSection)
@@ -323,23 +336,18 @@ class MainActivity : Activity() {
         }
         saveReadingButton.setOnClickListener { saveReading() }
 
-        // Kaavion mittarin valinta.
-        findViewById<Button>(R.id.trendCoolingButton).setOnClickListener {
-            selectMetric(TrendMetric.CoolingCapacity)
+        // Kaavion mittarin valinta: samat mittarit kuin verkko-UI:ssa.
+        trendMetricSpinner.adapter = spinnerAdapter(TrendMetric.entries.map { it.label })
+        trendMetricSpinner.setSelection(TrendMetric.entries.indexOf(trendMetric))
+        trendMetricSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val metric = TrendMetric.entries[position]
+                if (metric != trendMetric) selectMetric(metric)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
-        findViewById<Button>(R.id.trendCopButton).setOnClickListener {
-            selectMetric(TrendMetric.Cop)
-        }
-        findViewById<Button>(R.id.trendEvapButton).setOnClickListener {
-            selectMetric(TrendMetric.EvapAir)
-        }
-        findViewById<Button>(R.id.trendCondButton).setOnClickListener {
-            selectMetric(TrendMetric.CondAir)
-        }
-        findViewById<Button>(R.id.trendElectricalButton).setOnClickListener {
-            selectMetric(TrendMetric.Electrical)
-        }
-        updateMetricButtons()
+        updateTrendLegend()
 
         // Sähkötehon lähde.
         electricalSourceSpinner.adapter = spinnerAdapter(ElectricalSource.entries.map { it.label })
@@ -497,28 +505,17 @@ class MainActivity : Activity() {
     private fun selectMetric(metric: TrendMetric) {
         trendMetric = metric
         trendChart.setMetric(metric)
-        updateMetricButtons()
+        updateTrendLegend()
     }
 
-    /** Korostetaan valitun mittarin nappi. */
-    private fun updateMetricButtons() {
-        val buttons = listOf(
-            TrendMetric.CoolingCapacity to R.id.trendCoolingButton,
-            TrendMetric.Cop to R.id.trendCopButton,
-            TrendMetric.EvapAir to R.id.trendEvapButton,
-            TrendMetric.CondAir to R.id.trendCondButton,
-            TrendMetric.Electrical to R.id.trendElectricalButton,
-        )
-        for ((metric, id) in buttons) {
-            val button = findViewById<Button>(id)
-            val active = metric == trendMetric
-            button.setBackgroundResource(
-                if (active) R.drawable.r1_btn_primary else R.drawable.r1_btn_secondary,
-            )
-            button.setTextColor(
-                color(if (active) R.color.r1_text_on_dark else R.color.r1_primary),
-            )
-        }
+    /**
+     * Päivittää kaavion selkätekstin ja pistemäärän.
+     */
+    private fun updateTrendLegend() {
+        val historyPoints = engine?.let { it.history.points() } ?: emptyList()
+        val pointCount = historyPoints.count { trendMetric.value(it) != null }
+        trendLegend.text = TrendChartCopy.legend(trendMetric, pointCount)
+        trendSourceCount.text = TrendChartCopy.sourceCount(historyPoints.size)
     }
 
     /** Luo yksinkertaisen spinner-adapterin. */
@@ -1592,6 +1589,7 @@ class MainActivity : Activity() {
         engine?.recordHistoryPoint()
         val historyPoints = engine?.let { it.history.points() } ?: emptyList()
         trendChart.setPoints(historyPoints, trendMetric)
+        updateTrendLegend()
 
         refreshChargeStatus()
         if (reportRecording || reportPoints.isNotEmpty()) refreshReportStatus()

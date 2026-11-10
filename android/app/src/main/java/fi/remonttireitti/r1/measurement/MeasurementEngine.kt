@@ -453,17 +453,31 @@ class MeasurementEngine(
         if (nowMillis - lastHistoryAtMillis < HISTORY_INTERVAL_MS) return
 
         val state = _state.value
+        val sensors = state.sensors
+        // Sähköteho watteina: sama luku kuin bc-smartappiin lähetetään.
+        val electricalKw = state.cop?.electricalPowerKw
+            ?: state.electrical?.effectivePowerKw(state.supplyPhase.usesThreeMeters)
         val point = HistoryPoint(
             tMillis = nowMillis,
             cop = state.cop?.cop,
             coolingKw = state.evapCapacityKw ?: state.cop?.coolingCapacityKw,
             heatingKw = state.condCapacityKw,
-            electricalKw = state.cop?.electricalPowerKw
-                ?: state.electrical?.effectivePowerKw(state.supplyPhase.usesThreeMeters),
-            evapAirInC = state.sensors.evapAirInC,
-            evapAirOutC = state.sensors.evapAirOutC,
-            condAirInC = state.sensors.condAirInC,
-            condAirOutC = state.sensors.condAirOutC,
+            electricalKw = electricalKw,
+            electricalW = electricalKw?.times(1000.0),
+            pLowBarG = sensors.pLowBarG,
+            pHighBarG = sensors.pHighBarG,
+            tSuctionC = sensors.tSuctionC,
+            tDischargeC = sensors.tDischargeC,
+            tLiquidC = sensors.tLiquidC,
+            tCoilC = sensors.tCoilC,
+            evapInC = sensors.evapInC,
+            evapOutC = sensors.evapOutC,
+            evapAirInC = sensors.evapAirInC,
+            evapAirOutC = sensors.evapAirOutC,
+            condInC = sensors.condInC,
+            condOutC = sensors.condOutC,
+            condAirInC = sensors.condAirInC,
+            condAirOutC = sensors.condAirOutC,
         )
 
         val previous = history.latest

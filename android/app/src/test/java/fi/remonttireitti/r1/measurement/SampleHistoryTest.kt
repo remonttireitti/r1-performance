@@ -83,19 +83,20 @@ class SampleHistoryTest {
             coolingKw = 6.0,
             heatingKw = 7.0,
             electricalKw = 1.9,
+            electricalW = 1900.0,
             evapAirInC = 20.0,
             evapAirOutC = 8.0,
             condAirInC = 30.0,
             condAirOutC = 40.0,
         )
 
-        assertEquals(3.2, TrendMetric.Cop.primary(point)!!, 0.0001)
-        assertEquals(6.0, TrendMetric.CoolingCapacity.primary(point)!!, 0.0001)
-        assertEquals(1.9, TrendMetric.Electrical.primary(point)!!, 0.0001)
-        assertEquals(20.0, TrendMetric.EvapAir.primary(point)!!, 0.0001)
-        assertEquals(8.0, TrendMetric.EvapAir.secondary(point)!!, 0.0001)
-        assertEquals(30.0, TrendMetric.CondAir.primary(point)!!, 0.0001)
-        assertEquals(40.0, TrendMetric.CondAir.secondary(point)!!, 0.0001)
-        assertNull(TrendMetric.Cop.secondary(point))
+        assertEquals(3.2, TrendMetric.Cop.value(point)!!, 0.0001)
+        assertEquals(6.0, TrendMetric.CoolingCapacityKw.value(point)!!, 0.0001)
+        assertEquals(7.0, TrendMetric.HeatingCapacityKw.value(point)!!, 0.0001)
+        assertEquals(1900.0, TrendMetric.ElectricalPowerW.value(point)!!, 0.0001)
+        assertEquals(20.0, TrendMetric.EvapAirInC.value(point)!!, 0.0001)
+        assertEquals(8.0, TrendMetric.EvapAirOutC.value(point)!!, 0.0001)
+        assertEquals(30.0, TrendMetric.CondAirInC.value(point)!!, 0.0001)
+        assertEquals(40.0, TrendMetric.CondAirOutC.value(point)!!, 0.0001)
     }
 }

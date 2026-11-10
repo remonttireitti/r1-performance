@@ -3,18 +3,31 @@ package fi.remonttireitti.r1.measurement
 /**
  * Mittauksen yksi historiapiste.
  *
- * Piste kerää samalla tavalla ne luvut, joita mittausnäkymän kaikiossa
- * piirtyy: COP, tehot ja ilman lämpötilat.
+ * Piste kerää samalla tavalla ne luvut, joita mittauksen näkymä näyttää:
+ * paineet, lämpötilat, tehot ja COP. Kentät on nimetty bc-smartappin
+ * verkko-UI:n mittarimäärittelyjen (R1_MEASUREMENT_DEFINITIONS) mukaan, jotta
+ * sama mittari löytyy molemmista käyttöliittymistä.
  *
  * @param tMillis pisteen ajankohta
  * @param cop laskettu COP
  * @param coolingKw jäähdytysteho (kW)
- * @param heatingKw lauhdutinpuolen lämpöteho (kW)
- * @param electricalKw sähköteho (kW)
- * @param evapAirInC höyrystin: ilma sisään (°C)
- * @param evapAirOutC höyrystin: ilma ulos (°C)
- * @param condAirInC lauhdutin: ilma sisään (°C)
- * @param condAirOutC lauhdutin: ilma ulos (°C)
+ * @param heatingKw lauhdutuspuolen lämpöteho (kW)
+ * @param electricalKw sähköteho (kW) - COP-laskennan lähtöarvo
+ * @param electricalW sähköteho (W) - sama luku kuin verkko-UI:ssa
+ * @param pLowBarG matalapaine (bar(g))
+ * @param pHighBarG korkeapaine (bar(g))
+ * @param tSuctionC imukaasun lämpötila (°C)
+ * @param tDischargeC kuumakaasun lämpötila (°C)
+ * @param tLiquidC nestelinjan lämpötila (°C)
+ * @param tCoilC kennon lämpötila (°C)
+ * @param evapInC imupuolen neste sisään (°C)
+ * @param evapOutC imupuolen neste ulos (°C)
+ * @param evapAirInC imupuolen ilma sisään (°C)
+ * @param evapAirOutC imupuolen ilma ulos (°C)
+ * @param condInC lauhdutuspuolen neste sisään (°C)
+ * @param condOutC lauhdutuspuolen neste ulos (°C)
+ * @param condAirInC lauhdutuspuolen ilma sisään (°C)
+ * @param condAirOutC lauhdutuspuolen ilma ulos (°C)
  */
 data class HistoryPoint(
     val tMillis: Long,
@@ -22,8 +35,19 @@ data class HistoryPoint(
     val coolingKw: Double? = null,
     val heatingKw: Double? = null,
     val electricalKw: Double? = null,
+    val electricalW: Double? = null,
+    val pLowBarG: Double? = null,
+    val pHighBarG: Double? = null,
+    val tSuctionC: Double? = null,
+    val tDischargeC: Double? = null,
+    val tLiquidC: Double? = null,
+    val tCoilC: Double? = null,
+    val evapInC: Double? = null,
+    val evapOutC: Double? = null,
     val evapAirInC: Double? = null,
     val evapAirOutC: Double? = null,
+    val condInC: Double? = null,
+    val condOutC: Double? = null,
     val condAirInC: Double? = null,
     val condAirOutC: Double? = null,
 ) {
@@ -38,8 +62,19 @@ data class HistoryPoint(
             coolingKw == other.coolingKw &&
             heatingKw == other.heatingKw &&
             electricalKw == other.electricalKw &&
+            electricalW == other.electricalW &&
+            pLowBarG == other.pLowBarG &&
+            pHighBarG == other.pHighBarG &&
+            tSuctionC == other.tSuctionC &&
+            tDischargeC == other.tDischargeC &&
+            tLiquidC == other.tLiquidC &&
+            tCoilC == other.tCoilC &&
+            evapInC == other.evapInC &&
+            evapOutC == other.evapOutC &&
             evapAirInC == other.evapAirInC &&
             evapAirOutC == other.evapAirOutC &&
+            condInC == other.condInC &&
+            condOutC == other.condOutC &&
             condAirInC == other.condAirInC &&
             condAirOutC == other.condAirOutC
 }
@@ -47,7 +82,7 @@ data class HistoryPoint(
 /**
  * Mittauksen historia: rajattu määrä viimeisimpiä pisteitä.
  *
- * Historia on vain muistissa - mittauksen jälkeen käyrä näkyy, mutta mitään
+ * Historia on vain muistissa - mittauksen jälkeen kaavio näkyy, mutta mitään
  * ei tallenneta levylle.
  *
  * @param maxPoints enimmäismäärä pisteitä (vanhin poistuu ylityksessä)
@@ -83,58 +118,110 @@ class SampleHistory(val maxPoints: Int = 240) {
 /**
  * Kaavion mittari.
  *
- * Ilman lämpötiloissa näytetään kumpikin puoli (sisään ja ulos), joten niillä
- * on kaksi sarjaa.
+ * Mittarit ovat samat kuin bc-smartappin verkko-UI:ssa
+ * (R1_MEASUREMENT_DEFINITIONS): sama avain, sama nimi ja sama yksikkö.
+ * Jokainen mittari on yksi sarja, joten kaaviossa on aina yksi viiva.
+ *
+ * @param key mittarin avain (sama kuin verkko-UI:ssa)
+ * @param label mittarin nimi (sama kuin verkko-UI:ssa)
+ * @param unit mittarin yksikkö (sama kuin verkko-UI:ssa; COP:lla tyhjä)
  */
 enum class TrendMetric(
+    /** Mittarin avain. */
+    val key: String,
     /** Mittarin nimi käyttöliittymässä. */
     val label: String,
     /** Mittarin yksikkö. */
     val unit: String,
 ) {
-    /** Jäähdytysteho (kW). */
-    CoolingCapacity("Jäähdytysteho", "kW"),
+    /** Matalapaine. */
+    PLowBarG("p_low_barg", "Matalapaine", "bar(g)"),
+
+    /** Korkeapaine. */
+    PHighBarG("p_high_barg", "Korkeapaine", "bar(g)"),
+
+    /** Imukaasun lämpötila. */
+    TSuctionC("t_suction_c", "Imukaasun lämpötila", "°C"),
+
+    /** Kuumakaasun lämpötila. */
+    TDischargeC("t_discharge_c", "Kuumakaasun lämpötila", "°C"),
+
+    /** Nestelinjan lämpötila. */
+    TLiquidC("t_liquid_c", "Nestelinjan lämpötila", "°C"),
+
+    /** Kennon lämpötila. */
+    TCoilC("t_coil_c", "Kennon lämpötila · CH4", "°C"),
+
+    /** Imupuolen neste sisään. */
+    EvapInC("evap_in_c", "Imupuolen neste sisään", "°C"),
+
+    /** Imupuolen neste ulos. */
+    EvapOutC("evap_out_c", "Imupuolen neste ulos", "°C"),
+
+    /** Imupuolen ilma sisään. */
+    EvapAirInC("evap_air_in_c", "Imupuolen ilma sisään", "°C"),
+
+    /** Imupuolen ilma ulos. */
+    EvapAirOutC("evap_air_out_c", "Imupuolen ilma ulos", "°C"),
+
+    /** Lauhdutuspuolen neste sisään. */
+    CondInC("cond_in_c", "Lauhdutuspuolen neste sisään", "°C"),
+
+    /** Lauhdutuspuolen neste ulos. */
+    CondOutC("cond_out_c", "Lauhdutuspuolen neste ulos", "°C"),
+
+    /** Lauhdutuspuolen ilma sisään. */
+    CondAirInC("cond_air_in_c", "Lauhdutuspuolen ilma sisään", "°C"),
+
+    /** Lauhdutuspuolen ilma ulos. */
+    CondAirOutC("cond_air_out_c", "Lauhdutuspuolen ilma ulos", "°C"),
+
+    /** Sähköteho watteina. */
+    ElectricalPowerW("electrical_power_w", "Sähköteho", "W"),
+
+    /** Jäähdytysteho. */
+    CoolingCapacityKw("cooling_capacity_kw", "Jäähdytysteho", "kW"),
+
+    /** Lämpöteho. */
+    HeatingCapacityKw("heating_capacity_kw", "Lämpöteho", "kW"),
 
     /** COP. */
-    Cop("COP", ""),
-
-    /** Höyrystinpuolen ilman lämpötila. */
-    EvapAir("Höyrystin ilma", "°C"),
-
-    /** Lauhdutinpuolen ilman lämpötila. */
-    CondAir("Lauhdutin ilma", "°C"),
-
-    /** Sähköteho (kW). */
-    Electrical("Sähköteho", "kW"),
+    Cop("cop", "COP", ""),
     ;
 
-    /** Ensimmäisen sarjan arvo pisteestä. */
-    fun primary(point: HistoryPoint): Double? = when (this) {
-        CoolingCapacity -> point.coolingKw
+    /**
+     * Mittarin arvo historiapisteestä.
+     *
+     * Palauttaa null, jos mittarille ei ole arvoa kyseisessä pisteessä.
+     */
+    fun value(point: HistoryPoint): Double? = when (this) {
+        PLowBarG -> point.pLowBarG
+        PHighBarG -> point.pHighBarG
+        TSuctionC -> point.tSuctionC
+        TDischargeC -> point.tDischargeC
+        TLiquidC -> point.tLiquidC
+        TCoilC -> point.tCoilC
+        EvapInC -> point.evapInC
+        EvapOutC -> point.evapOutC
+        EvapAirInC -> point.evapAirInC
+        EvapAirOutC -> point.evapAirOutC
+        CondInC -> point.condInC
+        CondOutC -> point.condOutC
+        CondAirInC -> point.condAirInC
+        CondAirOutC -> point.condAirOutC
+        ElectricalPowerW -> point.electricalW
+        CoolingCapacityKw -> point.coolingKw
+        HeatingCapacityKw -> point.heatingKw
         Cop -> point.cop
-        EvapAir -> point.evapAirInC
-        CondAir -> point.condAirInC
-        Electrical -> point.electricalKw
     }
 
-    /** Toisen sarjan arvo pisteestä (ilman lämpötilat: ulos). */
-    fun secondary(point: HistoryPoint): Double? = when (this) {
-        EvapAir -> point.evapAirOutC
-        CondAir -> point.condAirOutC
-        else -> null
-    }
-
-    /** Ensimmäisen sarjan nimi (ilman lämpötilat: sisään). */
-    fun primaryLabel(): String = when (this) {
-        EvapAir -> "sisään"
-        CondAir -> "sisään"
-        else -> label
-    }
-
-    /** Toisen sarjan nimi, jos mittarilla on kaksi sarjaa. */
-    fun secondaryLabel(): String? = when (this) {
-        EvapAir -> "ulos"
-        CondAir -> "ulos"
-        else -> null
+    companion object {
+        /**
+         * Mittari avaimen perusteella.
+         *
+         * @param key mittarin avain
+         * @return mittari, tai null jos avainta ei tunneta
+         */
+        fun byKey(key: String): TrendMetric? = entries.firstOrNull { it.key == key }
     }
 }

@@ -7,17 +7,16 @@ import android.graphics.Path
 import android.util.AttributeSet
 import android.view.View
 import fi.remonttireitti.r1.measurement.HistoryPoint
+import fi.remonttireitti.r1.measurement.TrendChartCopy
 import fi.remonttireitti.r1.measurement.TrendMetric
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import fi.remonttireitti.r1.measurement.TrendScale
 
 /**
  * Mittauksen trendikaavio (vanha Android, ei AndroidX:ää).
  *
- * Piirtää mittauksen historian Canvasille: viiva, pisteet, vaakarajat sekä
- * arvojen ja ajan minimi-/maksimimerkinnät. Mittarin valitsee käyttäjä
- * painikkorivillä.
+ * Näkymä on sama kuin bc-smartappin verkko-UI:ssa ja modernissa
+ * sovelluksessa: neljä vaakaviivaa arvoineen vasemmalla, aikaleimat
+ * alhaalla ja selkäteksti mittarista.
  */
 class TrendChartView @JvmOverloads constructor(
     context: Context,
@@ -26,7 +25,7 @@ class TrendChartView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private var points: List<HistoryPoint> = emptyList()
-    private var metric: TrendMetric = TrendMetric.CoolingCapacity
+    private var metric: TrendMetric = TrendMetric.TSuctionC
 
     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -52,26 +51,11 @@ class TrendChartView @JvmOverloads constructor(
         color = color(R.color.r1_primary)
     }
 
-    private val secondaryLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 4f
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
-        color = color(R.color.r1_accent)
-    }
-
-    private val secondaryPointPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = color(R.color.r1_accent)
-    }
-
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = color(R.color.r1_text_subtle)
         textSize = 11f * resources.displayMetrics.scaledDensity
     }
-
-    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     /**
      * Asettaa piirrettävät pisteet ja mittarin.
@@ -98,112 +82,104 @@ class TrendChartView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
-        val padding = 8f * resources.displayMetrics.density
-        val left = padding
-        val right = width - padding
-        val top = padding
-        val bottom = height - padding - textPaint.textSize * 1.6f
+        val density = resources.displayMetrics.density
+        val padding = 8f * density
+        val labelWidth = 52f * density
+        val bottomHeight = 18f * density
+        val plotLeft = padding + labelWidth
+        val plotRight = width - padding
+        val plotTop = padding
+        val plotBottom = height - padding - bottomHeight
 
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
 
         if (points.isEmpty()) {
             canvas.drawText(
-                "Ei vielä mittauspisteitä - aloita mittaus",
-                left,
-                (height / 2f),
+                TrendChartCopy.EMPTY,
+                padding,
+                height / 2f,
                 textPaint,
             )
             return
         }
 
-        val primary = points.mapNotNull { point ->
-            metric.primary(point)?.let { point.tMillis to it }
+        val series = points.mapNotNull { point ->
+            metric.value(point)?.let { point.tMillis to it }
         }
-        val secondary = points.mapNotNull { point ->
-            metric.secondary(point)?.let { point.tMillis to it }
-        }
-        if (primary.isEmpty()) {
-            canvas.drawText("Ei mittauspisteitä valitulle mittarille", left, height / 2f, textPaint)
+        if (series.isEmpty()) {
+            canvas.drawText(TrendChartCopy.EMPTY_FOR_METRIC, padding, height / 2f, textPaint)
             return
         }
 
-        val values = primary.map { it.second } + secondary.map { it.second }
-        val minValue = values.min()
-        val maxValue = values.max()
-        val valueSpan = (maxValue - minValue).takeIf { it > 0.000001 } ?: 1.0
-
-        val timeStart = primary.first().first.toDouble()
-        val timeEnd = primary.last().first.toDouble()
+        val scale = TrendScale.of(series.map { it.second })
+        val timeStart = series.first().first.toDouble()
+        val timeEnd = series.last().first.toDouble()
         val timeSpan = (timeEnd - timeStart).takeIf { it > 0.0 } ?: 1.0
 
-        // Vaakarajat.
-        for (line in 1..3) {
-            val y = top + (bottom - top) * line / 4f
-            canvas.drawLine(left, y, right, y, gridPaint)
-        }
-
-        drawSeries(canvas, primary, minValue, valueSpan, timeStart, timeSpan, left, right, top, bottom, linePaint, pointPaint)
-        if (secondary.isNotEmpty()) {
-            drawSeries(
-                canvas, secondary, minValue, valueSpan, timeStart, timeSpan,
-                left, right, top, bottom, secondaryLinePaint, secondaryPointPaint,
+        // Neljä vaakaviivaa ja niiden arvot vasemmalla (ylhäältä alas).
+        for (index in 0..TrendScale.GRIDLINES) {
+            val y = plotTop + (plotBottom - plotTop) * index / TrendScale.GRIDLINES
+            canvas.drawLine(plotLeft, y, plotRight, y, gridPaint)
+            val text = TrendChartCopy.formatAxisValue(scale.gridValue(index))
+            canvas.drawText(
+                text,
+                plotLeft - 6f * density - textPaint.measureText(text),
+                y + textPaint.textSize * 0.35f,
+                textPaint,
             )
         }
 
-        // Min/max ja aikaväli.
+        drawSeries(
+            canvas = canvas,
+            series = series,
+            scale = scale,
+            timeStart = timeStart,
+            timeSpan = timeSpan,
+            plotLeft = plotLeft,
+            plotRight = plotRight,
+            plotTop = plotTop,
+            plotBottom = plotBottom,
+        )
+
+        // Aikaleimat: aloitusaika vasemmalla, lopputaika oikealla.
+        val startText = TrendChartCopy.formatClock(series.first().first)
+        canvas.drawText(startText, plotLeft, height - padding * 0.4f, textPaint)
+        val endText = TrendChartCopy.formatClock(series.last().first)
         canvas.drawText(
-            "max ${format(maxValue)} ${metric.unit}".trim(),
-            left,
-            height - padding - textPaint.textSize * 0.4f,
+            endText,
+            plotRight - textPaint.measureText(endText),
+            height - padding * 0.4f,
             textPaint,
         )
-        canvas.drawText(
-            "min ${format(minValue)} ${metric.unit}".trim(),
-            left,
-            height - padding,
-            textPaint,
-        )
-        canvas.drawText(
-            timeFormat.format(Date(timeStart.toLong())),
-            right - textPaint.measureText(timeFormat.format(Date(timeStart.toLong()))),
-            height - padding,
-            textPaint,
-        )
-        val endText = timeFormat.format(Date(timeEnd.toLong()))
-        canvas.drawText(endText, right - textPaint.measureText(endText), height - padding - textPaint.textSize * 1.4f, textPaint)
     }
 
-    /** Piirtää yhden sarjan: viiva ja pisteet. */
+    /** Piirtää sarjan: viiva ja pisteet. */
     private fun drawSeries(
         canvas: Canvas,
         series: List<Pair<Long, Double>>,
-        minValue: Double,
-        valueSpan: Double,
+        scale: TrendScale,
         timeStart: Double,
         timeSpan: Double,
-        left: Float,
-        right: Float,
-        top: Float,
-        bottom: Float,
-        line: Paint,
-        dot: Paint,
+        plotLeft: Float,
+        plotRight: Float,
+        plotTop: Float,
+        plotBottom: Float,
     ) {
+        val plotWidth = plotRight - plotLeft
+        val plotHeight = plotBottom - plotTop
+
         val path = Path()
         series.forEachIndexed { index, (time, value) ->
-            val x = left + (right - left) * ((time - timeStart) / timeSpan).toFloat()
-            val y = bottom - (bottom - top) * ((value - minValue) / valueSpan).toFloat()
+            val x = plotLeft + plotWidth * ((time - timeStart) / timeSpan).toFloat()
+            val y = plotBottom - plotHeight * ((value - scale.min) / scale.span).toFloat()
             if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        canvas.drawPath(path, line)
+        canvas.drawPath(path, linePaint)
 
         series.forEach { (time, value) ->
-            val x = left + (right - left) * ((time - timeStart) / timeSpan).toFloat()
-            val y = bottom - (bottom - top) * ((value - minValue) / valueSpan).toFloat()
-            canvas.drawCircle(x, y, 4f * resources.displayMetrics.density, dot)
+            val x = plotLeft + plotWidth * ((time - timeStart) / timeSpan).toFloat()
+            val y = plotBottom - plotHeight * ((value - scale.min) / scale.span).toFloat()
+            canvas.drawCircle(x, y, 4f * resources.displayMetrics.density, pointPaint)
         }
     }
-
-    /** Muotoilee luvun suomalaisella desimaalipilkulla. */
-    private fun format(value: Double): String =
-        String.format(Locale.US, "%.2f", value)
 }
