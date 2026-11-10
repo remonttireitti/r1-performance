@@ -286,9 +286,40 @@ TAB-<sha256(ANDROID_ID + sovellustunnus)[0:8]>-<[8:16]>
 
 Tunnus on sama kaikilla asennuksilla ja sovelluksen päivityksillä.
 Laitteen rekisteröinti tapahtuu bc-smartappin **olemassa olevaan**
-`r1_devices`-rekisteriin – ei erilliseen tauluun. Avain kierretään
-käyttäjän kirjautumisen yhteydessä olemassa olevalla
-`rotate_r1_device_key`-RPC:llä.
+`r1_devices`-rekisteriin – ei erilliseen tauluun.
+
+Rekisteröinti tehdään **kerran kirjautumista kohti**
+(`r1_register_device`-RPC). Yritys on valinnainen: laite voi olla
+käyttäjäkohtainen, ja rekisteröinti onnistuu myös ilman yritystä.
+RPC kiertää laitteen avaimen joka kerta, joten turha rekisteröinti rikkoo
+muualla käytössä olevan avaimen. Avain kierretään siksi vain virhetilanteessa,
+kun palvelin hylkää sen (401).
+
+### Kirjautuminen ja käyttäjähallinta
+
+Kirjautuminen bc-smartappiin on kertaluonteinen: tunnukset tallennetaan
+laitteelle ja istunto uudistetaan itse.
+
+| Tilanne | Tapahtuu |
+| --- | --- |
+| Käynnistys | Tallennetut tunnukset uudistetaan refresh tokenilla → kirjautumista ei tarvita uudelleen |
+| Tunnukset hylätty (401) | Kirjautumisnäkymä näyttää "Istunto on vanhentunut – kirjaudu uudelleen" |
+| Pilvi ei tavoitettavissa | Kirjautuminen **säilyy**, mittaus ja COP-laskenta jatkuvat, synkki alkaa kun yhteys palaa |
+| Lähetysvirhe (401) | Istunto uudistetaan kerran ja lähetystä yritetään uudelleen |
+
+Käyttäjän voi vaihtaa ilman, että laitteen asetukset katoavat:
+
+- **Moderni versio**: sivupalkin "Tämä laite" -kortti näyttää kirjautuneen
+  käyttäjän sähköpostin, tilan "Yhdistetty / Ei yhdistetty bc-smartappiin"
+  ja painikkeen **Vaihda käyttäjä**.
+- **Legacy-versio**: Yhteydet-näkymässä on kortti **Käyttäjä**, jossa näkyvät
+  kirjautunut käyttäjä, laitteen nimi ja tunnus, rekisteröinnin tila sekä
+  painike **Vaihda käyttäjä**.
+
+"Vaihda käyttäjä" poistaa vain kirjautumistiedot. Laitteen avain, anturikanavien
+roolit ja Testo Smart -lähde säilyvät, joten uusi käyttäjä pääsee heti
+mittaamaan. Sama sääntö on yhteinen molemmissa versioissa
+(`data/SessionKeys.kt`).
 
 ### Synkki bc-smartappiin
 
@@ -313,7 +344,7 @@ cd android
 $env:JAVA_HOME="C:\Users\Administrator\tools\jdk-17.0.21+9"
 $env:ANDROID_HOME="C:\Users\Administrator\tools\android-sdk"
 .\gradlew.bat assembleDebug        # APK
-.\gradlew.bat testDebugUnitTest    # 42 testiä
+.\gradlew.bat testDebugUnitTest    # 127 testiä
 ```
 
 Tarvitaan JDK 17 ja Android SDK (compileSdk 35, build-tools 35.0.0).

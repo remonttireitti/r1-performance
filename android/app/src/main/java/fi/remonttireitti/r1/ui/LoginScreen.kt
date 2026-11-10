@@ -110,10 +110,12 @@ fun LoginScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                state.error?.let { error ->
+                // Kirjautumisviesti (vanhentunut istunto, virheellinen salasana
+                // tai rekisteröinnin virhe).
+                state.sessionMessage?.let { message ->
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        error,
+                        message,
                         style = MaterialTheme.typography.bodySmall,
                         color = R1Colors.Danger,
                         textAlign = TextAlign.Start,
@@ -138,6 +140,17 @@ fun LoginScreen(
                         Text("Kirjaudu")
                     }
                 }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Kerrotaan käyttäjälle, mihin tiedot menevät ja miksi
+                // kirjautuminen kannattaa.
+                Text(
+                    "Kirjaudutaan bc-smartappiin, jotta mittaukset tallentuvat " +
+                        "huoltohistoriaan ja näkyvät verkkosivustolla.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = R1Colors.TextSubtle,
+                )
 
                 Spacer(modifier = Modifier.height(16.dp))
 

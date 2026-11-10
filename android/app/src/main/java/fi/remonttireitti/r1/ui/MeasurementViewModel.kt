@@ -8,10 +8,14 @@ import fi.remonttireitti.r1.cop.RefrigerantProperties
 import fi.remonttireitti.r1.cop.RefrigerantTableLoader
 import fi.remonttireitti.r1.cop.RefrigerantTables
 import fi.remonttireitti.r1.store.DeviceStore
+import fi.remonttireitti.r1.data.AlreadyRegisteredException
 import fi.remonttireitti.r1.data.R1PayloadMapper
 import fi.remonttireitti.r1.data.R1Customer
 import fi.remonttireitti.r1.data.R1Reading
+import fi.remonttireitti.r1.data.SessionManager
+import fi.remonttireitti.r1.data.SessionState
 import fi.remonttireitti.r1.data.SupabaseClient
+import fi.remonttireitti.r1.data.SupabaseException
 import fi.remonttireitti.r1.device.DeviceIdentity
 import fi.remonttireitti.r1.measurement.AirDuct
 import fi.remonttireitti.r1.measurement.ChargeAction
@@ -74,7 +78,14 @@ data class AppState(
     val loading: Boolean = true,
     val loggedIn: Boolean = false,
     val userEmail: String? = null,
-    val error: String? = null,
+
+    /**
+     * Kirjautumisnäkymän viesti.
+     *
+     * Erillinen Testo Smart -yhteyden virheistä, jotta istuntoviesti ei
+     * katoa näkyvistä datan tullessa.
+     */
+    val sessionMessage: String? = null,
 
     /** Testo Smart -yhteyden tila. */
     val testoConnected: Boolean = false,
@@ -169,6 +180,15 @@ data class AppState(
     val pendingUpload: Int = 0,
     val lastSyncAt: Instant? = null,
     val syncError: String? = null,
+
+    /** Onko laite rekisteröity bc-smartappiin (device_key tallennettu). */
+    val deviceRegistered: Boolean = false,
+
+    /** Laitteen rekisteröinnin virhe (näytetään käyttäjälle). */
+    val deviceError: String? = null,
+
+    /** Onko yhteys bc-smartappiin (pilvipalvelu tavoitettavissa). */
+    val cloudConnected: Boolean = false,
 
     /** Laitteen tunnukset (näytetään käyttöliittymässä). */
     val hardwareId: String = "",
@@ -268,28 +288,78 @@ class MeasurementViewModel(
 
     // ---------------------------------------------------------------- sessio
 
+    /**
+     * Istunnon hallinta.
+     *
+     * Uusii vanhentuneen access tokenin ja tallentaa uudet tunnukset.
+     */
+    private val sessionManager = SessionManager(
+        store = deviceStore,
+        refreshSession = { refreshToken -> supabase.refreshSession(refreshToken) },
+        registerDevice = { accessToken, companyId ->
+            supabase.ensureDeviceRegistered(accessToken, companyId, deviceIdentity.displayName)
+        },
+    )
+
+    /**
+     * Palauttaa tallennetun istunnon käynnistyksessä.
+     *
+     * Tallennetut tunnukset uudistetaan ensin refresh tokenilla. Onnistuessa
+     * käyttäjä näkee sovelluksen heti eikä kirjautumista tarvita uudelleen.
+     * Hylätyt tunnukset johtavat kirjautumisnäkymään selkeällä viestillä.
+     * Verkkohäiriö ei kirjaa käyttäjää ulos - vain synkki jää tauolle.
+     */
     private suspend fun restoreSession() {
-        val token = deviceStore.accessToken()
-        if (token == null) {
-            _state.value = _state.value.copy(loggedIn = false, loading = false)
-            return
+        when (val state = sessionManager.restore()) {
+            is SessionState.Anonymous -> {
+                _state.value = _state.value.copy(loggedIn = false, loading = false)
+            }
+            is SessionState.Active -> {
+                val email = deviceStore.currentEmail()
+                _state.value = _state.value.copy(
+                    loggedIn = true,
+                    userEmail = email,
+                    sessionMessage = null,
+                )
+                // Laitteen rekisteröinti: laite rekisteröidään tälle
+                // käyttäjälle vain kerran kirjautumista kohti, jotta avainta
+                // ei kierretä turhaan. Yritys on valinnainen.
+                val profile = supabase.fetchProfile(state.accessToken).getOrNull()
+                ensureDeviceRegistered(state.accessToken, profile?.companyId)
+            }
+            is SessionState.Rejected -> {
+                // Tunnukset on hylätty: käyttäjän pitää kirjautua uudelleen.
+                deviceStore.clearAuth()
+                _state.value = _state.value.copy(
+                    loggedIn = false,
+                    loading = false,
+                    sessionMessage = state.message,
+                )
+            }
+            is SessionState.Unreachable -> {
+                // Pilvi ei ole tavoitettavissa: kirjautuminen säilyy ja
+                // mittaus jatkuu. Synkki alkaa kun yhteys palaa.
+                val email = deviceStore.currentEmail()
+                _state.value = _state.value.copy(
+                    loggedIn = true,
+                    userEmail = email,
+                    deviceRegistered = !deviceStore.deviceKey().isNullOrBlank(),
+                    cloudConnected = false,
+                    syncError = state.message,
+                    loading = false,
+                )
+            }
         }
-        val email = deviceStore.email.let { flow ->
-            var value: String? = null
-            flow.collect { value = it; return@collect }
-            value
-        }
-        _state.value = _state.value.copy(loggedIn = true, userEmail = email)
-        val profile = supabase.fetchProfile(token).getOrNull()
-        ensureDeviceRegistered(token, profile?.companyId)
     }
 
     /**
      * Kirjautuu bc-smartappiin ja rekisteröi tabletin laiterekisteriin.
+     *
+     * Laite rekisteröidään aina, oliko käyttäjällä yritys tai ei.
      */
     fun login(email: String, password: String) {
         viewModelScope.launch {
-            _state.value = _state.value.copy(loading = true, error = null)
+            _state.value = _state.value.copy(loading = true, sessionMessage = null)
             supabase.signIn(email, password)
                 .onSuccess { auth ->
                     deviceStore.saveAuth(email, auth)
@@ -299,28 +369,39 @@ class MeasurementViewModel(
                         userEmail = email,
                     )
                     val profile = supabase.fetchProfile(auth.accessToken).getOrNull()
-                    val companyId = profile?.companyId
-                    if (companyId != null) {
-                        ensureDeviceRegistered(auth.accessToken, companyId)
-                    }
+                    // Yritys on valinnainen: laite rekisteröidään myös
+                    // käyttäjäkohtaisesti. Kirjautuminen rekisteröi laitteen
+                    // aina - muuten laiteavainta ei syntyisi lainkaan.
+                    ensureDeviceRegistered(
+                        accessToken = auth.accessToken,
+                        companyId = profile?.companyId,
+                        force = true,
+                    )
                 }
                 .onFailure { error ->
                     _state.value = _state.value.copy(
                         loading = false,
-                        error = error.message ?: "Kirjautuminen epäonnistui",
+                        sessionMessage = error.message ?: "Kirjautuminen epäonnistui",
                     )
                 }
         }
     }
 
-    /** Kirjaudu ulos. */
+    /**
+     * Vaihdaa käyttäjän.
+     *
+     * Poistaa vain kirjautumistiedot: laitteen avain, anturien roolit ja
+     * Testo-lähde säilyvät, joten uusi käyttäjä pääsee heti mittaamaan.
+     */
     fun logout() {
         viewModelScope.launch {
             deviceStore.clearAuth()
-            _state.value = AppState(
-                hardwareId = deviceIdentity.hardwareId,
-                deviceName = deviceIdentity.displayName,
-                loading = false,
+            _state.value = _state.value.copy(
+                loggedIn = false,
+                userEmail = null,
+                customers = emptyList(),
+                deviceScope = "",
+                sessionMessage = null,
             )
         }
     }
@@ -330,26 +411,51 @@ class MeasurementViewModel(
      * `r1_devices`-rekisteriin.
      *
      * Laite voi olla yrityskohtainen tai käyttäjäkohtainen: yritystä ei
-     * tarvita, jotta laite toimii.
+     * tarvita, jotta laite toimii. Onnistuminen tallentaa aina laitteen
+     * avaimen ja tunnuksen.
+     *
+     * @param accessToken käyttäjän access token
+     * @param companyId käyttäjän yritys (valinnainen)
+     * @param force rekisteröidään vaikka laite olisi jo rekisteröity
      */
     private suspend fun ensureDeviceRegistered(
         accessToken: String,
         companyId: String? = null,
+        force: Boolean = false,
     ) {
-        supabase.ensureDeviceRegistered(accessToken, companyId, deviceIdentity.displayName)
-            .onSuccess { registration ->
-                deviceStore.saveDevice(registration)
+        val user = _state.value.userEmail
+        val result = sessionManager.ensureDeviceRegistered(
+            accessToken = accessToken,
+            companyId = companyId,
+            user = user,
+            force = force,
+        )
+        when {
+            result.isSuccess -> {
                 _state.value = _state.value.copy(
-                    error = null,
+                    deviceError = null,
+                    deviceRegistered = true,
+                    cloudConnected = true,
                     deviceScope = if (companyId != null) "Yrityskohtainen laite" else "Käyttäjäkohtainen laite",
                 )
-                syncCustomers(accessToken)
             }
-            .onFailure { error ->
+            // Laite on jo rekisteröity tälle käyttäjälle: avainta ei
+            // kierretä uudelleen.
+            result.exceptionOrNull() is AlreadyRegisteredException -> {
                 _state.value = _state.value.copy(
-                    error = error.message ?: "Laitteen rekisteröinti epäonnistui",
+                    deviceRegistered = true,
+                    deviceError = null,
                 )
             }
+            else -> {
+                _state.value = _state.value.copy(
+                    deviceRegistered = false,
+                    deviceError = result.exceptionOrNull()?.message
+                        ?: "Laitteen rekisteröinti epäonnistui",
+                )
+            }
+        }
+        syncCustomers(accessToken)
     }
 
     /**
@@ -631,13 +737,18 @@ class MeasurementViewModel(
             )
             return
         }
+
         val token = deviceStore.accessToken()
         if (token.isNullOrBlank()) {
-            _state.value = _state.value.copy(
-                syncError = "Kirjaautuminen on vanhentunut - kirjaudu uudelleen (Yhteydet-välilehti)",
-                pendingUpload = 1,
-            )
-            return
+            // Access token puuttuu, mutta refresh tokenilla istunto voidaan
+            // vielä uudistaa - käyttäjän ei tarvitse kirjautua uudelleen.
+            if (sessionManager.refreshAccessToken() == null) {
+                _state.value = _state.value.copy(
+                    syncError = "Kirjautuminen on vanhentunut – kirjaudu uudelleen",
+                    pendingUpload = 1,
+                )
+                return
+            }
         }
 
         val sample = engine.buildSample() ?: return
@@ -658,7 +769,7 @@ class MeasurementViewModel(
         )
 
         var result = supabase.ingest(deviceKey, listOf(reading))
-        if (result.isFailure && refreshDeviceRegistration()) {
+        if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
             // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
             result = supabase.ingest(deviceStore.deviceKey() ?: deviceKey, listOf(reading))
         }
@@ -669,6 +780,7 @@ class MeasurementViewModel(
                     pendingUpload = 0,
                     lastSyncAt = Instant.now(),
                     syncError = null,
+                    cloudConnected = true,
                 )
             }
             .onFailure { error ->
@@ -680,30 +792,43 @@ class MeasurementViewModel(
     }
 
     /**
-     * Uusii istunnon ja laitteen avaimen.
+     * Yrittää kerran palauttaa lähetyksen.
      *
-     * Supasen access token vanhenee tunnin kuluttua ja laitteen avain voi
-     * vaihtua, joten tabletti uusii tunnukset itse - käyttäjän ei tarvitse
-     * kirjautua uudelleen.
+     * Uusii istunnon ja tallentaa uudet tunnukset. Laitteen avain kierretään
+     * uudelleen vain, jos palvelin hylkäsi sen (401) - muuten avain pysyy
+     * ennallaan, koska `r1_register_device`-RPC vaihtaa avaimen joka kerta.
      *
-     * @return true, jos laite on nyt käyttökunnossa
+     * @param error lähetyksen virhe
+     * @return true, jos lähetystä voi yrittää uudelleen
      */
-    private suspend fun refreshDeviceRegistration(): Boolean {
-        val refreshToken = deviceStore.refreshToken() ?: return false
-        val session = supabase.refreshSession(refreshToken).getOrNull() ?: return false
-        deviceStore.saveTokens(session)
+    private suspend fun recoverFromSendFailure(error: Throwable?): Boolean {
+        // Istunto uudistetaan ja uudet tunnukset tallennetaan.
+        val accessToken = sessionManager.refreshAccessToken() ?: return false
 
-        val profile = supabase.fetchProfile(session.accessToken).getOrNull() ?: return false
-        val companyId = profile.companyId ?: return false
-        val registration = supabase.ensureDeviceRegistered(
-            accessToken = session.accessToken,
-            companyId = companyId,
-            name = deviceIdentity.displayName,
-        ).getOrNull() ?: return false
-
-        deviceStore.saveDevice(registration)
+        // Laitteen avain hyljättiin: rekisteröidään laite uudelleen, jotta
+        // saadaan uusi avain. Avain kiertyy vain virhetilanteessa.
+        if (isDeviceKeyRejected(error)) {
+            val profile = supabase.fetchProfile(accessToken).getOrNull()
+            val registration = sessionManager.ensureDeviceRegistered(
+                accessToken = accessToken,
+                companyId = profile?.companyId,
+                user = _state.value.userEmail,
+                force = true,
+            )
+            if (registration.isFailure) {
+                _state.value = _state.value.copy(deviceRegistered = false)
+                return false
+            }
+            _state.value = _state.value.copy(deviceRegistered = true)
+        }
         return true
     }
+
+    /**
+     * Onko palvelin hylännyt laitteen avaimen (401).
+     */
+    private fun isDeviceKeyRejected(error: Throwable?): Boolean =
+        (error as? SupabaseException)?.code == 401
 
     // --------------------------------------------------------- tietolähteet
 
@@ -725,7 +850,6 @@ class MeasurementViewModel(
                             testoAppVersion = testoState.data.appVersion,
                             testoSource = testo.hostSource.label,
                             testoError = null,
-                            error = null,
                             testoStatusText = testoConnection.status().text,
                         )
                         applyLiveData()

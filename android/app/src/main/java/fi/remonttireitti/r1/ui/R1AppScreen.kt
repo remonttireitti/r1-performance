@@ -292,16 +292,7 @@ private fun Sidebar(
 
         Spacer(modifier = Modifier.weight(1f))
 
-        DeviceInfoCard(state)
-        OutlinedButton(
-            onClick = onLogout,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = R1Colors.HeaderTextSoft),
-            border = androidx.compose.foundation.BorderStroke(1.dp, R1Colors.HeaderSurface),
-        ) {
-            Text("Kirjaudu ulos")
-        }
+        DeviceInfoCard(state = state, onSwitchUser = onLogout)
     }
 }
 
@@ -330,13 +321,19 @@ private fun SidebarItem(
 }
 
 /**
- * Laitteen tunnukset.
+ * Laitteen tunnukset ja käyttäjähallinta.
  *
- * Oletukseltaan tiivistetty: vain laitteen nimi on näkyvissä ja tiedot
- * avataan tarvittaessa.
+ * Oletukseltaan tiivistetty: laitteen nimi, kirjautunut käyttäjä ja
+ * yhteyden tila ovat näkyvissä, laitteen tunnus avataan tarvittaessa.
+ *
+ * @param state sovelluksen tila
+ * @param onSwitchUser vaihda käyttäjä (poistaa vain kirjautumistiedot)
  */
 @Composable
-private fun DeviceInfoCard(state: AppState) {
+private fun DeviceInfoCard(
+    state: AppState,
+    onSwitchUser: () -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
 
     Card(
@@ -368,6 +365,45 @@ private fun DeviceInfoCard(state: AppState) {
                 color = R1Colors.HeaderText,
                 fontWeight = FontWeight.Medium,
             )
+
+            // Kirjautunut käyttäjä ja yhteyden tila bc-smartappiin.
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                state.userEmail ?: "Ei kirjautunut",
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.HeaderTextSoft,
+            )
+            StatusLine(
+                label = "bc-smartappi",
+                ok = state.cloudConnected,
+                detail = if (state.cloudConnected) {
+                    "Yhdistetty bc-smartappiin"
+                } else {
+                    "Ei yhdistetty bc-smartappiin"
+                },
+            )
+            // Rekisteröinnin virhe näytetään, jottei virhe jää arvailuun.
+            state.deviceError?.let { deviceError ->
+                Text(
+                    deviceError,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.Danger,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Käyttäjän vaihto: poistaa vain kirjautumistiedot, ei laitteen
+            // avainta, anturirooleja tai Testo-lähdettä.
+            OutlinedButton(
+                onClick = onSwitchUser,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = R1Colors.HeaderTextSoft),
+                border = androidx.compose.foundation.BorderStroke(1.dp, R1Colors.HeaderSurface),
+            ) {
+                Text("Vaihda käyttäjä")
+            }
 
             if (!expanded) return@Column
 

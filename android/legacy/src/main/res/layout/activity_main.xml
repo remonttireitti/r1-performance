@@ -736,6 +736,68 @@
                     android:textColor="@color/r1_text_muted"
                     android:textSize="12sp" />
 
+                <!-- Käyttäjähallinta: kirjautunut käyttäjä ja vaihto. -->
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="12dp"
+                    android:layout_marginBottom="10dp"
+                    android:background="@color/r1_border" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Käyttäjä"
+                    android:textColor="@color/r1_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/userEmail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Ei kirjautunut"
+                    android:textColor="@color/r1_text"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/userDevice"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textColor="@color/r1_text_muted"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/userDeviceStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Ei rekisteröity – kirjaudu sisään"
+                    android:textColor="@color/r1_text_muted"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/switchUserButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/r1_btn_secondary"
+                    android:text="Vaihda käyttäjä"
+                    android:textColor="@color/r1_primary"
+                    android:textSize="13sp" />
+
+                <!-- Kerrotaan, mihin tiedot menevät. -->
+                <TextView
+                    android:id="@+id/loginHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Kirjaudutaan bc-smartappiin, jotta mittaukset tallentuvat huoltohistoriaan ja näkyvät verkkosivustolla."
+                    android:textColor="@color/r1_text_subtle"
+                    android:textSize="11sp" />
+
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"

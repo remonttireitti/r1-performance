@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import fi.remonttireitti.r1.data.DeviceRegistration
+import fi.remonttireitti.r1.data.SessionKeys
+import fi.remonttireitti.r1.data.SessionStore
 import fi.remonttireitti.r1.data.SupabaseAuthResponse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -26,16 +28,17 @@ private val Context.deviceDataStore by preferencesDataStore(name = "r1_device")
  * legacy-moduuliin (Android 4.4). Legacyversio tallentaa samat tiedot
  * SharedPreferencesilla.
  */
-class DeviceStore(private val context: Context) {
+class DeviceStore(private val context: Context) : SessionStore {
 
-    private val accessTokenKey = stringPreferencesKey("access_token")
-    private val refreshTokenKey = stringPreferencesKey("refresh_token")
-    private val deviceKeyKey = stringPreferencesKey("device_key")
-    private val deviceIdKey = stringPreferencesKey("device_id")
+    private val accessTokenKey = stringPreferencesKey(SessionKeys.ACCESS_TOKEN)
+    private val refreshTokenKey = stringPreferencesKey(SessionKeys.REFRESH_TOKEN)
+    private val deviceKeyKey = stringPreferencesKey(SessionKeys.DEVICE_KEY)
+    private val deviceIdKey = stringPreferencesKey(SessionKeys.DEVICE_ID)
+    private val registeredUserKey = stringPreferencesKey(SessionKeys.REGISTERED_USER)
     private val projectIdKey = stringPreferencesKey("project_id")
-    private val emailKey = stringPreferencesKey("email")
-    private val testoHostKey = stringPreferencesKey("testo_host")
-    private val lastTestoHostKey = stringPreferencesKey("last_testo_host")
+    private val emailKey = stringPreferencesKey(SessionKeys.EMAIL)
+    private val testoHostKey = stringPreferencesKey(SessionKeys.TESTO_HOST)
+    private val lastTestoHostKey = stringPreferencesKey(SessionKeys.LAST_TESTO_HOST)
 
     /** Onko käyttäjä kirjautunut. */
     val isLoggedIn: Flow<Boolean> = context.deviceDataStore.data
@@ -43,6 +46,9 @@ class DeviceStore(private val context: Context) {
 
     /** Kirjautuneen käyttäjän sähköpostiosoite. */
     val email: Flow<String?> = context.deviceDataStore.data.map { it[emailKey] }
+
+    /** Kirjautuneen käyttäjän sähköpostiosoite (nykyinen arvo). */
+    suspend fun currentEmail(): String? = context.deviceDataStore.data.first()[emailKey]
 
     /** Aktiivisen projektin id bc-smartappissa. */
     val activeProjectId: Flow<String?> = context.deviceDataStore.data.map { it[projectIdKey] }
@@ -56,28 +62,36 @@ class DeviceStore(private val context: Context) {
         }
     }
 
-    /**
-     * Tallentaa uusitut tunnukset (istunnon virkistys).
-     *
-     * Sähköpostiosoitetta ei tarvita, koska se säilyy ennallaan.
-     */
-    suspend fun saveTokens(response: SupabaseAuthResponse) {
+    /** Tallentaa uudet tunnukset (istunnon uudistus). */
+    override suspend fun saveSessionTokens(accessToken: String, refreshToken: String) {
         context.deviceDataStore.edit { prefs ->
-            prefs[accessTokenKey] = response.accessToken
-            prefs[refreshTokenKey] = response.refreshToken
+            prefs[accessTokenKey] = accessToken
+            prefs[refreshTokenKey] = refreshToken
+        }
+    }
+
+    /** Käyttäjä, jolle laite on rekisteröity. */
+    override suspend fun registeredUser(): String? =
+        context.deviceDataStore.data.first()[registeredUserKey]
+
+    /**
+     * Tallentaa rekisteröinnin tuloksen: laitteen avain, tunnus ja käyttäjä,
+     * jolle laite rekisteröitiin.
+     */
+    override suspend fun saveDeviceRegistration(
+        registration: DeviceRegistration,
+        user: String?,
+    ) {
+        context.deviceDataStore.edit { prefs ->
+            prefs[deviceKeyKey] = registration.deviceKey
+            prefs[deviceIdKey] = registration.deviceId
+            if (user == null) prefs.remove(registeredUserKey) else prefs[registeredUserKey] = user
         }
     }
 
     /** Hakee kirjautumisen refresh tokenin. */
-    suspend fun refreshToken(): String? = context.deviceDataStore.data.first()[refreshTokenKey]
-
-    /** Tallentaa rekisteröidyn laitteen tiedot. */
-    suspend fun saveDevice(registration: DeviceRegistration) {
-        context.deviceDataStore.edit { prefs ->
-            prefs[deviceKeyKey] = registration.deviceKey
-            prefs[deviceIdKey] = registration.deviceId
-        }
-    }
+    override suspend fun refreshToken(): String? =
+        context.deviceDataStore.data.first()[refreshTokenKey]
 
     /** Asettaa aktiivisen projektin. */
     suspend fun setActiveProject(projectId: String?) {
@@ -87,7 +101,8 @@ class DeviceStore(private val context: Context) {
     }
 
     /** Hakee kirjautumisen access tokenin. */
-    suspend fun accessToken(): String? = context.deviceDataStore.data.first()[accessTokenKey]
+    override suspend fun accessToken(): String? =
+        context.deviceDataStore.data.first()[accessTokenKey]
 
     /** Hakee laitteen `device_key`:n. */
     suspend fun deviceKey(): String? = context.deviceDataStore.data.first()[deviceKeyKey]
@@ -159,12 +174,19 @@ class DeviceStore(private val context: Context) {
         return result
     }
 
-    /** Poistaa kirjautumisen (mutta säilyttää laitteen rekisteröinnin). */
+    /**
+     * Poistaa kirjautumisen (mutta säilyttää laitteen rekisteröinnin).
+     *
+     * Poistetaan vain kirjautumistiedot: laitteen avain, rekisteröity
+     * käyttäjä, anturiroolit ja Testo-lähde säilyvät, joten uusi käyttäjä
+     * pääsee heti mittaamaan.
+     */
     suspend fun clearAuth() {
         context.deviceDataStore.edit { prefs ->
-            prefs.remove(accessTokenKey)
-            prefs.remove(refreshTokenKey)
-            prefs.remove(emailKey)
+            val names = prefs.asMap().keys.map { it.name }
+            SessionKeys.keysToRemove(names).forEach { name ->
+                prefs.remove(stringPreferencesKey(name))
+            }
         }
     }
 
@@ -177,7 +199,7 @@ class DeviceStore(private val context: Context) {
 
     private companion object {
         /** Etuliite roolien tallennusavaimille. */
-        const val ROLE_PREFIX = "role_"
+        const val ROLE_PREFIX = SessionKeys.ROLE_PREFIX
 
         /** Muodostaa roolin tallennusavaimen. */
         fun roleKey(key: String): String = ROLE_PREFIX + key

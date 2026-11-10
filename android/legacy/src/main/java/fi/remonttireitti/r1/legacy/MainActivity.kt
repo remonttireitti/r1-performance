@@ -23,7 +23,11 @@ import fi.remonttireitti.r1.cop.RefrigerantProperties
 import fi.remonttireitti.r1.cop.RefrigerantTableLoader
 import fi.remonttireitti.r1.data.R1PayloadMapper
 import fi.remonttireitti.r1.data.R1Reading
+import fi.remonttireitti.r1.data.AlreadyRegisteredException
+import fi.remonttireitti.r1.data.SessionManager
+import fi.remonttireitti.r1.data.SessionState
 import fi.remonttireitti.r1.data.SupabaseClient
+import fi.remonttireitti.r1.data.SupabaseException
 import fi.remonttireitti.r1.device.DeviceIdentity
 import fi.remonttireitti.r1.measurement.AirDuct
 import fi.remonttireitti.r1.measurement.AirFlowDirection
@@ -85,6 +89,13 @@ class MainActivity : Activity() {
     private lateinit var supabase: SupabaseClient
     private lateinit var reportStore: ReportStore
 
+    /**
+     * Istunnon hallinta.
+     *
+     * Uusii vanhentuneen access tokenin ja tallentaa uudet tunnukset.
+     */
+    private lateinit var sessionManager: SessionManager
+
     private var engine: MeasurementEngine? = null
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -144,6 +155,9 @@ class MainActivity : Activity() {
     private lateinit var emailInput: EditText
     private lateinit var passwordInput: EditText
     private lateinit var loginStatus: TextView
+    private lateinit var userEmail: TextView
+    private lateinit var userDevice: TextView
+    private lateinit var userDeviceStatus: TextView
     private lateinit var testoHostInput: EditText
     private lateinit var testoSourceForm: LinearLayout
     private lateinit var testoSourceToggle: Button
@@ -207,6 +221,13 @@ class MainActivity : Activity() {
             anonKey = BuildConfig.SUPABASE_ANON_KEY,
             deviceIdentity = deviceIdentity,
         )
+        sessionManager = SessionManager(
+            store = prefs,
+            refreshSession = { refreshToken -> supabase.refreshSession(refreshToken) },
+            registerDevice = { accessToken, companyId ->
+                supabase.ensureDeviceRegistered(accessToken, companyId, deviceIdentity.displayName)
+            },
+        )
 
         bindViews()
         restoreState()
@@ -218,6 +239,9 @@ class MainActivity : Activity() {
         emailInput = findViewById(R.id.emailInput)
         passwordInput = findViewById(R.id.passwordInput)
         loginStatus = findViewById(R.id.loginStatus)
+        userEmail = findViewById(R.id.userEmail)
+        userDevice = findViewById(R.id.userDevice)
+        userDeviceStatus = findViewById(R.id.userDeviceStatus)
         testoHostInput = findViewById(R.id.testoHostInput)
         testoSourceForm = findViewById(R.id.testoSourceForm)
         testoSourceToggle = findViewById(R.id.testoSourceToggle)
@@ -275,6 +299,7 @@ class MainActivity : Activity() {
         showTab(Tab.MEASUREMENT)
 
         findViewById<Button>(R.id.loginButton).setOnClickListener { login() }
+        findViewById<Button>(R.id.switchUserButton).setOnClickListener { switchUser() }
         findViewById<Button>(R.id.testoConnectButton).setOnClickListener {
             prefs.testoHost = testoHostInput.text.toString().trim()
             testo.setManualHost(prefs.testoHost)
@@ -537,7 +562,7 @@ class MainActivity : Activity() {
 
         deviceInfo.text = "${deviceIdentity.displayName}\n${deviceIdentity.hardwareId}"
 
-        val loggedIn = !prefs.accessToken.isNullOrBlank()
+        val loggedIn = hasSession()
         loginPanel.visibility = if (loggedIn) View.GONE else View.VISIBLE
         loginStatus.text = if (loggedIn) {
             "Kirjautuneena: ${prefs.email}"
@@ -552,59 +577,111 @@ class MainActivity : Activity() {
             if (role != ProbeRole.None) probeRoles[key] = role
         }
 
+        refreshUserCard()
+
         if (loggedIn) ensureSession()
     }
 
     /**
+     * Päivittää käyttäjähallinnan kortin.
+     *
+     * Näyttää kirjautuneen käyttäjän, laitteen tunnukset ja rekisteröinnin
+     * tilan.
+     */
+    private fun refreshUserCard() {
+        val loggedIn = hasSession()
+        userEmail.text = if (loggedIn) {
+            prefs.email ?: "Kirjautunut"
+        } else {
+            "Ei kirjautunut"
+        }
+        userDevice.text = "${deviceIdentity.displayName}\n${deviceIdentity.hardwareId}"
+
+        val registered = !prefs.deviceKey.isNullOrBlank()
+        userDeviceStatus.text = if (registered) {
+            "Laite rekisteröity"
+        } else {
+            "Ei rekisteröity – kirjaudu sisään"
+        }
+        pill(userDeviceStatus, if (registered) Tone.OK else Tone.NEUTRAL)
+    }
+
+    /**
+     * Onko laitteella tallennettu istunto.
+     *
+     * Access token vanhenee tunnin kuluttua, mutta refresh tokenilla istunto
+     * voidaan uudistaa - siksi riittää, että jompikin tunnus on tallessa.
+     */
+    private fun hasSession(): Boolean =
+        !prefs.refreshToken.isNullOrBlank() || !prefs.accessToken.isNullOrBlank()
+
+    /**
      * Varmistaa, että tallennettu istunto on voimassa.
      *
-     * Access token vanhenee tunnin kuluttua, joten se uudistetaan
-     * refresh tokenilla ilman käyttäjän toimia - kirjautumisnäkymää ei
-     * tarvitse avata uudelleen.
+     * Tallennetut tunnukset uudistetaan ensin refresh tokenilla, joten
+     * käyttäjän ei tarvitse kirjautua uudelleen. Hylätyt tunnukset johtavat
+     * kirjautumisnäkymään selkeällä viestillä. Verkkohäiriö ei kirjaa
+     * käyttäjää ulos - vain synkki jää tauolle.
      */
     private fun ensureSession() {
-        val token = prefs.accessToken ?: return
         scope.launch {
-            if (supabase.fetchProfile(token).isSuccess) {
-                loginPanel.visibility = View.GONE
-                syncCustomers(token)
-                return@launch
-            }
-            if (refreshDeviceKey()) {
-                loginPanel.visibility = View.GONE
-                loginStatus.text = "Kirjautuneena: ${prefs.email}"
-                pill(loginStatus, Tone.OK)
-                syncCustomers(token)
-            } else {
-                prefs.clearAuth()
-                loginPanel.visibility = View.VISIBLE
-                loginStatus.text = "Istunto vanhentui - kirjaudu uudelleen"
-                pill(loginStatus, Tone.BAD)
+            when (val state = sessionManager.restore()) {
+                is SessionState.Anonymous -> {
+                    prefs.clearAuth()
+                    showLoginPanel("Kirjaudu bc-smartappiin", Tone.NEUTRAL)
+                }
+                is SessionState.Active -> {
+                    loginPanel.visibility = View.GONE
+                    loginStatus.text = "Kirjautuneena: ${prefs.email}"
+                    pill(loginStatus, Tone.OK)
+                    refreshUserCard()
+                    syncCustomers(state.accessToken)
+                    registerDevice(state.accessToken, force = false)
+                }
+                is SessionState.Rejected -> {
+                    // Tunnukset on hylätty: käyttäjän pitää kirjautua uudelleen.
+                    prefs.clearAuth()
+                    showLoginPanel(state.message)
+                }
+                is SessionState.Unreachable -> {
+                    // Pilvi ei ole tavoitettavissa: kirjautuminen säilyy ja
+                    // mittaus jatkuu. Synkki alkaa kun yhteys palaa.
+                    loginPanel.visibility = View.GONE
+                    loginStatus.text = "Kirjautuneena: ${prefs.email} · " +
+                        "bc-smartappiin ei saada yhteyttä – synkki alkaa myöhemmin"
+                    pill(loginStatus, Tone.WARN)
+                    refreshUserCard()
+                }
             }
         }
     }
 
     /**
-     * Uusii istunnon ja laitteen avaimen.
+     * Näyttää kirjautumislomakkeen selkeällä viestillä.
      *
-     * @return true, jos laite on nyt käyttökunnossa
+     * @param message käyttäjälle näytettävä teksti
+     * @param tone viestin väri
      */
-    private suspend fun refreshDeviceKey(): Boolean {
-        val refresh = prefs.refreshToken ?: return false
-        val session = supabase.refreshSession(refresh).getOrNull() ?: return false
-        prefs.accessToken = session.accessToken
-        prefs.refreshToken = session.refreshToken
+    private fun showLoginPanel(message: String, tone: Tone = Tone.BAD) {
+        loginPanel.visibility = View.VISIBLE
+        loginStatus.text = message
+        pill(loginStatus, tone)
+        refreshUserCard()
+    }
 
-        val profile = supabase.fetchProfile(session.accessToken).getOrNull()
-        val registration = supabase.ensureDeviceRegistered(
-            accessToken = session.accessToken,
-            companyId = profile?.companyId,
-            name = deviceIdentity.displayName,
-        ).getOrNull() ?: return false
-
-        prefs.deviceKey = registration.deviceKey
-        prefs.deviceId = registration.deviceId
-        return true
+    /**
+     * Vaihdaa käyttäjän.
+     *
+     * Poistaa vain kirjautumistiedot: laitteen avain, anturien roolit ja
+     * Testo-lähde säilyvät.
+     */
+    private fun switchUser() {
+        prefs.clearAuth()
+        loginPanel.visibility = View.VISIBLE
+        loginStatus.text = "Kirjaudu bc-smartappiin"
+        pill(loginStatus, Tone.NEUTRAL)
+        passwordInput.setText("")
+        refreshUserCard()
     }
 
     /**
@@ -722,7 +799,10 @@ class MainActivity : Activity() {
                     passwordInput.setText("")
                     loginStatus.text = "Kirjautuminen onnistui"
                     pill(loginStatus, Tone.OK)
-                    registerDevice(auth.accessToken)
+                    // Kirjautuminen rekisteröi laitteen aina: yritys on
+                    // valinnainen, mutta ilman rekisteröintiä laitteella ei
+                    // ole avainta eikä mittauksia lähetetä.
+                    registerDevice(auth.accessToken, force = true)
                 }
                 .onFailure { error ->
                     loginStatus.text = error.message ?: "Kirjautuminen epäonnistui"
@@ -731,27 +811,49 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Rekisteröi tabletin bc-smartappin `r1_devices`-rekisteriin. */
-    private fun registerDevice(accessToken: String) {
+    /**
+     * Rekisteröi tabletin bc-smartappin `r1_devices`-rekisteriin.
+     *
+     * Laite rekisteröidään aina: yritys on valinnainen, laite voi olla
+     * käyttäjäkohtainen.
+     *
+     * @param accessToken käyttäjän access token
+     * @param force rekisteröidään vaikka laite olisi jo rekisteröity
+     */
+    private fun registerDevice(accessToken: String, force: Boolean = false) {
         scope.launch {
             val profile = supabase.fetchProfile(accessToken).getOrNull()
             // Yritys on valinnainen: laite voi olla käyttäjäkohtainen.
             val companyId = profile?.companyId
 
-            supabase.ensureDeviceRegistered(accessToken, companyId, deviceIdentity.displayName)
-                .onSuccess { registration ->
-                    prefs.deviceKey = registration.deviceKey
-                    prefs.deviceId = registration.deviceId
+            val result = sessionManager.ensureDeviceRegistered(
+                accessToken = accessToken,
+                companyId = companyId,
+                user = prefs.email,
+                force = force,
+            )
+            when {
+                result.isSuccess -> {
+                    // Avain ja tunnus tallennetaan SessionManagerin kautta.
                     loginPanel.visibility = View.GONE
                     loginStatus.text = "Kirjautuneena: ${prefs.email}"
                     pill(loginStatus, Tone.OK)
-                    syncCustomers(accessToken)
-                    refreshStatus()
                 }
-                .onFailure { error ->
-                    loginStatus.text = error.message ?: "Laitteen rekisteröinti epäonnistui"
+                // Laite on jo rekisteröity tälle käyttäjälle: mitään ei tehdä.
+                result.exceptionOrNull() is AlreadyRegisteredException -> {
+                    loginPanel.visibility = View.GONE
+                    loginStatus.text = "Kirjautuneena: ${prefs.email}"
+                    pill(loginStatus, Tone.OK)
+                }
+                else -> {
+                    loginStatus.text = result.exceptionOrNull()?.message
+                        ?: "Laitteen rekisteröinti epäonnistui"
                     pill(loginStatus, Tone.BAD)
                 }
+            }
+            syncCustomers(accessToken)
+            refreshUserCard()
+            refreshStatus()
         }
     }
 
@@ -836,7 +938,7 @@ class MainActivity : Activity() {
 
         scope.launch {
             var result = supabase.ingest(deviceKey, listOf(reading))
-            if (result.isFailure && refreshDeviceKey()) {
+            if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
                 // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
                 result = supabase.ingest(prefs.deviceKey ?: deviceKey, listOf(reading))
             }
@@ -848,6 +950,36 @@ class MainActivity : Activity() {
                     syncStatus.text = "Synkki epäonnistui: ${error.message}"
                 }
         }
+    }
+
+    /**
+     * Yrittää kerran palauttaa lähetyksen.
+     *
+     * Uusii istunnon ja tallentaa uudet tunnukset. Laitteen avain kierretään
+     * uudelleen vain, jos palvelin hylkäsi sen (401) - muuten avain pysyy
+     * ennallaan, koska `r1_register_device`-RPC vaihtaa avaimen joka kerta.
+     *
+     * @param error lähetyksen virhe
+     * @return true, jos lähetystä voi yrittää uudelleen
+     */
+    private suspend fun recoverFromSendFailure(error: Throwable?): Boolean {
+        // Istunto uudistetaan ja uudet tunnukset tallennetaan.
+        val accessToken = sessionManager.refreshAccessToken() ?: return false
+
+        // Laitteen avain hyljättiin: rekisteröidään laite uudelleen, jotta
+        // saadaan uusi avain. Avain kiertyy vain virhetilanteessa.
+        if ((error as? SupabaseException)?.code == 401) {
+            val profile = supabase.fetchProfile(accessToken).getOrNull()
+            val registration = sessionManager.ensureDeviceRegistered(
+                accessToken = accessToken,
+                companyId = profile?.companyId,
+                user = prefs.email,
+                force = true,
+            )
+            if (registration.isFailure) return false
+            refreshUserCard()
+        }
+        return true
     }
 
     // ------------------------------------------------------------ anturit

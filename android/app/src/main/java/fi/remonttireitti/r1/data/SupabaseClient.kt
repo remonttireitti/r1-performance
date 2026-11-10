@@ -135,6 +135,7 @@ class SupabaseClient(
                     throw SupabaseException(
                         "Istunnon uusiminen epäonnistui (${response.code}). " +
                             "Kirjaudu uudelleen sisään.",
+                        response.code,
                     )
                 }
                 supabaseJson.decodeFromString(SupabaseAuthResponse.serializer(), response.body)
@@ -258,18 +259,29 @@ class SupabaseClient(
             body = body,
         )
 
-        if (response.code !in 200..299) return null
+        // 404 = RPC:ää ei ole olemassa -> vanha yrityspohjainen polku.
+        if (response.code == 404) return null
+        if (response.code !in 200..299) {
+            throw SupabaseException(
+                translateRegisterError(response.body, response.code),
+                response.code,
+            )
+        }
 
         return runCatching {
             val obj = supabaseJson.parseToJsonElement(response.body).jsonObject
+            val deviceKey = obj["device_key"]?.toString()?.trim('"').orEmpty()
+            if (deviceKey.isBlank() || deviceKey == "null") {
+                throw SupabaseException("Laitteen rekisteröinti epäonnistui: avain puuttuu")
+            }
             DeviceRegistration(
                 deviceId = obj["device_id"].toString().trim('"'),
                 hardwareId = obj["hardware_id"]?.toString()?.trim('"')
                     ?: deviceIdentity.hardwareId,
-                deviceKey = obj["device_key"].toString().trim('"'),
+                deviceKey = deviceKey,
                 name = obj["name"]?.toString()?.trim('"') ?: name,
             )
-        }.getOrNull()
+        }.getOrElse { throw it }
     }
 
     /**
@@ -387,7 +399,10 @@ class SupabaseClient(
             )
 
             if (response.code !in 200..299) {
-                throw SupabaseException(translateIngestError(response.body, response.code))
+                throw SupabaseException(
+                    translateIngestError(response.body, response.code),
+                    response.code,
+                )
             }
             supabaseJson.decodeFromString(IngestResponse.serializer(), response.body)
         }
@@ -454,5 +469,9 @@ class SupabaseClient(
     }
 }
 
-/** Yksilöllinen virhe, jonka viesti näytetään käyttäjälle sellaisenaan. */
-class SupabaseException(message: String) : Exception(message)
+/**
+ * Yksilöllinen virhe, jonka viesti näytetään käyttäjälle sellaisenaan.
+ *
+ * @param code HTTP-tilakoodi, jos virhe syntyi palvelinvastausta
+ */
+class SupabaseException(message: String, val code: Int? = null) : Exception(message)
