@@ -3,6 +3,7 @@ package fi.remonttireitti.r1.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,11 +66,30 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+/** Sovelluksen näkymät (sivupalkin valikot). */
+enum class AppTab(val label: String) {
+    /** Mittaus: COP, tehot, kylmäaine ja varoitukset. */
+    Measurement("Mittaus"),
+
+    /** Anturit: kanavat, roolit ja ilmanvirtauksen mittauskohta. */
+    Sensors("Anturit"),
+
+    /** Raportit: tyhjennys ja tiiveyskoe. */
+    Reports("Raportit"),
+
+    /** Yhteydet: Testo Smart, mittasalkku ja synkki. */
+    Connections("Yhteydet"),
+
+    /** Asetukset: kylmäaine, laitetyyppi ja syöttö. */
+    Settings("Asetukset"),
+}
+
 /**
  * Tablet-sovelluksen päänäkymä.
  *
  * Rakenne jäljittelee bc-smartappin verkko-UI:tä: vasemmalla navigointi,
- * oikealla sisältö paneeleina.
+ * oikealla sisältö paneeleina. Jokainen osa-alue on omassa näkymässään, jotta
+ * mittausnäkymä pysyy siistinä eikä anturilukemat heilu koko ajan.
  */
 @Composable
 fun R1AppScreen(
@@ -103,8 +123,10 @@ fun R1AppScreen(
         return
     }
 
+    var tab by remember { mutableStateOf(AppTab.Measurement) }
+
     Row(modifier = Modifier.fillMaxSize().background(R1Colors.BgPage)) {
-        Sidebar(state = state, onLogout = onLogout)
+        Sidebar(state = state, tab = tab, onTabChange = { tab = it }, onLogout = onLogout)
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -113,45 +135,54 @@ fun R1AppScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            ConnectionPanel(state = state, onTestoHostChange = onTestoHostChange)
-            MeasurementPanel(
-                state = state,
-                onStart = onStartMeasurement,
-                onStop = onStopMeasurement,
-            )
-            ProbePanel(
-                state = state,
-                onChannelRoleChange = onChannelRoleChange,
-                onAirDuctChange = onAirDuctChange,
-            )
-            ElectricalPanel(
-                state = state,
-                onElectricalSourceChange = onElectricalSourceChange,
-                onManualPowerChange = onManualPowerChange,
-                onReferenceCopChange = onReferenceCopChange,
-            )
-            ChargePanel(
-                state = state,
-                onScaleWeightChange = onScaleWeightChange,
-                onScaleZeroChange = onScaleZeroChange,
-                onChargeChange = onChargeChange,
-            )
-            ReportPanel(
-                state = state,
-                onKindChange = onReportKindChange,
-                onConfigChange = onReportConfigChange,
-                onStart = onStartReport,
-                onStop = onStopReport,
-                onSave = onSaveReport,
-                onDelete = onDeleteReport,
-                onExport = onExportReport,
-            )
-            ConfigPanel(
-                state = state,
-                onRefrigerantChange = onRefrigerantChange,
-                onDeviceTypeChange = onDeviceTypeChange,
-                onSupplyPhaseChange = onSupplyPhaseChange,
-            )
+            when (tab) {
+                AppTab.Measurement -> {
+                    MeasurementPanel(
+                        state = state,
+                        onStart = onStartMeasurement,
+                        onStop = onStopMeasurement,
+                    )
+                    ChargePanel(
+                        state = state,
+                        onScaleWeightChange = onScaleWeightChange,
+                        onScaleZeroChange = onScaleZeroChange,
+                        onChargeChange = onChargeChange,
+                    )
+                }
+                AppTab.Sensors -> ProbePanel(
+                    state = state,
+                    onChannelRoleChange = onChannelRoleChange,
+                    onAirDuctChange = onAirDuctChange,
+                )
+                AppTab.Reports -> ReportPanel(
+                    state = state,
+                    onKindChange = onReportKindChange,
+                    onConfigChange = onReportConfigChange,
+                    onStart = onStartReport,
+                    onStop = onStopReport,
+                    onSave = onSaveReport,
+                    onDelete = onDeleteReport,
+                    onExport = onExportReport,
+                )
+                AppTab.Connections -> ConnectionPanel(
+                    state = state,
+                    onTestoHostChange = onTestoHostChange,
+                )
+                AppTab.Settings -> {
+                    ConfigPanel(
+                        state = state,
+                        onRefrigerantChange = onRefrigerantChange,
+                        onDeviceTypeChange = onDeviceTypeChange,
+                        onSupplyPhaseChange = onSupplyPhaseChange,
+                    )
+                    ElectricalPanel(
+                        state = state,
+                        onElectricalSourceChange = onElectricalSourceChange,
+                        onManualPowerChange = onManualPowerChange,
+                        onReferenceCopChange = onReferenceCopChange,
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(24.dp))
         }
     }
@@ -159,7 +190,12 @@ fun R1AppScreen(
 
 /** Vasen navigointipalkki. */
 @Composable
-private fun Sidebar(state: AppState, onLogout: () -> Unit) {
+private fun Sidebar(
+    state: AppState,
+    tab: AppTab,
+    onTabChange: (AppTab) -> Unit,
+    onLogout: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .width(230.dp)
@@ -181,10 +217,13 @@ private fun Sidebar(state: AppState, onLogout: () -> Unit) {
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        SidebarItem("Mittaus", active = true)
-        SidebarItem("Anturit")
-        SidebarItem("Raportit")
-        SidebarItem("Asetukset")
+        AppTab.entries.forEach { entry ->
+            SidebarItem(
+                label = entry.label,
+                active = entry == tab,
+                onClick = { onTabChange(entry) },
+            )
+        }
 
         Spacer(modifier = Modifier.weight(1f))
 
@@ -201,12 +240,17 @@ private fun Sidebar(state: AppState, onLogout: () -> Unit) {
 
 /** Navigointiin kuuluva rivi. */
 @Composable
-private fun SidebarItem(label: String, active: Boolean = false) {
+private fun SidebarItem(
+    label: String,
+    active: Boolean = false,
+    onClick: () -> Unit = {},
+) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
             .background(if (active) R1Colors.Primary else Color.Transparent)
+            .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp),
     ) {
         Text(
@@ -1066,6 +1110,13 @@ private fun ReportPanel(
 ) {
     val report = state.report
 
+    // Syöttökentät ovat omassa tilassaan, jotta desimaalipilkku voidaan
+    // kirjoittaa välillä (tila ei nollaa kenttää joka näppäyksellä).
+    var targetText by remember { mutableStateOf(report.config.targetVacuumMbar.toString()) }
+    var holdText by remember { mutableStateOf(report.config.holdSeconds.toString()) }
+    var dropText by remember { mutableStateOf(report.config.maxDropBarPerHour.toString()) }
+    var minDurationText by remember { mutableStateOf(report.config.minDurationSeconds.toString()) }
+
     PanelCard(title = "Raportit (tyhjennys / tiiveyskoe)") {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ReportKind.entries.forEach { kind ->
@@ -1115,8 +1166,9 @@ private fun ReportPanel(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Tavoite (mbar abs)", style = MaterialTheme.typography.labelSmall)
                     OutlinedTextField(
-                        value = report.config.targetVacuumMbar.toString(),
+                        value = targetText,
                         onValueChange = {
+                            targetText = it
                             it.toDoubleOrNull()?.let { value ->
                                 onConfigChange(report.config.copy(targetVacuumMbar = value))
                             }
@@ -1128,8 +1180,9 @@ private fun ReportPanel(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Pidätysaika (s)", style = MaterialTheme.typography.labelSmall)
                     OutlinedTextField(
-                        value = report.config.holdSeconds.toString(),
+                        value = holdText,
                         onValueChange = {
+                            holdText = it
                             it.toIntOrNull()?.let { value ->
                                 onConfigChange(report.config.copy(holdSeconds = value))
                             }
@@ -1144,8 +1197,9 @@ private fun ReportPanel(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Sallittu pudotus (bar/h)", style = MaterialTheme.typography.labelSmall)
                     OutlinedTextField(
-                        value = report.config.maxDropBarPerHour.toString(),
+                        value = dropText,
                         onValueChange = {
+                            dropText = it
                             it.toDoubleOrNull()?.let { value ->
                                 onConfigChange(report.config.copy(maxDropBarPerHour = value))
                             }
@@ -1157,8 +1211,9 @@ private fun ReportPanel(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Vähimmäiskesto (s)", style = MaterialTheme.typography.labelSmall)
                     OutlinedTextField(
-                        value = report.config.minDurationSeconds.toString(),
+                        value = minDurationText,
                         onValueChange = {
+                            minDurationText = it
                             it.toIntOrNull()?.let { value ->
                                 onConfigChange(report.config.copy(minDurationSeconds = value))
                             }

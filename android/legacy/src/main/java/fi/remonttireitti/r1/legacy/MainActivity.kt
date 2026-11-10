@@ -124,7 +124,7 @@ class MainActivity : Activity() {
     private lateinit var copValue: TextView
     private lateinit var coolingValue: TextView
     private lateinit var electricalValue: TextView
-    private lateinit var massFlowValue: TextView
+    private lateinit var airCapacityValue: TextView
     private lateinit var superheatValue: TextView
     private lateinit var warnings: TextView
     private lateinit var startButton: Button
@@ -142,6 +142,14 @@ class MainActivity : Activity() {
     private lateinit var reportThreshold2: EditText
     private lateinit var reportStatus: TextView
     private lateinit var savedReports: TextView
+
+    // Näkymät (navigointipalkki).
+    private lateinit var connectionSection: LinearLayout
+    private lateinit var rightColumn: LinearLayout
+    private lateinit var measurementSection: LinearLayout
+    private lateinit var sensorSection: LinearLayout
+    private lateinit var chargeSection: LinearLayout
+    private lateinit var reportSection: LinearLayout
 
     // ------------------------------------------------------------ elinkaari
 
@@ -176,7 +184,7 @@ class MainActivity : Activity() {
         copValue = findViewById(R.id.copValue)
         coolingValue = findViewById(R.id.coolingValue)
         electricalValue = findViewById(R.id.electricalValue)
-        massFlowValue = findViewById(R.id.massFlowValue)
+        airCapacityValue = findViewById(R.id.airCapacityValue)
         superheatValue = findViewById(R.id.superheatValue)
         warnings = findViewById(R.id.warnings)
         startButton = findViewById(R.id.startButton)
@@ -194,6 +202,21 @@ class MainActivity : Activity() {
         reportThreshold2 = findViewById(R.id.reportThreshold2)
         reportStatus = findViewById(R.id.reportStatus)
         savedReports = findViewById(R.id.savedReports)
+
+        connectionSection = findViewById(R.id.connectionSection)
+        rightColumn = findViewById(R.id.rightColumn)
+        measurementSection = findViewById(R.id.measurementSection)
+        sensorSection = findViewById(R.id.sensorSection)
+        chargeSection = findViewById(R.id.chargeSection)
+        reportSection = findViewById(R.id.reportSection)
+
+        // Navigointipalkki: kukin näkymä omana sivuna.
+        findViewById<Button>(R.id.tabMeasurement).setOnClickListener { showTab(Tab.MEASUREMENT) }
+        findViewById<Button>(R.id.tabSensors).setOnClickListener { showTab(Tab.SENSORS) }
+        findViewById<Button>(R.id.tabConnections).setOnClickListener { showTab(Tab.CONNECTIONS) }
+        findViewById<Button>(R.id.tabCharge).setOnClickListener { showTab(Tab.CHARGE) }
+        findViewById<Button>(R.id.tabReports).setOnClickListener { showTab(Tab.REPORTS) }
+        showTab(Tab.MEASUREMENT)
 
         findViewById<Button>(R.id.loginButton).setOnClickListener { login() }
         findViewById<Button>(R.id.testoConnectButton).setOnClickListener {
@@ -283,8 +306,32 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.reportPdfButton).setOnClickListener { exportLastReportPdf() }
     }
 
-    /** Luo yksinkertaisen spinner-adapterin. */
-    private fun spinnerAdapter(labels: List<String>): ArrayAdapter<String> {
+    /** Näkymät navigointipalkissa. */
+    private enum class Tab {
+        MEASUREMENT,
+        SENSORS,
+        CONNECTIONS,
+        CHARGE,
+        REPORTS,
+    }
+
+    /**
+     * Näyttää vain valitun näkymän osat.
+     *
+     * Mittausnäkymä pysyy siistinä: yhteydet, anturit, kylmäaine ja
+     * raportit ovat omissa näkymissään.
+     */
+    private fun showTab(tab: Tab) {
+        connectionSection.visibility = if (tab == Tab.CONNECTIONS) View.VISIBLE else View.GONE
+        rightColumn.visibility = if (tab == Tab.CONNECTIONS) View.GONE else View.VISIBLE
+        measurementSection.visibility =
+            if (tab == Tab.MEASUREMENT) View.VISIBLE else View.GONE
+        sensorSection.visibility = if (tab == Tab.SENSORS) View.VISIBLE else View.GONE
+        chargeSection.visibility = if (tab == Tab.CHARGE) View.VISIBLE else View.GONE
+        reportSection.visibility = if (tab == Tab.REPORTS) View.VISIBLE else View.GONE
+    }
+
+    /** Luo yksinkertaisen spinner-adapterin. */    private fun spinnerAdapter(labels: List<String>): ArrayAdapter<String> {
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         return adapter
@@ -939,8 +986,8 @@ class MainActivity : Activity() {
             syncStatus.text = "Ei mittausta käynnissä"
         }
 
-        val state = engine?.state?.value
-        val cop = state?.cop
+        val engineState = engine?.state?.value
+        val cop = engineState?.cop
         copValue.text = cop?.cop?.let { format(it, 2) } ?: "-"
         copValue.setTextColor(
             when {
@@ -952,7 +999,7 @@ class MainActivity : Activity() {
         )
         coolingValue.text = cop?.coolingCapacityKw?.let { format(it, 2) } ?: "-"
         electricalValue.text = cop?.electricalPowerKw?.let { format(it, 3) } ?: "-"
-        massFlowValue.text = cop?.massFlowKgS?.let { format(it, 4) } ?: "-"
+        airCapacityValue.text = engineState?.evapCapacityKw?.let { format(it, 2) } ?: "-"
         superheatValue.text = cop?.let {
             val sh = it.superheatK?.let { v -> format(v, 1) } ?: "-"
             val sc = it.subcoolingK?.let { v -> format(v, 1) } ?: "-"
@@ -963,7 +1010,6 @@ class MainActivity : Activity() {
             ?.joinToString("\n") { "• $it" }
             .orEmpty()
 
-        val engineState = engine?.state?.value
         electricalStatus.text = buildString {
             append("Lähde: ${engineState?.electricalSource?.label ?: "-"}")
             append(" · Sähköteho: ${format(engineState?.electrical?.effectivePowerKw(false) ?: 0.0, 3)} kW")

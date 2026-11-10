@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+
 <!--
     R1 Mittari -legacyversion asettelu (Galaxy Tab 3, 1280x800 vaakanaytto).
+
+    Ylhaalla on navigointipalkki, jolla vaihdetaan nakymaa:
+    mittaus, anturit, yhteydet, kylmaine ja raportit. Näin mittausnaytma
+    pysyy siistina eika yhteyksien tai anturien tiedot heilu koko ajan.
 
     Kahdessa sarakkeessa: vasemmalla yhteydet, oikealla mittaus.
     Ei AndroidX- eika Compose-riippuvuuksia.
@@ -16,522 +21,606 @@
     android:fillViewport="true">
 
     <LinearLayout
+        android:id="@+id/rootColumn"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:padding="10dp">
+        android:orientation="vertical"
+        android:padding="8dp">
 
-        <!-- Vasen sarake: yhteydet -->
+        <!-- Navigointipalkki -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:id="@+id/tabBar"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:paddingRight="10dp">
+            android:orientation="horizontal"
+            android:paddingBottom="6dp">
 
-            <TextView
-                android:layout_width="match_parent"
+            <Button
+                android:id="@+id/tabMeasurement"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Mittaus"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/tabSensors"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Anturit"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/tabConnections"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:text="Yhteydet"
-                android:textColor="#2563eb"
-                android:textSize="19sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
-                android:id="@+id/loginPanel"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingTop="6dp">
-
-                <EditText
-                    android:id="@+id/emailInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="Sähköposti"
-                    android:inputType="textEmailAddress"
-                    android:textSize="14sp" />
-
-                <EditText
-                    android:id="@+id/passwordInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="Salasana"
-                    android:inputType="textPassword"
-                    android:textSize="14sp" />
-
-                <Button
-                    android:id="@+id/loginButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Kirjaudu bc-smartappiin"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/loginStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="2dp"
-                android:textColor="#475569"
                 android:textSize="12sp" />
 
-            <TextView
-                android:layout_width="match_parent"
+            <Button
+                android:id="@+id/tabCharge"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:paddingTop="10dp"
-                android:text="Testo Smart -lahde"
-                android:textColor="#1e293b"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <EditText
-                android:id="@+id/testoHostInput"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="IP (tyhja = automaattinen)"
-                android:inputType="text"
-                android:textSize="13sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/testoConnectButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Yhdistä"
-                    android:textSize="12sp" />
-
-                <Button
-                    android:id="@+id/testoAutoButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Hae autom."
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/testoStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="2dp"
-                android:textColor="#475569"
+                android:layout_weight="1"
+                android:text="Kylmäaine"
                 android:textSize="12sp" />
 
-            <TextView
-                android:layout_width="match_parent"
+            <Button
+                android:id="@+id/tabReports"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:paddingTop="10dp"
-                android:text="Sähkömittaus (ESP32)"
-                android:textColor="#1e293b"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/powerStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="#475569"
+                android:layout_weight="1"
+                android:text="Raportit"
                 android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="10dp"
-                android:text="Synkki bc-smartappiin"
-                android:textColor="#1e293b"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/syncStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="#475569"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/deviceInfo"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="10dp"
-                android:textColor="#64748b"
-                android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Oikea sarake: mittaus -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:id="@+id/contentRow"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1.5"
-            android:orientation="vertical"
-            android:paddingLeft="10dp">
+            android:orientation="horizontal">
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Mittaus"
-                android:textColor="#2563eb"
-                android:textSize="19sp"
-                android:textStyle="bold" />
-
+            <!-- Vasen sarake: yhteydet -->
             <LinearLayout
-                android:layout_width="match_parent"
+                android:id="@+id/connectionSection"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingTop="4dp">
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:paddingRight="10dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Yhteydet"
+                    android:textColor="#2563eb"
+                    android:textSize="19sp"
+                    android:textStyle="bold" />
 
                 <LinearLayout
-                    android:layout_width="0dp"
+                    android:id="@+id/loginPanel"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1.2"
                     android:orientation="vertical"
-                    android:paddingRight="8dp">
+                    android:paddingTop="6dp">
 
-                    <TextView
+                    <EditText
+                        android:id="@+id/emailInput"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="COP"
-                        android:textColor="#64748b"
-                        android:textSize="12sp" />
+                        android:hint="Sähköposti"
+                        android:inputType="textEmailAddress"
+                        android:textSize="14sp" />
 
-                    <TextView
-                        android:id="@+id/copValue"
+                    <EditText
+                        android:id="@+id/passwordInput"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:text="-"
-                        android:textSize="30sp"
-                        android:textStyle="bold" />
+                        android:hint="Salasana"
+                        android:inputType="textPassword"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/loginButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Kirjaudu bc-smartappiin"
+                        android:textSize="13sp" />
                 </LinearLayout>
 
-                <LinearLayout
-                    android:layout_width="0dp"
+                <TextView
+                    android:id="@+id/loginStatus"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:paddingRight="6dp">
+                    android:paddingTop="2dp"
+                    android:textColor="#475569"
+                    android:textSize="12sp" />
 
-                    <TextView
-                        android:layout_width="match_parent"
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="10dp"
+                    android:text="Testo Smart -lahde"
+                    android:textColor="#1e293b"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <EditText
+                    android:id="@+id/testoHostInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="IP (tyhja = automaattinen)"
+                    android:inputType="text"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/testoConnectButton"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:text="Kylmäteho kW"
-                        android:textColor="#64748b"
+                        android:layout_weight="1"
+                        android:text="Yhdistä"
                         android:textSize="12sp" />
 
-                    <TextView
-                        android:id="@+id/coolingValue"
-                        android:layout_width="match_parent"
+                    <Button
+                        android:id="@+id/testoAutoButton"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:text="-"
-                        android:textSize="19sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:paddingRight="6dp">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Sähköteho kW"
-                        android:textColor="#64748b"
+                        android:layout_weight="1"
+                        android:text="Hae autom."
                         android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/electricalValue"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:text="-"
-                        android:textSize="19sp" />
                 </LinearLayout>
 
-                <LinearLayout
-                    android:layout_width="0dp"
+                <TextView
+                    android:id="@+id/testoStatus"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:paddingRight="6dp">
+                    android:paddingTop="2dp"
+                    android:textColor="#475569"
+                    android:textSize="12sp" />
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Massavirta kg/s"
-                        android:textColor="#64748b"
-                        android:textSize="12sp" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="10dp"
+                    android:text="Sähkömittaus (ESP32)"
+                    android:textColor="#1e293b"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
-                    <TextView
-                        android:id="@+id/massFlowValue"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:text="-"
-                        android:textSize="19sp" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/powerStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#475569"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="10dp"
+                    android:text="Synkki bc-smartappiin"
+                    android:textColor="#1e293b"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/syncStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#475569"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/deviceInfo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="10dp"
+                    android:textColor="#64748b"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <!-- Oikea sarake: mittaus ja muut näkymät -->
+            <LinearLayout
+                android:id="@+id/rightColumn"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1.5"
+                android:orientation="vertical"
+                android:paddingLeft="10dp">
 
                 <LinearLayout
-                    android:layout_width="0dp"
+                    android:id="@+id/measurementSection"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:orientation="vertical">
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Ylikuuma/alij. K"
-                        android:textColor="#64748b"
+                        android:text="Mittaus"
+                        android:textColor="#2563eb"
+                        android:textSize="19sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:paddingTop="4dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1.2"
+                            android:orientation="vertical"
+                            android:paddingRight="8dp">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="COP"
+                                android:textColor="#64748b"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/copValue"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:maxLines="1"
+                                android:text="-"
+                                android:textSize="30sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:paddingRight="6dp">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Kylmäteho kW"
+                                android:textColor="#64748b"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/coolingValue"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:maxLines="1"
+                                android:text="-"
+                                android:textSize="19sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:paddingRight="6dp">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Sähköteho kW"
+                                android:textColor="#64748b"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/electricalValue"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:maxLines="1"
+                                android:text="-"
+                                android:textSize="19sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:paddingRight="6dp">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Ilmapuoli kW"
+                                android:textColor="#64748b"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/airCapacityValue"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:maxLines="1"
+                                android:text="-"
+                                android:textSize="19sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Ylikuuma/alij. K"
+                                android:textColor="#64748b"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/superheatValue"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:maxLines="1"
+                                android:text="-"
+                                android:textSize="19sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/startButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:paddingLeft="20dp"
+                        android:paddingRight="20dp"
+                        android:text="Aloita mittaus"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:id="@+id/warnings"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingTop="4dp"
+                        android:textColor="#c2410c"
                         android:textSize="12sp" />
 
                     <TextView
-                        android:id="@+id/superheatValue"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:text="-"
-                        android:textSize="19sp" />
+                        android:paddingTop="10dp"
+                        android:text="Sähkötehon lähde"
+                        android:textColor="#1e293b"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <Spinner
+                        android:id="@+id/electricalSourceSpinner"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <EditText
+                        android:id="@+id/manualPowerInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:hint="Käsilukema (kW)"
+                        android:inputType="numberDecimal"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/electricalStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="#475569"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/sensorSection"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Anturit ja roolit"
+                        android:textColor="#2563eb"
+                        android:textSize="19sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/probeHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Testo Smart -sovellusta ei ole yhteydessä. Avaa Testo Smart tabletilla ja pidä se auki."
+                        android:textColor="#475569"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:id="@+id/probeContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/chargeSection"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Kylmäaine (vaaka)"
+                        android:textColor="#2563eb"
+                        android:textSize="19sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/scaleWeightInput"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:hint="Paino kg"
+                            android:inputType="numberDecimal"
+                            android:textSize="13sp" />
+
+                        <EditText
+                            android:id="@+id/scaleZeroInput"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:hint="Nollapiste kg"
+                            android:inputType="numberDecimal"
+                            android:textSize="13sp" />
+
+                        <EditText
+                            android:id="@+id/chargeAmountInput"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:hint="Määrä kg"
+                            android:inputType="numberDecimal"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/chargeAddButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Lisää"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/chargeRecoverButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Talteen"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/chargeStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="#475569"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/reportSection"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Raportti (tyhjennys / tiiveyskoe)"
+                        android:textColor="#2563eb"
+                        android:textSize="19sp"
+                        android:textStyle="bold" />
+
+                    <Spinner
+                        android:id="@+id/reportKindSpinner"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/reportThreshold1"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:inputType="numberDecimal"
+                            android:textSize="13sp" />
+
+                        <EditText
+                            android:id="@+id/reportThreshold2"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:inputType="number"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/reportStartButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Aloita"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/reportStopButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Pysäytä"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/reportSaveButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Tallenna"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/reportPdfButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="PDF"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/reportStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingTop="2dp"
+                        android:textColor="#1e293b"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/savedReports"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingTop="4dp"
+                        android:textColor="#475569"
+                        android:textSize="11sp" />
                 </LinearLayout>
             </LinearLayout>
-
-            <Button
-                android:id="@+id/startButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:paddingLeft="20dp"
-                android:paddingRight="20dp"
-                android:text="Aloita mittaus"
-                android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/warnings"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="4dp"
-                android:textColor="#c2410c"
-                android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="8dp"
-                android:text="Anturit ja roolit"
-                android:textColor="#1e293b"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/probeHint"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Testo Smart -sovellusta ei ole yhteydessä. Avaa Testo Smart tabletilla ja pidä se auki."
-                android:textColor="#475569"
-                android:textSize="12sp" />
-
-            <LinearLayout
-                android:id="@+id/probeContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="10dp"
-                android:text="Sähkötehon lähde"
-                android:textColor="#1e293b"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <Spinner
-                android:id="@+id/electricalSourceSpinner"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
-
-            <EditText
-                android:id="@+id/manualPowerInput"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="Käsilukema (kW)"
-                android:inputType="numberDecimal"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/electricalStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="#475569"
-                android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="10dp"
-                android:text="Kylmäaine (vaaka)"
-                android:textColor="#1e293b"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <EditText
-                    android:id="@+id/scaleWeightInput"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:hint="Paino kg"
-                    android:inputType="numberDecimal"
-                    android:textSize="13sp" />
-
-                <EditText
-                    android:id="@+id/scaleZeroInput"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:hint="Nollapiste kg"
-                    android:inputType="numberDecimal"
-                    android:textSize="13sp" />
-
-                <EditText
-                    android:id="@+id/chargeAmountInput"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:hint="Määrä kg"
-                    android:inputType="numberDecimal"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/chargeAddButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Lisää"
-                    android:textSize="12sp" />
-
-                <Button
-                    android:id="@+id/chargeRecoverButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Talteen"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/chargeStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="#475569"
-                android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="10dp"
-                android:text="Raportti (tyhjennys / tiiveyskoe)"
-                android:textColor="#1e293b"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <Spinner
-                android:id="@+id/reportKindSpinner"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <EditText
-                    android:id="@+id/reportThreshold1"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:inputType="numberDecimal"
-                    android:textSize="13sp" />
-
-                <EditText
-                    android:id="@+id/reportThreshold2"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:inputType="number"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/reportStartButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Aloita raportti"
-                    android:textSize="12sp" />
-
-                <Button
-                    android:id="@+id/reportStopButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Pysäytä"
-                    android:textSize="12sp" />
-
-                <Button
-                    android:id="@+id/reportSaveButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Tallenna"
-                    android:textSize="12sp" />
-
-                <Button
-                    android:id="@+id/reportPdfButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="PDF"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/reportStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="2dp"
-                android:textColor="#1e293b"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/savedReports"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="4dp"
-                android:textColor="#475569"
-                android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
