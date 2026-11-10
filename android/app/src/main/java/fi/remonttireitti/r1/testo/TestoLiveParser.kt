@@ -21,6 +21,14 @@ import kotlinx.serialization.json.jsonObject
  * }
  * ```
  *
+ * ## Kaikki anturit, kaikki kanavat
+ *
+ * Jokainen Testo Smart -sovelluksen mittauskanava tulkitaan omaksi
+ * [MeasuredChannel]-tyypeiksi: lämpötila, paine (myös alipaine ja
+ * differentiaalipaine), ilman nopeus, tilavirtaus, kosteus, kastepiste,
+ * teho, energia, virta ja jännite. **Anturimallia ei rajata**: 549i,
+ * 510i, 405i, 115i, 605i tai mikä tahansa uusi malli toimii samalla tavalla.
+ *
  * HUOM: kanavan nimi riippuu anturista. 549i (kylmäpiirin paine) ilmoittaa
  * kanavan `PressureT549i` yksiköllä **bar** - se on suhteellinen paine
  * ilmanpaineeseen nähden (mittausalue −1…+60 bar). 510i (ilmavirtaus)
@@ -34,6 +42,9 @@ object TestoLiveParser {
     /** Teston virallinen datamuoto. */
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** Ilmanpaine (bar) - gauge-paineen muuntamiseksi absoluuttiseksi. */
+    const val ATMOSPHERE_BAR = 1.01325
+
     /** Anturin mitattu kanava. */
     data class ProbeChannel(
         val serial: String,
@@ -43,14 +54,42 @@ object TestoLiveParser {
         /** Anturin tyyppi, esim. "T549i". */
         val model: String get() = deviceId
 
+        /**
+         * Anturin kaikki mittauskanavat SI-yksiköissä.
+         *
+         * Kanavat ovat kukin erillinen mittaus: esimerkiksi 510i antaa
+         * differentiaalipaineen ja tilavirtauden, joten ne voidaan roolittaa
+         * toisistaan riippumatta.
+         */
+        val channels: List<MeasuredChannel> by lazy {
+            values.entries.map { (name, raw) -> measure(name, raw) }
+        }
+
         /** Onko tämä paineanturi (549i, 510i, 405i...). */
         val isPressureProbe: Boolean
-            get() = deviceId.contains("549") || deviceId.contains("510") ||
-                deviceId.contains("405") || values.keys.any { it.contains("Pressure", ignoreCase = true) }
+            get() = channels.any { it.kind == ChannelKind.Pressure }
 
         /** Onko tämä lämpötilaanturi (115i, 605i, 805i...). */
         val isTemperatureProbe: Boolean
-            get() = values.keys.any { it.contains("Temperature", ignoreCase = true) }
+            get() = channels.any { it.kind == ChannelKind.Temperature }
+
+        /** Onko tämä ilmanvirtaus- tai nopeusanturi (pihtimittari). */
+        val isFlowProbe: Boolean
+            get() = channels.any {
+                it.kind == ChannelKind.Velocity || it.kind == ChannelKind.VolumeFlow
+            }
+
+        /** Onko tämä kosteusanturi. */
+        val isHumidityProbe: Boolean
+            get() = channels.any { it.kind == ChannelKind.Humidity }
+
+        /** Etsii kanavaa nimen perusteella. */
+        fun channel(name: String): MeasuredChannel? =
+            channels.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
+        /** Ensimmäinen kanava annetussa tyypissä. */
+        fun firstOf(kind: ChannelKind): MeasuredChannel? =
+            channels.firstOrNull { it.kind == kind }
     }
 
     /** Jäsentetty live-datasta. */
@@ -66,6 +105,31 @@ object TestoLiveParser {
 
         /** Kaikki lämpötilaanturit. */
         val temperatureProbes: List<ProbeChannel> get() = probes.filter { it.isTemperatureProbe }
+
+        /** Kaikki kanavat yhtenä listana (anturin tunnuksineen). */
+        val allChannels: List<ChannelRef>
+            get() = probes.flatMap { probe ->
+                probe.channels.map { ChannelRef(probe.serial, probe.model, it) }
+            }
+    }
+
+    /**
+     * Yksi mittauskanava yhdistettynä anturiin.
+     *
+     * @param serial anturin sarjanumero
+     * @param model anturin malli (esim. "T405i")
+     * @param channel kanavan mittausarvo
+     */
+    data class ChannelRef(
+        val serial: String,
+        val model: String,
+        val channel: MeasuredChannel,
+    ) {
+        /** Avain, jolla rooli tallennetaan. */
+        val key: String get() = TestoChannelKeys.key(serial, channel.name)
+
+        /** Kuvaus käyttöliittymää varten. */
+        val title: String get() = "$model · ${channel.name}"
     }
 
     /**
@@ -107,54 +171,105 @@ object TestoLiveParser {
     }
 
     /**
+     * Tulkitsee yhden kanavan arvon ja yksikön SI-muotoon.
+     *
+     * @param name kanavan nimi (esim. "Velocity")
+     * @param raw arvomerkinnät (esim. "0,03m/s")
+     */
+    fun measure(name: String, raw: String): MeasuredChannel {
+        val kind = kindOf(name)
+        val parsed = parseNumeric(raw)
+        if (parsed == null) {
+            return MeasuredChannel(name = name, raw = raw, kind = kind, value = null, unit = "")
+        }
+        val (value, _, unit) = parsed
+        return when (kind) {
+            ChannelKind.Temperature ->
+                MeasuredChannel(name, raw, kind, TestoUnits.temperatureToC(value, unit), "°C")
+            ChannelKind.Pressure ->
+                MeasuredChannel(name, raw, kind, TestoUnits.pressureToBar(value, unit), "bar")
+            ChannelKind.Velocity ->
+                MeasuredChannel(name, raw, kind, TestoUnits.velocityToMs(value, unit), "m/s")
+            ChannelKind.VolumeFlow ->
+                MeasuredChannel(name, raw, kind, TestoUnits.volumeFlowToM3h(value, unit), "m³/h")
+            ChannelKind.Humidity ->
+                MeasuredChannel(name, raw, kind, value, "%")
+            ChannelKind.DewPoint ->
+                MeasuredChannel(name, raw, kind, TestoUnits.temperatureToC(value, unit), "°C")
+            ChannelKind.Power ->
+                MeasuredChannel(name, raw, kind, TestoUnits.powerToW(value, unit), "W")
+            ChannelKind.Energy ->
+                MeasuredChannel(name, raw, kind, TestoUnits.energyToWh(value, unit), "Wh")
+            ChannelKind.Current ->
+                MeasuredChannel(name, raw, kind, TestoUnits.currentToA(value, unit), "A")
+            ChannelKind.Voltage ->
+                MeasuredChannel(name, raw, kind, TestoUnits.voltageToV(value, unit), "V")
+            ChannelKind.Unknown -> MeasuredChannel(name, raw, kind, value, unit)
+        }
+    }
+
+    /** Päättelee kanavan tyypin nimestä. */
+    fun kindOf(name: String): ChannelKind = when {
+        name.contains("Temperature", ignoreCase = true) -> ChannelKind.Temperature
+        name.contains("Pressure", ignoreCase = true) -> ChannelKind.Pressure
+        name.contains("Velocity", ignoreCase = true) ||
+            name.contains("Speed", ignoreCase = true) -> ChannelKind.Velocity
+        name.contains("VolumeFlow", ignoreCase = true) ||
+            name.contains("Flow", ignoreCase = true) -> ChannelKind.VolumeFlow
+        name.contains("DewPoint", ignoreCase = true) -> ChannelKind.DewPoint
+        name.contains("Humidity", ignoreCase = true) -> ChannelKind.Humidity
+        name.contains("Energy", ignoreCase = true) -> ChannelKind.Energy
+        name.contains("Power", ignoreCase = true) -> ChannelKind.Power
+        name.contains("Current", ignoreCase = true) -> ChannelKind.Current
+        name.contains("Voltage", ignoreCase = true) -> ChannelKind.Voltage
+        else -> ChannelKind.Unknown
+    }
+
+    /**
      * Lukee lämpötilan kanavasta.
      *
      * @return lämpötila celsiuksena, tai null jos arvoa ei ole / se on virheellinen
      */
-    fun temperatureC(channel: ProbeChannel): Double? {
-        val raw = channel.values.entries
-            .firstOrNull { it.key.contains("Temperature", ignoreCase = true) }
-            ?.value ?: return null
-        return parseNumeric(raw)?.let { (_, value, unit) ->
-            when (unit.lowercase()) {
-                "°c", "c" -> value
-                "°f", "f" -> (value - 32.0) * 5.0 / 9.0
-                "k" -> value - 273.15
-                else -> value
-            }
-        }
-    }
+    fun temperatureC(channel: ProbeChannel): Double? =
+        channel.firstOf(ChannelKind.Temperature)?.value
 
     /**
      * Lukee paineen kanavasta ja muuntaa baareiksi (gauge).
      *
-     * HUOM: Testo Smart näyttää paineen differentiaalipaineena (hPa).
-     * Differentiaalipaine on paine-eron suuruus, ei absoluuttipaine, joten
-     * sitä ei voi suoraan käyttää kylmäaineen paineena. Tämä funktio
-     * palauttaa siitä huolimatta baarit, mutta [PressureKind] kertoo
-     * lukijan tyypin, jotta käyttäjä osaa valita oikean.
-     *
      * @return paine baareina (gauge)
      */
-    fun pressureBarG(channel: ProbeChannel): Double? {
-        val raw = channel.values.entries
-            .firstOrNull { it.key.contains("Pressure", ignoreCase = true) }
-            ?.value ?: return null
-        return parseNumeric(raw)?.let { (_, value, unit) ->
-            when (unit.lowercase()) {
-                "bar" -> value
-                // 1 bar = 1000 hPa
-                "hpa" -> value / 1000.0
-                // 1 bar = 100 kPa
-                "kpa" -> value / 100.0
-                // 1 bar = 1000 mbar
-                "mbar" -> value / 1000.0
-                // 1 bar = 100 000 Pa
-                "pa" -> value / 100_000.0
-                else -> value
-            }
-        }
-    }
+    fun pressureBarG(channel: ProbeChannel): Double? =
+        channel.firstOf(ChannelKind.Pressure)?.value
+
+    /**
+     * Lukee ilman nopeuden (pihtimittari) kanavasta.
+     */
+    fun velocityMs(channel: ProbeChannel): Double? =
+        channel.firstOf(ChannelKind.Velocity)?.value
+
+    /**
+     * Lukee tilavirtauden kanavasta (m³/h).
+     */
+    fun volumeFlowM3h(channel: ProbeChannel): Double? =
+        channel.firstOf(ChannelKind.VolumeFlow)?.value
+
+    /**
+     * Lukee suhteellisen kosteuden (%).
+     */
+    fun humidityPct(channel: ProbeChannel): Double? =
+        channel.firstOf(ChannelKind.Humidity)?.value
+
+    /**
+     * Lukee kastepisteen (°C).
+     */
+    fun dewPointC(channel: ProbeChannel): Double? =
+        channel.firstOf(ChannelKind.DewPoint)?.value
+
+    /**
+     * Lukee tehokanavan (W).
+     */
+    fun powerW(channel: ProbeChannel): Double? =
+        channel.firstOf(ChannelKind.Power)?.value
 
     /**
      * Onko painelukema absoluuttipaine, suhteellinen paine vai differentiaalipaine.
@@ -182,29 +297,42 @@ object TestoLiveParser {
 
     /** Painelukeman tyyppi. */
     fun pressureKind(channel: ProbeChannel): PressureKind {
-        val entry = channel.values.entries
-            .firstOrNull { it.key.contains("Pressure", ignoreCase = true) } ?: return PressureKind.Differential
-        val parsed = parseNumeric(entry.value) ?: return PressureKind.Differential
-        val unit = parsed.third.lowercase()
+        val entry = channel.firstOf(ChannelKind.Pressure) ?: return PressureKind.Differential
+        return pressureKind(entry)
+    }
 
+    /** Painelukeman tyyppi yhdelle kanavalle. */
+    fun pressureKind(channel: MeasuredChannel): PressureKind {
+        val unit = TestoUnits.normalizeUnit(channel.unit)
         return when {
-            entry.key.contains("Diff", ignoreCase = true) -> PressureKind.Differential
-            entry.key.contains("Absolute", ignoreCase = true) -> PressureKind.Absolute
+            channel.name.contains("Diff", ignoreCase = true) -> PressureKind.Differential
+            channel.name.contains("Absolute", ignoreCase = true) -> PressureKind.Absolute
             // 549i ja muut bar-mittarit: suhteellinen paine ilmanpaineeseen.
-            unit == "bar" || unit == "mbar" -> PressureKind.Gauge
+            unit == "bar" || unit == "mbar" || unit == "psi" -> PressureKind.Gauge
             else -> PressureKind.Differential
         }
     }
 
     /**
+     * Muuntaa painelukeman absoluuttiseksi paineeksi.
+     *
+     * @param value paine kanavan yksikössä (bar)
+     * @param kind painon tyyppi
+     * @return absoluuttipaine (bar)
+     */
+    fun absoluteBar(value: Double, kind: PressureKind): Double = when (kind) {
+        PressureKind.Absolute -> value
+        PressureKind.Gauge -> value + ATMOSPHERE_BAR
+        // Differentiaalipaine on mitattu ilmanpaineeseen nähden, joten se
+        // voidaan käsitellä gauge-paineena.
+        PressureKind.Differential -> value + ATMOSPHERE_BAR
+    }
+
+    /**
      * Lukee akun tason kanavasta (%).
      */
-    fun batteryPct(channel: ProbeChannel): Double? {
-        val raw = channel.values.entries
-            .firstOrNull { it.key.contains("Battery", ignoreCase = true) }
-            ?.value ?: return null
-        return parseNumeric(raw)?.second
-    }
+    fun batteryPct(channel: ProbeChannel): Double? =
+        channel.channels.firstOrNull { it.isBattery }?.value
 
     /**
      * Jäsentää merkkijonoarvon muotoon "21.4°C" tai "21,4°C".

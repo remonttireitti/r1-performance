@@ -128,6 +128,37 @@ class DeviceStore(private val context: Context) {
     /** Hakee viimeisimmän löydetyn Testo Smart -osoitteen. */
     suspend fun lastTestoHost(): String? = context.deviceDataStore.data.first()[lastTestoHostKey]
 
+    // --------------------------------------------------------- anturiroolit
+
+    /**
+     * Tallentaa kanavakohtaisen roolin.
+     *
+     * @param key kanavan avain (`sarja#kanava`)
+     * @param role roolin nimi
+     */
+    suspend fun saveChannelRole(key: String, role: String) {
+        context.deviceDataStore.edit { prefs ->
+            prefs[stringPreferencesKey(roleKey(key))] = role
+        }
+    }
+
+    /**
+     * Hakee tallennetut kanavakohtaiset roolit.
+     *
+     * Avain: `sarja#kanava`, arvo: roolin nimi.
+     */
+    suspend fun channelRoles(): Map<String, String> {
+        val prefs = context.deviceDataStore.data.first()
+        val result = mutableMapOf<String, String>()
+        prefs.asMap().forEach { (key, value) ->
+            val name = key.name
+            if (!name.startsWith(ROLE_PREFIX)) return@forEach
+            val role = value as? String ?: return@forEach
+            result[name.removePrefix(ROLE_PREFIX)] = role
+        }
+        return result
+    }
+
     /** Poistaa kirjautumisen (mutta säilyttää laitteen rekisteröinnin). */
     suspend fun clearAuth() {
         context.deviceDataStore.edit { prefs ->
@@ -142,5 +173,13 @@ class DeviceStore(private val context: Context) {
         context.deviceDataStore.edit { prefs ->
             prefs.clear()
         }
+    }
+
+    private companion object {
+        /** Etuliite roolien tallennusavaimille. */
+        const val ROLE_PREFIX = "role_"
+
+        /** Muodostaa roolin tallennusavaimen. */
+        fun roleKey(key: String): String = ROLE_PREFIX + key
     }
 }

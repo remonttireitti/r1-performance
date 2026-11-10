@@ -12,11 +12,24 @@ import fi.remonttireitti.r1.data.R1PayloadMapper
 import fi.remonttireitti.r1.data.R1Reading
 import fi.remonttireitti.r1.data.SupabaseClient
 import fi.remonttireitti.r1.device.DeviceIdentity
+import fi.remonttireitti.r1.measurement.AirDuct
+import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.DeviceType
+import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.MeasurementEngine
+import fi.remonttireitti.r1.measurement.ProbeRole
+import fi.remonttireitti.r1.measurement.ScaleState
+import fi.remonttireitti.r1.measurement.SensorMapper
 import fi.remonttireitti.r1.measurement.SensorSnapshot
 import fi.remonttireitti.r1.measurement.SupplyPhase
 import fi.remonttireitti.r1.power.PowerMeterUdpClient
+import fi.remonttireitti.r1.report.ReportCalculator
+import fi.remonttireitti.r1.report.ReportConfig
+import fi.remonttireitti.r1.report.ReportKind
+import fi.remonttireitti.r1.report.ReportPoint
+import fi.remonttireitti.r1.report.ReportResult
+import fi.remonttireitti.r1.report.ReportStore
+import fi.remonttireitti.r1.report.ServiceReport
 import fi.remonttireitti.r1.testo.TestoHttpClient
 import fi.remonttireitti.r1.testo.TestoLiveParser
 import kotlinx.coroutines.Job
@@ -26,21 +39,31 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.util.UUID
 
-/** Anturin rooli kylmäpiirissä. */
-enum class ProbeRole(val label: String) {
-    LowPressure("Matalapaine"),
-    HighPressure("Korkeapaine"),
-    SuctionTemperature("Imukaasun lämpötila"),
-    DischargeTemperature("Kuumakaasun lämpötila"),
-    LiquidTemperature("Nestelinjan lämpötila"),
-    ;
-
-    companion object {
-        fun fromName(value: String?): ProbeRole =
-            entries.firstOrNull { it.name == value } ?: LowPressure
-    }
-}
+/**
+ * Palveluraportin (tyhjennys / tiiveyskoe) käyttöliittymän tila.
+ */
+data class ReportUiState(
+    /** Raportin tyyppi. */
+    val kind: ReportKind = ReportKind.Evacuation,
+    /** Onko mittaus käynnissä. */
+    val recording: Boolean = false,
+    /** Mittauksen aloitusaika. */
+    val startedAtMillis: Long? = null,
+    /** Mittauspisteet. */
+    val points: List<ReportPoint> = emptyList(),
+    /** Viimeisin tulos. */
+    val result: ReportResult? = null,
+    /** Tallennetut raportit. */
+    val saved: List<ServiceReport> = emptyList(),
+    /** Rajat ja tiedot. */
+    val config: ReportConfig = ReportConfig(),
+    /** Käytössä oleva painekanava. */
+    val sourceKey: String? = null,
+    /** Viimeksi tallennetun raportin polku. */
+    val lastSavedPath: String? = null,
+)
 
 /** Käyttöliittymän tila. */
 data class AppState(
@@ -72,14 +95,29 @@ data class AppState(
     /** ESP32-mittasalkun yhteyden tila. */
     val powerConnected: Boolean = false,
 
-    /** Anturien roolien jako sarjanumeron mukaan. */
-    val probeRoles: Map<String, ProbeRole> = emptyMap(),
+    /** Anturikanavien roolit (avain: `sarja#kanava`). */
+    val channelRoles: Map<String, ProbeRole> = emptyMap(),
+
+    /** Ilmanvirtauksen mittauskohtien tiedot (avain: `sarja#kanava`). */
+    val airDucts: Map<String, AirDuct> = emptyMap(),
 
     /** R1-laitteen tyyppi (ilma-vesi / vesi-vesi). */
     val deviceType: DeviceType = DeviceType.AirToWater,
 
     /** Kompressorin sähkösyöttö: 1 vaihe tai 3 vaihe. */
     val supplyPhase: SupplyPhase = SupplyPhase.ThreePhase,
+
+    /** Sähkötehon lähde. */
+    val electricalSource: ElectricalSource = ElectricalSource.Esp32,
+
+    /** Käsin syötetty sähköteho (kW). */
+    val manualPowerKw: Double? = null,
+
+    /** Vertailu-COP sähkötehon arviointiin. */
+    val referenceCop: Double = MeasurementStateDefaults.REFERENCE_COP,
+
+    /** Kylmäaine: vaaka ja lisäykset. */
+    val scale: ScaleState = ScaleState(),
 
     /** Kylmäaine. */
     val refrigerant: String = "R410A",
@@ -88,6 +126,16 @@ data class AppState(
     val measuring: Boolean = false,
     val sensors: SensorSnapshot = SensorSnapshot(),
     val cop: CopCalculator.Result? = null,
+
+    /** Höyrystinpuolen lämpöteho (ilma- tai vesipuoli), kW. */
+    val evapCapacityKw: Double? = null,
+
+    /** Lauhdutinpuolen lämpöteho, kW. */
+    val condCapacityKw: Double? = null,
+
+    /** COP ilma-/vesipuolen lämpötehosta. */
+    val sideCop: Double? = null,
+
     val pendingUpload: Int = 0,
     val lastSyncAt: Instant? = null,
     val syncError: String? = null,
@@ -95,7 +143,16 @@ data class AppState(
     /** Laitteen tunnukset (näytetään käyttöliittymässä). */
     val hardwareId: String = "",
     val deviceName: String = "",
+
+    /** Palveluraportin tila. */
+    val report: ReportUiState = ReportUiState(),
 )
+
+/** Oletusarvot, joita sekä ViewModel että käyttöliittymä käyttävät. */
+object MeasurementStateDefaults {
+    /** Vertailu-COP sähkötehon arviointiin. */
+    const val REFERENCE_COP = 3.0
+}
 
 /**
  * Tablet-sovelluksen ydinlogiikka.
@@ -109,7 +166,7 @@ data class AppState(
  * ESP32-mittasalkku (UDP) ────┘
  * ```
  *
- * Testo Smart -sovellus pyörittää yleensä **samalla tabletilla** kuin R1
+ * Testo Smart -sovellus pyörii yleensä **samalla tabletilla** kuin R1
  * Mittari, jolloin anturien arvot luetaan osoitteesta `127.0.0.1:54000`.
  * Jos Testo Smart pyörii toisella laitteella, sen IP-osoite löytyy
  * discovery-broadcastista tai käsin annettuna. Tabletti ei tarvitse
@@ -145,6 +202,9 @@ class MeasurementViewModel(
     /** ESP32-mittasalkun UDP-asiakas. */
     val powerMeter = PowerMeterUdpClient()
 
+    /** Palveluraporttien tallennus. */
+    private val reportStore = ReportStore(context)
+
     private val properties: RefrigerantProperties by lazy {
         RefrigerantProperties(RefrigerantTableLoader.load(context))
     }
@@ -160,7 +220,9 @@ class MeasurementViewModel(
             properties
             restoreSession()
             restoreTestoSource()
+            restoreChannelRoles()
             observeSources()
+            refreshReports()
             _state.value = _state.value.copy(loading = false)
         }
     }
@@ -293,13 +355,47 @@ class MeasurementViewModel(
     /** Palauttaa Testo Smart -osoitteen automaattiseen hakuun. */
     fun clearTestoHost() = setTestoHost(null)
 
-    /** Asettaa anturin roolin. */
-    fun setProbeRole(serial: String, role: ProbeRole) {
-        val roles = _state.value.probeRoles.toMutableMap()
-        // Rooli on yksinomainen: toinen anturi samalla roolilla menettää sen.
-        roles.entries.removeAll { it.value == role && it.key != serial }
-        roles[serial] = role
-        _state.value = _state.value.copy(probeRoles = roles)
+    /** Palauttaa tallennetut kanavakohtaiset roolit. */
+    private suspend fun restoreChannelRoles() {
+        val stored = deviceStore.channelRoles()
+        val roles = stored.mapNotNull { (key, name) ->
+            val role = ProbeRole.fromName(name)
+            if (role == ProbeRole.None) null else key to role
+        }.toMap()
+        if (roles.isNotEmpty()) {
+            _state.value = _state.value.copy(channelRoles = roles)
+        }
+    }
+
+    /**
+     * Asettaa anturikanavan roolin.
+     *
+     * Rooli rajautuu kanavan tyyppiin: paineanturille tarjotaan vain
+     * painerooleja ja lämpötilaanturille vain lämpötilarooleja.
+     *
+     * @param key kanavan avain (`sarja#kanava`)
+     * @param role uusi rooli
+     */
+    fun setChannelRole(key: String, role: ProbeRole) {
+        val roles = _state.value.channelRoles.toMutableMap()
+        // Rooli on yksinomainen: toinen kanava samalla roolilla menettää sen.
+        roles.entries.removeAll { it.value == role && it.key != key }
+        roles[key] = role
+        _state.value = _state.value.copy(channelRoles = roles)
+        viewModelScope.launch { deviceStore.saveChannelRole(key, role.name) }
+        applyLiveData()
+    }
+
+    /**
+     * Asettaa ilmanvirtauksen mittauskohtaan tiedot.
+     *
+     * @param key kanavan avain (`sarja#kanava`)
+     * @param duct mittauskohta
+     */
+    fun setAirDuct(key: String, duct: AirDuct) {
+        val ducts = _state.value.airDucts.toMutableMap()
+        ducts[key] = duct
+        _state.value = _state.value.copy(airDucts = ducts)
         applyLiveData()
     }
 
@@ -321,7 +417,25 @@ class MeasurementViewModel(
         _state.value = _state.value.copy(supplyPhase = value)
     }
 
-    /** Asettaa kompressorin (EN12900-kertoimilla tai pyyhkäisytilavuudella). */
+    /** Asettaa sähkötehon lähteen. */
+    fun setElectricalSource(value: ElectricalSource) {
+        engine.setElectricalSource(value)
+        _state.value = _state.value.copy(electricalSource = value)
+    }
+
+    /** Asettaa käsin syötetyn sähkötehon (kW). */
+    fun setManualPowerKw(value: Double?) {
+        engine.setManualPowerKw(value)
+        _state.value = _state.value.copy(manualPowerKw = value)
+    }
+
+    /** Asettaa vertailu-COP:n. */
+    fun setReferenceCop(value: Double) {
+        engine.setReferenceCop(value)
+        _state.value = _state.value.copy(referenceCop = value)
+    }
+
+    /** Asettaa kompressorin (EN12900-kertoimella tai pyyhkäisytilavuudella). */
     fun setCompressor(compressor: fi.remonttireitti.r1.compressor.Compressor?) {
         engine.setCompressor(compressor)
     }
@@ -329,6 +443,32 @@ class MeasurementViewModel(
     /** Asettaa yleistilan pyyhkäisytilavuuden (m3/h). */
     fun setGenericDisplacement(value: Double?) {
         engine.setGenericDisplacement(value)
+    }
+
+    // ------------------------------------------------------- kylmäaine / vaaka
+
+    /** Asettaa vaaalta luetun painon (kg). */
+    fun setScaleWeight(kg: Double?) {
+        engine.setScaleWeight(kg)
+        _state.value = _state.value.copy(scale = engine.state.value.scale)
+    }
+
+    /** Asettaa vaakan nollapisteen (kg). */
+    fun setScaleZero(kg: Double?) {
+        engine.setScaleZero(kg)
+        _state.value = _state.value.copy(scale = engine.state.value.scale)
+    }
+
+    /** Kirjaa kylmäaineen lisäyksen tai talteenoton. */
+    fun addCharge(action: ChargeAction, kg: Double, note: String? = null) {
+        engine.addCharge(action, kg, note)
+        _state.value = _state.value.copy(scale = engine.state.value.scale)
+    }
+
+    /** Tyhjentää kylmäaineen merkinnät. */
+    fun clearCharges() {
+        engine.clearCharges()
+        _state.value = _state.value.copy(scale = engine.state.value.scale)
     }
 
     // ------------------------------------------------------------- mittaus
@@ -382,6 +522,7 @@ class MeasurementViewModel(
                     it.effectivePowerKw(engine.state.value.supplyPhase.usesThreeMeters)
                 },
                 supplyPhaseUsesThreeMeters = engine.state.value.supplyPhase.usesThreeMeters,
+                charge = engine.state.value.scale,
             ),
             calculated = R1PayloadMapper.buildCalculated(engine.state.value.cop),
         )
@@ -475,73 +616,172 @@ class MeasurementViewModel(
                 if (powerState is PowerMeterUdpClient.State.Connected) {
                     _state.value = _state.value.copy(powerConnected = true)
                     engine.updateElectrical(powerState.reading)
+                    syncEngineState()
                 } else if (powerState is PowerMeterUdpClient.State.Failed) {
                     _state.value = _state.value.copy(powerConnected = false)
                 }
             }
         }
     }
+
     /**
      * Muuntaa Testo Smart -datan mittausarvoiksi ja päivittää COP-laskennan.
      *
      * Anturien roolit valitsee käyttäjä; automaattinen arvaus perustuu siihen,
-     * minkä tyyppinen anturi kyseessä on.
+     * minkä tyyppinen kanava kyseessä on. Roolivalikot rajataan kanavan
+     * tyypin mukaan, joten paineanturiin ei voi valita lämpötilaroolia.
      */
     private fun applyLiveData() {
         val current = _state.value
         val probes = current.testoProbes
         if (probes.isEmpty()) return
 
-        var lowPressure: Double? = null
-        var highPressure: Double? = null
-        var suction: Double? = null
-        var discharge: Double? = null
-        var liquid: Double? = null
-        var battery: Double? = null
-
-        for (probe in probes) {
-            val role = current.probeRoles[probe.serial] ?: guessRole(probe)
-            val temperature = TestoLiveParser.temperatureC(probe)
-            val pressure = TestoLiveParser.pressureBarG(probe)
-            battery = battery ?: TestoLiveParser.batteryPct(probe)
-
-            when (role) {
-                ProbeRole.LowPressure -> lowPressure = pressure
-                ProbeRole.HighPressure -> highPressure = pressure
-                ProbeRole.SuctionTemperature -> suction = temperature
-                ProbeRole.DischargeTemperature -> discharge = temperature
-                ProbeRole.LiquidTemperature -> liquid = temperature
-                null -> Unit
-            }
-        }
-
-        val snapshot = SensorSnapshot(
-            pLowBarG = lowPressure,
-            pHighBarG = highPressure,
-            tSuctionC = suction,
-            tDischargeC = discharge,
-            tLiquidC = liquid,
-            batteryPct = battery,
+        val snapshot = SensorMapper.map(
+            probes = probes,
+            roles = current.channelRoles,
+            ducts = current.airDucts,
         )
         engine.updateSensors(snapshot)
-        _state.value = _state.value.copy(sensors = snapshot, cop = engine.state.value.cop)
+        syncEngineState()
+        recordReportPoint(snapshot, probes)
     }
 
+    /** Kopioi moottorin arvot käyttöliittymän tilaan. */
+    private fun syncEngineState() {
+        val engineState = engine.state.value
+        _state.value = _state.value.copy(
+            sensors = engineState.sensors,
+            cop = engineState.cop,
+            evapCapacityKw = engineState.evapCapacityKw,
+            condCapacityKw = engineState.condCapacityKw,
+            sideCop = engineState.sideCop,
+            scale = engineState.scale,
+        )
+    }
+
+    // ------------------------------------------------------------- raportit
+
+    /** Vaihdaa raportin tyyppiä. */
+    fun setReportKind(kind: ReportKind) {
+        _state.value = _state.value.copy(
+            report = _state.value.report.copy(kind = kind, result = null),
+        )
+    }
+
+    /** Asettaa raportin rajat. */
+    fun setReportConfig(config: ReportConfig) {
+        _state.value = _state.value.copy(report = _state.value.report.copy(config = config))
+    }
+
+    /** Valitsee raportin painekanavan. */
+    fun setReportSource(key: String?) {
+        _state.value = _state.value.copy(report = _state.value.report.copy(sourceKey = key))
+    }
+
+    /** Aloittaa tyhjennys- tai tiiveyskoe-mittauksen. */
+    fun startReport() {
+        val report = _state.value.report
+        _state.value = _state.value.copy(
+            report = report.copy(
+                recording = true,
+                startedAtMillis = System.currentTimeMillis(),
+                points = emptyList(),
+                result = null,
+                lastSavedPath = null,
+            ),
+        )
+    }
+
+    /** Lopettaa raporttimittauksen ja arvioi tuloksen. */
+    fun stopReport() {
+        val report = _state.value.report
+        if (!report.recording) return
+        val result = ReportCalculator.evaluate(report.kind, report.points, report.config)
+        _state.value = _state.value.copy(
+            report = report.copy(recording = false, result = result),
+        )
+    }
+
+    /** Tallentaa raportin laitteelle. */
+    fun saveReport() {
+        val report = _state.value.report
+        val points = report.points
+        if (points.size < 2) return
+        val result = report.result
+            ?: ReportCalculator.evaluate(report.kind, points, report.config)
+        val startedAt = report.startedAtMillis ?: System.currentTimeMillis()
+        val serviceReport = ServiceReport(
+            id = UUID.randomUUID().toString(),
+            kind = report.kind,
+            title = "${report.kind.label}raportti",
+            customer = report.config.customer,
+            device = report.config.device,
+            startedAtMillis = startedAt,
+            durationMillis = (points.last().tMillis - points.first().tMillis).coerceAtLeast(0L),
+            config = report.config,
+            points = points,
+            result = result,
+        )
+        reportStore.save(serviceReport)
+        _state.value = _state.value.copy(
+            report = _state.value.report.copy(
+                result = result,
+                saved = reportStore.list(),
+                lastSavedPath = serviceReport.id,
+            ),
+        )
+    }
+
+    /** Poistaa tallennetun raportin. */
+    fun deleteReport(id: String) {
+        reportStore.delete(id)
+        _state.value = _state.value.copy(report = _state.value.report.copy(saved = reportStore.list()))
+    }
+
+    /** Lukee tallennetut raportit levyltä. */
+    fun refreshReports() {
+        _state.value = _state.value.copy(report = _state.value.report.copy(saved = reportStore.list()))
+    }
+
+    /** Kirjoittaa raportin PDF-tiedostoksi ja palauttaa sen. */
+    fun exportReportPdf(report: ServiceReport): java.io.File =
+        fi.remonttireitti.r1.report.ReportPdf.write(context, report, deviceIdentity.hardwareId)
+
     /**
-     * Arvaa anturin roolin sen tyypin perusteella.
+     * Lisää mittauspisteen käynnissä olevaan raporttiin.
      *
-     * Painonanturit: 549i (korkea) ja 510i/405i (matala). Lämpötila-anturit
-     * (115i) jaetaan käyttäjän valinnan mukaan.
+     * @param snapshot anturien viimeisin lukema
+     * @param probes Testo Smart -anturit
      */
-    private fun guessRole(probe: TestoLiveParser.ProbeChannel): ProbeRole? {
-        if (probe.isPressureProbe) {
-            return if (probe.deviceId.contains("549")) {
-                ProbeRole.HighPressure
-            } else {
-                ProbeRole.LowPressure
-            }
-        }
-        return null
+    private fun recordReportPoint(
+        snapshot: SensorSnapshot,
+        probes: List<TestoLiveParser.ProbeChannel>,
+    ) {
+        val report = _state.value.report
+        if (!report.recording) return
+
+        val now = System.currentTimeMillis()
+        val last = report.points.lastOrNull()
+        if (last != null && now - last.tMillis < REPORT_POINT_INTERVAL_MS) return
+
+        val pressureG = snapshot.vacuumBarG
+            ?: snapshot.pLowBarG
+            ?: snapshot.pHighBarG
+            ?: return
+        val temperature = probes.asSequence()
+            .flatMap { it.channels.asSequence() }
+            .firstOrNull { it.kind == fi.remonttireitti.r1.testo.ChannelKind.Temperature }
+            ?.value
+
+        val point = ReportPoint(
+            tMillis = now,
+            pressureBarG = pressureG,
+            pressureBarAbs = pressureG + report.config.atmosphereBar,
+            temperatureC = temperature,
+        )
+        _state.value = _state.value.copy(
+            report = _state.value.report.copy(points = _state.value.report.points + point),
+        )
     }
 
     override fun onCleared() {
@@ -553,5 +793,8 @@ class MeasurementViewModel(
     companion object {
         /** Synkkausväli millisekunteina. */
         private const val SYNC_INTERVAL_MS = 10_000L
+
+        /** Raporttipisteiden minimiväli millisekunteina. */
+        private const val REPORT_POINT_INTERVAL_MS = 1_000L
     }
 }

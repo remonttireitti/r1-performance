@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Palveluraporttien PDF-tiedostot sijaitsevat sovelluksen yksityisessä
+    hakemistossa (files/reports). FileProvider jakaa ne käyttäjän
+    valitsemalle sovellukselle.
+-->
+<paths>
+    <files-path
+        name="reports"
+        path="reports/" />
+</paths>

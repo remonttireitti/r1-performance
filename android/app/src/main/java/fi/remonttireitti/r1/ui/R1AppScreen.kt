@@ -1,5 +1,6 @@
 package fi.remonttireitti.r1.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -37,13 +38,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.cop.CopCalculator
+import fi.remonttireitti.r1.measurement.AirDuct
+import fi.remonttireitti.r1.measurement.AirFlowDirection
+import fi.remonttireitti.r1.measurement.AirFlowShape
+import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.DeviceType
+import fi.remonttireitti.r1.measurement.ElectricalSource
+import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.SupplyPhase
+import fi.remonttireitti.r1.report.ReportConfig
+import fi.remonttireitti.r1.report.ReportKind
+import fi.remonttireitti.r1.report.ServiceReport
+import fi.remonttireitti.r1.testo.ChannelKind
+import fi.remonttireitti.r1.testo.MeasuredChannel
+import fi.remonttireitti.r1.testo.TestoChannelKeys
 import fi.remonttireitti.r1.testo.TestoLiveParser
 import fi.remonttireitti.r1.ui.theme.R1Colors
 import java.time.Instant
@@ -63,11 +78,25 @@ fun R1AppScreen(
     onLogout: () -> Unit,
     onStartMeasurement: () -> Unit,
     onStopMeasurement: () -> Unit,
-    onProbeRoleChange: (String, ProbeRole) -> Unit,
+    onChannelRoleChange: (String, ProbeRole) -> Unit,
+    onAirDuctChange: (String, AirDuct) -> Unit,
     onRefrigerantChange: (String) -> Unit,
     onDeviceTypeChange: (DeviceType) -> Unit,
     onSupplyPhaseChange: (SupplyPhase) -> Unit,
+    onElectricalSourceChange: (ElectricalSource) -> Unit,
+    onManualPowerChange: (Double?) -> Unit,
+    onReferenceCopChange: (Double) -> Unit,
+    onScaleWeightChange: (Double?) -> Unit,
+    onScaleZeroChange: (Double?) -> Unit,
+    onChargeChange: (ChargeAction, Double) -> Unit,
     onTestoHostChange: (String?) -> Unit,
+    onReportKindChange: (ReportKind) -> Unit,
+    onReportConfigChange: (ReportConfig) -> Unit,
+    onStartReport: () -> Unit,
+    onStopReport: () -> Unit,
+    onSaveReport: () -> Unit,
+    onDeleteReport: (String) -> Unit,
+    onExportReport: (ServiceReport) -> Unit,
 ) {
     if (!state.loggedIn) {
         LoginScreen(state = state, onLogin = onLogin)
@@ -90,7 +119,33 @@ fun R1AppScreen(
                 onStart = onStartMeasurement,
                 onStop = onStopMeasurement,
             )
-            ProbePanel(state = state, onProbeRoleChange = onProbeRoleChange)
+            ProbePanel(
+                state = state,
+                onChannelRoleChange = onChannelRoleChange,
+                onAirDuctChange = onAirDuctChange,
+            )
+            ElectricalPanel(
+                state = state,
+                onElectricalSourceChange = onElectricalSourceChange,
+                onManualPowerChange = onManualPowerChange,
+                onReferenceCopChange = onReferenceCopChange,
+            )
+            ChargePanel(
+                state = state,
+                onScaleWeightChange = onScaleWeightChange,
+                onScaleZeroChange = onScaleZeroChange,
+                onChargeChange = onChargeChange,
+            )
+            ReportPanel(
+                state = state,
+                onKindChange = onReportKindChange,
+                onConfigChange = onReportConfigChange,
+                onStart = onStartReport,
+                onStop = onStopReport,
+                onSave = onSaveReport,
+                onDelete = onDeleteReport,
+                onExport = onExportReport,
+            )
             ConfigPanel(
                 state = state,
                 onRefrigerantChange = onRefrigerantChange,
@@ -128,6 +183,7 @@ private fun Sidebar(state: AppState, onLogout: () -> Unit) {
 
         SidebarItem("Mittaus", active = true)
         SidebarItem("Anturit")
+        SidebarItem("Raportit")
         SidebarItem("Asetukset")
 
         Spacer(modifier = Modifier.weight(1f))
@@ -285,9 +341,9 @@ private fun ConnectionPanel(
 /**
  * Testo Smart -lähteen valinta.
  *
- * Anturidata tulee iPhone 16:n Testo Smart -sovelluksesta WiFin yli.
- * Osoite löytyy yleensä automaattisesti (discovery-broadcast), mutta
- * käsin syötetty IP toimii varmana varavaihtoehtona.
+ * Anturidata luetaan Testo Smart -sovelluksesta lähiverkossa. Jos Testo
+ * Smart pyörii samalla laitteella, riittää 127.0.0.1. Sovellus on pidettävä
+ * etualanalla koko mittauksen ajan.
  */
 @Composable
 private fun TestoSourceBlock(
@@ -431,9 +487,16 @@ private fun MeasurementPanel(
                 modifier = Modifier.weight(1f),
             )
             KpiTile(
-                label = "Massavirta",
-                value = state.cop?.massFlowKgS?.let { formatNumber(it, 3) } ?: "—",
-                unit = "kg/s",
+                label = "Ilmapuolen teho",
+                value = state.evapCapacityKw?.let { formatNumber(it, 2) } ?: "—",
+                unit = "kW",
+                modifier = Modifier.weight(1f),
+            )
+            KpiTile(
+                label = "Ilmapuolen COP",
+                value = state.sideCop?.let { formatNumber(it, 2) } ?: "—",
+                unit = "",
+                accent = copAccent(state.sideCop),
                 modifier = Modifier.weight(1f),
             )
         }
@@ -522,11 +585,18 @@ private fun KpiTile(
     }
 }
 
-/** Anturien listaus ja roolien jako. */
+/**
+ * Anturikanavat ja niiden roolit.
+ *
+ * Jokainen Testo Smart -kanava on oma mittauksensa, joten roolit
+ * annetaan **kanavakohtaisesti**. Roolivalikko rajataan kanavan tyypin
+ * mukaan: paineanturiin ei voi valita lämpötilaroolia.
+ */
 @Composable
 private fun ProbePanel(
     state: AppState,
-    onProbeRoleChange: (String, ProbeRole) -> Unit,
+    onChannelRoleChange: (String, ProbeRole) -> Unit,
+    onAirDuctChange: (String, AirDuct) -> Unit,
 ) {
     PanelCard(title = "Anturit") {
         if (state.testoProbes.isEmpty()) {
@@ -540,93 +610,695 @@ private fun ProbePanel(
         }
 
         state.testoProbes.forEach { probe ->
-            ProbeRow(
-                probe = probe,
-                role = state.probeRoles[probe.serial],
-                onRoleChange = { onProbeRoleChange(probe.serial, it) },
-            )
+            probe.channels.forEach { channel ->
+                val key = TestoChannelKeys.key(probe.serial, channel.name)
+                ChannelRow(
+                    probeModel = probe.model,
+                    channel = channel,
+                    role = state.channelRoles[key],
+                    duct = state.airDucts[key],
+                    onRoleChange = { onChannelRoleChange(key, it) },
+                    onDuctChange = { onAirDuctChange(key, it) },
+                )
+            }
         }
     }
 }
 
-/** Yksi anturirivi. */
+/** Yksi anturikanava roolivalitsimineen. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProbeRow(
-    probe: TestoLiveParser.ProbeChannel,
+private fun ChannelRow(
+    probeModel: String,
+    channel: MeasuredChannel,
     role: ProbeRole?,
+    duct: AirDuct?,
     onRoleChange: (ProbeRole) -> Unit,
+    onDuctChange: (AirDuct) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val temperature = TestoLiveParser.temperatureC(probe)
-    val pressure = TestoLiveParser.pressureBarG(probe)
+    var ductOpen by remember { mutableStateOf(false) }
 
-    Row(
+    // Roolit rajataan kanavan tyypin mukaan.
+    val options = ProbeRole.entries.filter { it == ProbeRole.None || it.kind == channel.kind }
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
+            .padding(vertical = 4.dp)
             .border(1.dp, R1Colors.Border, RoundedCornerShape(6.dp))
             .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    probe.model,
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    probe.serial,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = R1Colors.TextSubtle,
-                )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "$probeModel · ${channel.name}",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        channel.format(2),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = FontFamily.Monospace,
+                        color = R1Colors.TextSecondary,
+                    )
+                }
+                if (role != null && role != ProbeRole.None) {
+                    Text(
+                        "Rooli: ${role.label}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = R1Colors.TextSubtle,
+                    )
+                }
             }
-            Text(
-                buildString {
-                    temperature?.let { append("${formatNumber(it, 1)} °C") }
-                    pressure?.let {
-                        if (isNotEmpty()) append("  ·  ")
-                        append("${formatNumber(it, 2)} bar(g)")
+
+            ExposedDropdownMenuBox(
+                expanded = expanded,
+                onExpandedChange = { expanded = it },
+            ) {
+                OutlinedTextField(
+                    value = role?.label ?: "Valitse rooli",
+                    onValueChange = {},
+                    readOnly = true,
+                    singleLine = true,
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                    modifier = Modifier
+                        .width(230.dp)
+                        .menuAnchor(),
+                )
+                ExposedDropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                ) {
+                    options.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            onClick = {
+                                onRoleChange(option)
+                                expanded = false
+                            },
+                        )
                     }
-                    if (isEmpty()) append("Ei lukemaa")
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
-                color = R1Colors.TextSecondary,
-            )
+                }
+            }
         }
 
-        ExposedDropdownMenuBox(
-            expanded = expanded,
-            onExpandedChange = { expanded = it },
-        ) {
-            OutlinedTextField(
-                value = role?.label ?: "Valitse rooli",
-                onValueChange = {},
-                readOnly = true,
-                singleLine = true,
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                modifier = Modifier
-                    .width(230.dp)
-                    .menuAnchor(),
-            )
-            ExposedDropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
+        // Ilmanvirtauksen mittauskohta: suunta, muoto ja aukon mitat.
+        if (channel.kind == ChannelKind.Velocity) {
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { ductOpen = !ductOpen },
+                shape = RoundedCornerShape(6.dp),
             ) {
-                ProbeRole.entries.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(option.label) },
-                        onClick = {
-                            onRoleChange(option)
-                            expanded = false
+                Text(
+                    when {
+                        ductOpen -> "Sulje mittauskohta"
+                        duct == null -> "Määritä mittauskohta"
+                        else -> "Mittauskohta: ${duct.description}"
+                    },
+                )
+            }
+            if (ductOpen) {
+                DuctEditor(
+                    duct = duct ?: AirDuct(),
+                    onChange = onDuctChange,
+                )
+            }
+        }
+    }
+}
+
+/** Ilmanvirtauksen mittauskohtan asetukset. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DuctEditor(duct: AirDuct, onChange: (AirDuct) -> Unit) {
+    var directionOpen by remember { mutableStateOf(false) }
+    var shapeOpen by remember { mutableStateOf(false) }
+    var diameter by remember { mutableStateOf(duct.diameterMm?.toString() ?: "") }
+    var width by remember { mutableStateOf(duct.widthMm?.toString() ?: "") }
+    var height by remember { mutableStateOf(duct.heightMm?.toString() ?: "") }
+
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text(
+            "Ilman määrä lasketaan nopeudesta ja aukon poikkipinnasta: V̇ = v · A",
+            style = MaterialTheme.typography.bodySmall,
+            color = R1Colors.TextMuted,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Suunta", style = MaterialTheme.typography.labelSmall)
+                ExposedDropdownMenuBox(
+                    expanded = directionOpen,
+                    onExpandedChange = { directionOpen = it },
+                ) {
+                    OutlinedTextField(
+                        value = duct.direction.label,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().menuAnchor(),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = directionOpen,
+                        onDismissRequest = { directionOpen = false },
+                    ) {
+                        AirFlowDirection.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = {
+                                    onChange(duct.copy(direction = option))
+                                    directionOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Aukon muoto", style = MaterialTheme.typography.labelSmall)
+                ExposedDropdownMenuBox(
+                    expanded = shapeOpen,
+                    onExpandedChange = { shapeOpen = it },
+                ) {
+                    OutlinedTextField(
+                        value = duct.shape.label,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().menuAnchor(),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = shapeOpen,
+                        onDismissRequest = { shapeOpen = false },
+                    ) {
+                        AirFlowShape.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = {
+                                    onChange(duct.copy(shape = option))
+                                    shapeOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        if (duct.shape == AirFlowShape.Round) {
+            OutlinedTextField(
+                value = diameter,
+                onValueChange = {
+                    diameter = it
+                    onChange(duct.copy(diameterMm = it.toDoubleOrNull()))
+                },
+                label = { Text("Halkaisija (mm)") },
+                singleLine = true,
+                modifier = Modifier.width(220.dp),
+            )
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = width,
+                    onValueChange = {
+                        width = it
+                        onChange(duct.copy(widthMm = it.toDoubleOrNull()))
+                    },
+                    label = { Text("Leveys (mm)") },
+                    singleLine = true,
+                    modifier = Modifier.width(180.dp),
+                )
+                OutlinedTextField(
+                    value = height,
+                    onValueChange = {
+                        height = it
+                        onChange(duct.copy(heightMm = it.toDoubleOrNull()))
+                    },
+                    label = { Text("Korkeus (mm)") },
+                    singleLine = true,
+                    modifier = Modifier.width(180.dp),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            duct.areaM2?.let { "Pinta-ala: ${formatNumber(it, 4)} m²" }
+                ?: "Anna aukon mitat, jotta ilman määrä voidaan laskea",
+            style = MaterialTheme.typography.labelSmall,
+            color = R1Colors.TextSubtle,
+        )
+    }
+}
+
+/** Sähkötehon lähde ja 1-vaiheen asetukset. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ElectricalPanel(
+    state: AppState,
+    onElectricalSourceChange: (ElectricalSource) -> Unit,
+    onManualPowerChange: (Double?) -> Unit,
+    onReferenceCopChange: (Double) -> Unit,
+) {
+    var sourceOpen by remember { mutableStateOf(false) }
+    var manualPower by remember { mutableStateOf(state.manualPowerKw?.toString() ?: "") }
+    var referenceCop by remember { mutableStateOf(formatNumber(state.referenceCop, 1)) }
+
+    PanelCard(title = "Sähköteho") {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Lähde", style = MaterialTheme.typography.labelSmall)
+                ExposedDropdownMenuBox(
+                    expanded = sourceOpen,
+                    onExpandedChange = { sourceOpen = it },
+                ) {
+                    OutlinedTextField(
+                        value = state.electricalSource.label,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().menuAnchor(),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = sourceOpen,
+                        onDismissRequest = { sourceOpen = false },
+                    ) {
+                        ElectricalSource.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = {
+                                    onElectricalSourceChange(option)
+                                    sourceOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (state.electricalSource == ElectricalSource.Manual) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Käsilukema (kW)", style = MaterialTheme.typography.labelSmall)
+                    OutlinedTextField(
+                        value = manualPower,
+                        onValueChange = {
+                            manualPower = it
+                            onManualPowerChange(it.toDoubleOrNull())
                         },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            if (state.electricalSource == ElectricalSource.AirflowEstimate) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Vertailu-COP", style = MaterialTheme.typography.labelSmall)
+                    OutlinedTextField(
+                        value = referenceCop,
+                        onValueChange = {
+                            referenceCop = it
+                            it.toDoubleOrNull()?.let(onReferenceCopChange)
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            when (state.electricalSource) {
+                ElectricalSource.Esp32 ->
+                    "1-vaiheessa mittasalkun vaiheen 1 pätöteho, 3-vaiheessa kolmen vaiheen summa."
+                ElectricalSource.Testo -> "Käytetään Testo-anturin tehokanavaa."
+                ElectricalSource.Manual -> "Syötä laitteen pätöteho käsin (kW)."
+                ElectricalSource.AirflowEstimate ->
+                    "Sähköteho arvioidaan ilmanvirtauksesta: P = Q / vertailu-COP."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = R1Colors.TextMuted,
+        )
+    }
+}
+
+/** Kylmäaineen määrä: vaaka, lisäykset ja talteenotot. */
+@Composable
+private fun ChargePanel(
+    state: AppState,
+    onScaleWeightChange: (Double?) -> Unit,
+    onScaleZeroChange: (Double?) -> Unit,
+    onChargeChange: (ChargeAction, Double) -> Unit,
+) {
+    var weight by remember { mutableStateOf(state.scale.weightKg?.toString() ?: "") }
+    var zero by remember { mutableStateOf(state.scale.zeroKg?.toString() ?: "") }
+    var amount by remember { mutableStateOf("") }
+
+    PanelCard(title = "Kylmäaine (vaaka)") {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Paino (kg)", style = MaterialTheme.typography.labelSmall)
+                OutlinedTextField(
+                    value = weight,
+                    onValueChange = {
+                        weight = it
+                        onScaleWeightChange(it.toDoubleOrNull())
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Nollapiste (kg)", style = MaterialTheme.typography.labelSmall)
+                OutlinedTextField(
+                    value = zero,
+                    onValueChange = {
+                        zero = it
+                        onScaleZeroChange(it.toDoubleOrNull())
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Määrä (kg)", style = MaterialTheme.typography.labelSmall)
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    amount.toDoubleOrNull()?.let { onChargeChange(ChargeAction.Added, it) }
+                    amount = ""
+                },
+                shape = RoundedCornerShape(6.dp),
+            ) {
+                Text("Lisää kylmäainetta")
+            }
+            OutlinedButton(
+                onClick = {
+                    amount.toDoubleOrNull()?.let { onChargeChange(ChargeAction.Recovered, it) }
+                    amount = ""
+                },
+                shape = RoundedCornerShape(6.dp),
+            ) {
+                Text("Ota talteen")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Text(
+            buildString {
+                append("Järjestelmässä: ")
+                append(state.scale.netKg?.let { "${formatNumber(it, 2)} kg" } ?: "ei lukemaa")
+                append("  ·  Lisätty: ${formatNumber(state.scale.addedKg, 2)} kg")
+                append("  ·  Talteenotettu: ${formatNumber(state.scale.recoveredKg, 2)} kg")
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = R1Colors.TextSecondary,
+        )
+
+        if (state.scale.entries.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            state.scale.entries.takeLast(5).forEach { entry ->
+                Text(
+                    "• ${entry.action.label} ${formatNumber(entry.kg, 2)} kg" +
+                        (entry.note?.let { " · $it" } ?: ""),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.TextSubtle,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Tyhjennys- ja tiiveyskoe-raportit.
+ *
+ * Molemmat raportit tallennetaan laitteelle ja voidaan jakaa PDF-muodossa.
+ */
+@Composable
+private fun ReportPanel(
+    state: AppState,
+    onKindChange: (ReportKind) -> Unit,
+    onConfigChange: (ReportConfig) -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onSave: () -> Unit,
+    onDelete: (String) -> Unit,
+    onExport: (ServiceReport) -> Unit,
+) {
+    val report = state.report
+
+    PanelCard(title = "Raportit (tyhjennys / tiiveyskoe)") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReportKind.entries.forEach { kind ->
+                val active = report.kind == kind
+                if (active) {
+                    Button(onClick = { onKindChange(kind) }, shape = RoundedCornerShape(6.dp)) {
+                        Text(kind.label)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { onKindChange(kind) },
+                        shape = RoundedCornerShape(6.dp),
+                    ) {
+                        Text(kind.label)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Asiakas", style = MaterialTheme.typography.labelSmall)
+                OutlinedTextField(
+                    value = report.config.customer.orEmpty(),
+                    onValueChange = { onConfigChange(report.config.copy(customer = it)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Laite / kohde", style = MaterialTheme.typography.labelSmall)
+                OutlinedTextField(
+                    value = report.config.device.orEmpty(),
+                    onValueChange = { onConfigChange(report.config.copy(device = it)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (report.kind == ReportKind.Evacuation) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Tavoite (mbar abs)", style = MaterialTheme.typography.labelSmall)
+                    OutlinedTextField(
+                        value = report.config.targetVacuumMbar.toString(),
+                        onValueChange = {
+                            it.toDoubleOrNull()?.let { value ->
+                                onConfigChange(report.config.copy(targetVacuumMbar = value))
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Pidätysaika (s)", style = MaterialTheme.typography.labelSmall)
+                    OutlinedTextField(
+                        value = report.config.holdSeconds.toString(),
+                        onValueChange = {
+                            it.toIntOrNull()?.let { value ->
+                                onConfigChange(report.config.copy(holdSeconds = value))
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Sallittu pudotus (bar/h)", style = MaterialTheme.typography.labelSmall)
+                    OutlinedTextField(
+                        value = report.config.maxDropBarPerHour.toString(),
+                        onValueChange = {
+                            it.toDoubleOrNull()?.let { value ->
+                                onConfigChange(report.config.copy(maxDropBarPerHour = value))
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Vähimmäiskesto (s)", style = MaterialTheme.typography.labelSmall)
+                    OutlinedTextField(
+                        value = report.config.minDurationSeconds.toString(),
+                        onValueChange = {
+                            it.toIntOrNull()?.let { value ->
+                                onConfigChange(report.config.copy(minDurationSeconds = value))
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(
+                onClick = if (report.recording) onStop else onStart,
+                shape = RoundedCornerShape(6.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (report.recording) R1Colors.Danger else R1Colors.Primary,
+                ),
+            ) {
+                Text(if (report.recording) "Pysäytä ja arvioi" else "Aloita mittaus")
+            }
+            OutlinedButton(
+                onClick = onSave,
+                shape = RoundedCornerShape(6.dp),
+                enabled = report.points.size >= 2,
+            ) {
+                Text("Tallenna raportti")
+            }
+            Text(
+                "${report.points.size} pistettä",
+                style = MaterialTheme.typography.labelSmall,
+                color = R1Colors.TextSubtle,
+            )
+        }
+
+        if (report.points.size >= 2) {
+            Spacer(modifier = Modifier.height(12.dp))
+            PressureChart(points = report.points.map { it.pressureBarAbs ?: it.pressureBarG ?: 0.0 })
+            Spacer(modifier = Modifier.height(8.dp))
+            val last = report.points.last()
+            Text(
+                "Viimeisin: ${formatNumber((last.pressureBarAbs ?: 0.0) * 1000.0, 1)} mbar (abs)",
+                style = MaterialTheme.typography.labelSmall,
+                color = R1Colors.TextSubtle,
+            )
+        }
+
+        report.result?.let { result ->
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                result.verdict.label,
+                style = MaterialTheme.typography.titleMedium,
+                color = when (result.verdict) {
+                    fi.remonttireitti.r1.report.Verdict.Pass -> R1Colors.Success
+                    fi.remonttireitti.r1.report.Verdict.Fail -> R1Colors.Danger
+                    fi.remonttireitti.r1.report.Verdict.Incomplete -> R1Colors.Warning
+                },
+            )
+            Text(
+                result.summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.TextSecondary,
+            )
+            result.metrics.forEach { metric ->
+                Text(
+                    "${metric.label}: ${formatNumber(metric.value, 2)} ${metric.unit}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.TextSubtle,
+                )
+            }
+            result.notes.forEach { note ->
+                Text(
+                    "• $note",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.Warning,
+                )
+            }
+        }
+
+        if (report.saved.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Text("Tallennetut raportit", style = MaterialTheme.typography.titleSmall)
+            report.saved.take(8).forEach { saved ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(saved.title, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "${saved.kind.label} · ${saved.result.verdict.label} · " +
+                                "${formatTimestamp(saved.startedAtMillis)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = R1Colors.TextSubtle,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onExport(saved) },
+                        shape = RoundedCornerShape(6.dp),
+                    ) {
+                        Text("PDF")
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    OutlinedButton(
+                        onClick = { onDelete(saved.id) },
+                        shape = RoundedCornerShape(6.dp),
+                    ) {
+                        Text("Poista")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Yksinkertainen painekäyrä. */
+@Composable
+private fun PressureChart(points: List<Double>) {
+    val minP = points.minOrNull() ?: 0.0
+    val maxP = points.maxOrNull() ?: 1.0
+    val span = (maxP - minP).coerceAtLeast(0.0001)
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(140.dp)
+            .border(1.dp, R1Colors.Border, RoundedCornerShape(6.dp)),
+    ) {
+        val path = Path()
+        points.forEachIndexed { index, value ->
+            val x = size.width * index / (points.size - 1).coerceAtLeast(1)
+            val y = size.height * (1f - ((value - minP) / span).toFloat())
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, color = R1Colors.Primary, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+        val last = points.last()
+        val y = size.height * (1f - ((last - minP) / span).toFloat())
+        drawCircle(color = R1Colors.Danger, radius = 5f, center = Offset(size.width, y))
     }
 }
 
@@ -642,7 +1314,7 @@ private fun ConfigPanel(
     var refrigerantExpanded by remember { mutableStateOf(false) }
     var deviceTypeExpanded by remember { mutableStateOf(false) }
     var supplyExpanded by remember { mutableStateOf(false) }
-    var refrigerant by remember { mutableStateOf(state.cop?.let { "" } ?: "R410A") }
+    var refrigerant by remember { mutableStateOf(state.refrigerant) }
 
     val refrigerants = listOf("R410A", "R32", "R290", "R134a", "R407C")
 
@@ -722,7 +1394,7 @@ private fun ConfigPanel(
                 Spacer(modifier = Modifier.height(4.dp))
                 ExposedDropdownMenuBox(
                     expanded = supplyExpanded,
-                    onExpandedChange = { supplyExpanded = it },
+                onExpandedChange = { supplyExpanded = it },
                 ) {
                     OutlinedTextField(
                         value = state.supplyPhase.label,
@@ -786,3 +1458,9 @@ fun formatTime(instant: Instant): String =
     DateTimeFormatter.ofPattern("HH:mm:ss")
         .withZone(ZoneId.systemDefault())
         .format(instant)
+
+/** Muotoilee aikaleiman. */
+fun formatTimestamp(millis: Long): String =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+        .withZone(ZoneId.systemDefault())
+        .format(Instant.ofEpochMilli(millis))

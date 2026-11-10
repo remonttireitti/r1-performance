@@ -1,0 +1,62 @@
+package fi.remonttireitti.r1.measurement
+
+/**
+ * Anturien viimeisin lukema.
+ *
+ * Kukin kenttä on yksi Testo Smart -kanavan arvo SI-yksikössä. Kentät ovat
+ * osioittettu niin, että samaa mittausarvoa voidaan käyttää useampaan
+ * laskentaan (esim. matalapaine sekä kylmäpiirin COP-laskennassa että
+ * tyhjennysraportissa).
+ */
+data class SensorSnapshot(
+    /** Matalapaine, bar(g). */
+    val pLowBarG: Double? = null,
+    /** Korkeapaine, bar(g). */
+    val pHighBarG: Double? = null,
+    /** Alipaine (tyhjennys), bar(g) - negatiivinen arvo. */
+    val vacuumBarG: Double? = null,
+    /** Imukaasun lämpötila, °C. */
+    val tSuctionC: Double? = null,
+    /** Kuumakaasun lämpötila, °C. */
+    val tDischargeC: Double? = null,
+    /** Nestelinjan lämpötila, °C. */
+    val tLiquidC: Double? = null,
+    /** Kennon lämpötila (CH4), °C. */
+    val tCoilC: Double? = null,
+    /** Höyrystin: ilma sisään, °C. */
+    val evapAirInC: Double? = null,
+    /** Höyrystin: ilma ulos, °C. */
+    val evapAirOutC: Double? = null,
+    /** Lauhdutin: ilma sisään, °C. */
+    val condAirInC: Double? = null,
+    /** Lauhdutin: ilma ulos, °C. */
+    val condAirOutC: Double? = null,
+    /** Höyrystin: vesi sisään, °C. */
+    val evapInC: Double? = null,
+    /** Höyrystin: vesi ulos, °C. */
+    val evapOutC: Double? = null,
+    /** Lauhdutin: vesi sisään, °C. */
+    val condInC: Double? = null,
+    /** Lauhdutin: vesi ulos, °C. */
+    val condOutC: Double? = null,
+    /** Ilman nopeus höyrystin puolella, m/s (pihtimittari). */
+    val evapAirVelocityMs: Double? = null,
+    /** Ilman nopeus lauhduttimen puolella, m/s (pihtimittari). */
+    val condAirVelocityMs: Double? = null,
+    /** Ilman tilavirtaus höyrystin puolella, m³/h. */
+    val evapAirFlowM3h: Double? = null,
+    /** Ilman tilavirtaus lauhduttimen puolella, m³/h. */
+    val condAirFlowM3h: Double? = null,
+    /** Höyrystinpuolen nestevirtaus, l/min. */
+    val evapWaterFlowLpm: Double? = null,
+    /** Lauhdutuspuolen nestevirtaus, l/min. */
+    val condWaterFlowLpm: Double? = null,
+    /** Suhteellinen kosteus, %. */
+    val humidityPct: Double? = null,
+    /** Kastepiste, °C. */
+    val dewPointC: Double? = null,
+    /** Sähköteho Teston tehokanavasta, kW. */
+    val electricalPowerKw: Double? = null,
+    /** akun taso, %. */
+    val batteryPct: Double? = null,
+)

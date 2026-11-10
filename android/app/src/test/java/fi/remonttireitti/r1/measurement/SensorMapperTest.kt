@@ -1,0 +1,115 @@
+package fi.remonttireitti.r1.measurement
+
+import fi.remonttireitti.r1.testo.ChannelKind
+import fi.remonttireitti.r1.testo.TestoChannelKeys
+import fi.remonttireitti.r1.testo.TestoLiveParser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/**
+ * Anturikanavien roolituksen ja ilmanvirtauksen laskennan testit.
+ */
+class SensorMapperTest {
+
+    private val probes = TestoLiveParser.parse(
+        """
+        {
+          "1": {"DeviceId":"T549i","Serial":"1","PressureT549i":"12,45bar"},
+          "2": {"DeviceId":"T405i","Serial":"2","Velocity":"2,5m/s"},
+          "3": {"DeviceId":"T115i","Serial":"3","Temperature":"21,4°C"}
+        }
+        """.trimIndent(),
+    ).probes
+
+    @Test
+    fun `pressure channel is mapped to high pressure by default`() {
+        val snapshot = SensorMapper.map(probes, emptyMap())
+
+        assertEquals(12.45, snapshot.pHighBarG!!, 1e-9)
+        assertNull(snapshot.pLowBarG)
+    }
+
+    @Test
+    fun `roles are applied per channel`() {
+        val roles = mapOf(
+            TestoChannelKeys.key("1", "PressureT549i") to ProbeRole.LowPressure,
+            TestoChannelKeys.key("3", "Temperature") to ProbeRole.SuctionTemperature,
+        )
+
+        val snapshot = SensorMapper.map(probes, roles)
+
+        assertEquals(12.45, snapshot.pLowBarG!!, 1e-9)
+        assertNull(snapshot.pHighBarG)
+        assertEquals(21.4, snapshot.tSuctionC!!, 1e-9)
+    }
+
+    @Test
+    fun `velocity plus duct gives volumetric flow`() {
+        val roles = mapOf(
+            TestoChannelKeys.key("2", "Velocity") to ProbeRole.AirVelocity,
+        )
+        // Pyöreä aukko Ø 200 mm.
+        val ducts = mapOf(
+            TestoChannelKeys.key("2", "Velocity") to AirDuct(
+                direction = AirFlowDirection.Intake,
+                shape = AirFlowShape.Round,
+                diameterMm = 200.0,
+            ),
+        )
+
+        val snapshot = SensorMapper.map(probes, roles, ducts)
+
+        assertEquals(2.5, snapshot.evapAirVelocityMs!!, 1e-9)
+        assertNotNull(snapshot.evapAirFlowM3h)
+        // A = pi * 0,2²/4 = 0,0314 m² → V = 2,5 * 0,0314 * 3600 = 282,7 m³/h
+        assertEquals(282.7, snapshot.evapAirFlowM3h!!, 0.5)
+    }
+
+    @Test
+    fun `square duct area is calculated from width and height`() {
+        val duct = AirDuct(
+            shape = AirFlowShape.Square,
+            widthMm = 400.0,
+            heightMm = 300.0,
+        )
+        assertEquals(0.12, duct.areaM2!!, 1e-9)
+    }
+
+    @Test
+    fun `round duct area is calculated from diameter`() {
+        val duct = AirDuct(shape = AirFlowShape.Round, diameterMm = 200.0)
+        assertEquals(0.0314159, duct.areaM2!!, 1e-6)
+    }
+
+    @Test
+    fun `roles are limited to the channel type`() {
+        // Painekanavalle ei tarjota lämpötilaroolia.
+        val pressureRoles = ProbeRole.entries.filter {
+            it == ProbeRole.None || it.kind == ChannelKind.Pressure
+        }
+        assertEquals(false, pressureRoles.contains(ProbeRole.SuctionTemperature))
+        assertEquals(true, pressureRoles.contains(ProbeRole.VacuumPressure))
+
+        val temperatureRoles = ProbeRole.entries.filter {
+            it == ProbeRole.None || it.kind == ChannelKind.Temperature
+        }
+        assertEquals(false, temperatureRoles.contains(ProbeRole.LowPressure))
+        assertEquals(true, temperatureRoles.contains(ProbeRole.LiquidTemperature))
+    }
+
+    @Test
+    fun `air capacity uses flow and temperature difference`() {
+        // 1000 m³/h ilmaa, 10 K lämpötilaero → noin 3,5 kW.
+        val capacity = AirflowCapacity.airCapacityKw(1000.0, 10.0)
+        assertEquals(3.35, capacity, 0.05)
+    }
+
+    @Test
+    fun `water capacity uses flow and temperature difference`() {
+        // 10 l/min vettä, 5 K → noin 3,48 kW.
+        val capacity = AirflowCapacity.waterCapacityKw(10.0, 5.0)
+        assertEquals(3.48, capacity, 0.02)
+    }
+}

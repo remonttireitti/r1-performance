@@ -1,0 +1,161 @@
+package fi.remonttireitti.r1.measurement
+
+import fi.remonttireitti.r1.testo.ChannelKind
+import fi.remonttireitti.r1.testo.TestoChannelKeys
+import fi.remonttireitti.r1.testo.TestoLiveParser
+
+/**
+ * Muuntaa Testo Smart -kanavat mittausarvoiksi roolien perusteella.
+ *
+ * Jaettu molemmille sovellusversioille: moderni Compose-versio ja
+ * Galaxy Tab 3 -legacyversio raportoivat näin samat luvut.
+ */
+object SensorMapper {
+
+    /**
+     * Rakentaa mittausarvot kanavista, rooleista ja mittauskohtien tiedoista.
+     *
+     * @param probes Testo Smart -anturit
+     * @param roles kanavakohtaiset roolit (avain: `sarja#kanava`)
+     * @param ducts ilmanvirtauksen mittauskohtien tiedot (avain: `sarja#kanava`)
+     */
+    fun map(
+        probes: List<TestoLiveParser.ProbeChannel>,
+        roles: Map<String, ProbeRole>,
+        ducts: Map<String, AirDuct> = emptyMap(),
+    ): SensorSnapshot {
+        var pLow: Double? = null
+        var pHigh: Double? = null
+        var vacuum: Double? = null
+        var tSuction: Double? = null
+        var tDischarge: Double? = null
+        var tLiquid: Double? = null
+        var tCoil: Double? = null
+        var evapAirIn: Double? = null
+        var evapAirOut: Double? = null
+        var condAirIn: Double? = null
+        var condAirOut: Double? = null
+        var evapIn: Double? = null
+        var evapOut: Double? = null
+        var condIn: Double? = null
+        var condOut: Double? = null
+        var evapVelocity: Double? = null
+        var condVelocity: Double? = null
+        var evapFlow: Double? = null
+        var condFlow: Double? = null
+        var evapWater: Double? = null
+        var condWater: Double? = null
+        var humidity: Double? = null
+        var dewPoint: Double? = null
+        var power: Double? = null
+        var battery: Double? = null
+
+        for (probe in probes) {
+            for (channel in probe.channels) {
+                if (channel.isBattery) {
+                    battery = battery ?: channel.value
+                    continue
+                }
+                val value = channel.value ?: continue
+                val key = TestoChannelKeys.key(probe.serial, channel.name)
+                val role = roles[key] ?: guessRole(probe, channel.name, channel.kind)
+                    ?: continue
+
+                when (role) {
+                    ProbeRole.LowPressure -> pLow = value
+                    ProbeRole.HighPressure -> pHigh = value
+                    ProbeRole.VacuumPressure -> vacuum = value
+                    ProbeRole.SuctionTemperature -> tSuction = value
+                    ProbeRole.DischargeTemperature -> tDischarge = value
+                    ProbeRole.LiquidTemperature -> tLiquid = value
+                    ProbeRole.CoilTemperature -> tCoil = value
+                    ProbeRole.EvapAirInTemperature -> evapAirIn = value
+                    ProbeRole.EvapAirOutTemperature -> evapAirOut = value
+                    ProbeRole.CondAirInTemperature -> condAirIn = value
+                    ProbeRole.CondAirOutTemperature -> condAirOut = value
+                    ProbeRole.EvapInTemperature -> evapIn = value
+                    ProbeRole.EvapOutTemperature -> evapOut = value
+                    ProbeRole.CondInTemperature -> condIn = value
+                    ProbeRole.CondOutTemperature -> condOut = value
+                    ProbeRole.AirVelocity -> {
+                        evapVelocity = value
+                        // Ilman määrä lasketaan nopeudesta ja mittauskohtan
+                        // poikkipinnasta, jos ne on annettu.
+                        evapFlow = ducts[key]?.areaM2?.let {
+                            AirflowCapacity.volumeFlowM3h(value, it)
+                        }
+                    }
+                    ProbeRole.CondAirVelocity -> {
+                        condVelocity = value
+                        condFlow = ducts[key]?.areaM2?.let {
+                            AirflowCapacity.volumeFlowM3h(value, it)
+                        }
+                    }
+                    ProbeRole.AirVolumeFlow -> evapFlow = value
+                    ProbeRole.CondAirVolumeFlow -> condFlow = value
+                    // Nestevirtaus kanavat ovat m³/h, mutta nestevirtaus
+                    // rooleissa käsitellään l/min.
+                    ProbeRole.WaterFlow -> evapWater = value * 60.0
+                    ProbeRole.CondWaterFlow -> condWater = value * 60.0
+                    ProbeRole.Humidity -> humidity = value
+                    ProbeRole.DewPoint -> dewPoint = value
+                    ProbeRole.ElectricalPower -> power = value / 1000.0
+                    ProbeRole.None -> Unit
+                }
+            }
+        }
+
+        return SensorSnapshot(
+            pLowBarG = pLow,
+            pHighBarG = pHigh,
+            vacuumBarG = vacuum,
+            tSuctionC = tSuction,
+            tDischargeC = tDischarge,
+            tLiquidC = tLiquid,
+            tCoilC = tCoil,
+            evapAirInC = evapAirIn,
+            evapAirOutC = evapAirOut,
+            condAirInC = condAirIn,
+            condAirOutC = condAirOut,
+            evapInC = evapIn,
+            evapOutC = evapOut,
+            condInC = condIn,
+            condOutC = condOut,
+            evapAirVelocityMs = evapVelocity,
+            condAirVelocityMs = condVelocity,
+            evapAirFlowM3h = evapFlow,
+            condAirFlowM3h = condFlow,
+            evapWaterFlowLpm = evapWater,
+            condWaterFlowLpm = condWater,
+            humidityPct = humidity,
+            dewPointC = dewPoint,
+            electricalPowerKw = power,
+            batteryPct = battery,
+        )
+    }
+
+    /**
+     * Arvaa kanavan roolin anturityypin perusteella.
+     *
+     * Painonanturit: 549i on korkeapaine, muut (ja alipainemittarit)
+     * matalapaine. Lämpötilakanavat jätetään käyttäjän valittaviksi, koska
+     * sama anturi voidaan asettaa mihin tahansa kylmäpiirin kohtaan.
+     */
+    fun guessRole(
+        probe: TestoLiveParser.ProbeChannel,
+        channelName: String,
+        kind: ChannelKind,
+    ): ProbeRole? = when (kind) {
+        ChannelKind.Pressure -> when {
+            channelName.contains("Vacuum", ignoreCase = true) -> ProbeRole.VacuumPressure
+            probe.deviceId.contains("549") -> ProbeRole.HighPressure
+            else -> ProbeRole.LowPressure
+        }
+        ChannelKind.Velocity -> ProbeRole.AirVelocity
+        ChannelKind.VolumeFlow -> ProbeRole.AirVolumeFlow
+        ChannelKind.Power -> ProbeRole.ElectricalPower
+        ChannelKind.Humidity -> ProbeRole.Humidity
+        ChannelKind.DewPoint -> ProbeRole.DewPoint
+        else -> null
+    }
+}

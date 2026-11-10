@@ -125,6 +125,71 @@ Massavirtaa **ei** mitata putkesta, vaan se lasketaan kompressorin
 ominaisuuksista. Putken lämpötila- ja painemittaukset riittävät
 kylmätehon laskentaan vain, jos massavirta tunnetaan.
 
+### Anturikanavat ja roolit
+
+R1 Mittari ei rajoita Testo-antureita: **jokainen Testo Smart -sovelluksen
+mittauskanava** tulkitaan omaksi mittaukseksi (lämpötila, paine, alipaine,
+ilman nopeus, tilavirtaus, kosteus, kastepiste, teho, energia, virta,
+jännite). Kanavat on jaettu rooleille **kanavakohtaisesti**, joten esimerkiksi
+510i:n differentiaalipaine ja tilavirtaus voivat olla eri rooleissa.
+
+Roolivalikko rajataan kanavan tyypin mukaan: paineanturiin tarjotaan vain
+painerooleja (matalapaine, korkeapaine, **alipaine** tyhjennystä varten) ja
+lämpötilaanturiin vain lämpötilarooleja (imukaasu, kuumakaasu, nestelinja,
+kento, höyrystin/lauhdutin ilma ja vesi).
+
+### Ilmanvirtauksen mittauskohta (pihtimittari)
+
+Pihtimittarilla (Testo 405i/510i) mitataan ilman **nopeus**. Ilman määrä
+saadaan, kun mittauskohta tiedetään:
+
+- **suunta** – imu vai ulospuhallus
+- **aukon muoto** – pyöreä (halkaisija) tai ruutukko (leveys × korkeus)
+- **poikkipinta** – lasketaan mitasta
+
+```
+V̇ = v · A        (m³/h = m/s · m² · 3600)
+Q  = ṁ · cp · ΔT   (ilmalle cp = 1,005 kJ/(kg·K), ρ = 1,2 kg/m³)
+```
+
+Höyrystin- ja lauhdutinpuolen ilman lämpötilaerosta saadaan lämpöteho, ja
+lämpötehon ja sähkötehon suhteesta **ilmapuolen COP** – näin saadaan esimerkiksi
+ilmalauhduttimen teho ilman kylmäpiirin massavirran arviointia.
+
+### Sähkötehon lähteet
+
+Sähköteho voidaan ottaa neljästä lähteestä:
+
+| Lähde | Kuvaus |
+| --- | --- |
+| ESP32-mittasalkku | 3-vaiheessa kolmen vaiheen summa, **1-vaiheessa vaiheen 1 pätöteho** |
+| Teston tehokanava | Anturi raportoi tehon suoraan (W) |
+| Käsilukema | Käyttäjä syöttää pätötehon (kW) |
+| Arvio ilmanvirtauksesta | P = Q_ilma / vertailu-COP (arvio, ei mittaus) |
+
+### Kylmäaine (vaaka)
+
+Kylmäaineen määrää seurataan vaa'an avulla: vaaalta luettu paino, nollapiste
+tyhjälle järjestelmälle ja erillinen **lisäys- ja talteenottomerkintä**.
+Järjestelmässä oleva määrä (kg), lisätty ja talteenotettu määrä lähetetään
+mittauksen mukana bc-smartappiin, jolloin mittaus ja kylmäaineen määrä
+kulkevat yhdessä.
+
+### Palveluraportit: tyhjennys ja tiiveyskoe
+
+Sovelluksessa on kaksi palveluraporttia, jotka tallennetaan laitteelle ja
+voidaan jakaa **PDF-muodossa**:
+
+- **Tyhjennys** – seuraa absoluuttipaineen laskua alipainemittarilla
+  (gauge → absoluutti + 1,01325 bar). Raportti kertoo aloituspaineen, syvimmän
+  tyhjennyksen (mbar ja µmHg), tavoitetasoon kuluneen ajan ja sen, pidettiinkö
+  tyhjiötasoa vaadittu aika. Tavoite (mbar) ja pidätysaika ovat säädettävissä.
+- **Tiiveyskoe** – seuraa paineen pudotusta typellä täytetyssä järjestelmässä.
+  Pudutusnopeus (mbar/h) lasketaan ja verrataan sallittuun rajaan; lämpötilan
+  muutos korjataan ihanteellisen kaasun mukaan, jottei lämpötilan aiheuttama
+  paineenmuutos vääristä tulosta. Raportti sisältää testipaineen, pudotuksen,
+  nopeuden ja hyväksymisratkaisun.
+
 ### Laitetunnus
 
 Jokainen tabletti saa vakaan tunnuksen, jolla bc-smartappi erottaa

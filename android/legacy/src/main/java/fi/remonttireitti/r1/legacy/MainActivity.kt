@@ -1,10 +1,14 @@
 package fi.remonttireitti.r1.legacy
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
@@ -21,11 +25,27 @@ import fi.remonttireitti.r1.data.R1PayloadMapper
 import fi.remonttireitti.r1.data.R1Reading
 import fi.remonttireitti.r1.data.SupabaseClient
 import fi.remonttireitti.r1.device.DeviceIdentity
+import fi.remonttireitti.r1.measurement.AirDuct
+import fi.remonttireitti.r1.measurement.AirFlowDirection
+import fi.remonttireitti.r1.measurement.AirFlowShape
+import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.DeviceType
+import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.MeasurementEngine
+import fi.remonttireitti.r1.measurement.ProbeRole
+import fi.remonttireitti.r1.measurement.SensorMapper
 import fi.remonttireitti.r1.measurement.SensorSnapshot
 import fi.remonttireitti.r1.measurement.SupplyPhase
 import fi.remonttireitti.r1.power.PowerMeterUdpClient
+import fi.remonttireitti.r1.report.ReportCalculator
+import fi.remonttireitti.r1.report.ReportConfig
+import fi.remonttireitti.r1.report.ReportKind
+import fi.remonttireitti.r1.report.ReportPdf
+import fi.remonttireitti.r1.report.ReportPoint
+import fi.remonttireitti.r1.report.ReportStore
+import fi.remonttireitti.r1.report.ServiceReport
+import fi.remonttireitti.r1.testo.ChannelKind
+import fi.remonttireitti.r1.testo.TestoChannelKeys
 import fi.remonttireitti.r1.testo.TestoHttpClient
 import fi.remonttireitti.r1.testo.TestoLiveParser
 import kotlinx.coroutines.CoroutineScope
@@ -38,26 +58,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
-
-/**
- * Anturin rooli kylmäpiirissä.
- *
- * Sama roolimalli kuin modernissa versiossa, jotta molemmit raporttoivat
- * samat luvut bc-smartappiin.
- */
-enum class ProbeRole(val label: String) {
-    LowPressure("Matalapaine"),
-    HighPressure("Korkeapaine"),
-    SuctionTemperature("Imukaasu"),
-    DischargeTemperature("Kuumakaasu"),
-    LiquidTemperature("Nestelinja"),
-    ;
-
-    companion object {
-        fun fromName(value: String?): ProbeRole =
-            entries.firstOrNull { it.name == value } ?: LowPressure
-    }
-}
+import java.util.UUID
 
 /**
  * R1 Mittari -legacyversio vanhoille Android-laitteille (Galaxy Tab 3,
@@ -66,8 +67,9 @@ enum class ProbeRole(val label: String) {
  * Toimintaperiaate on sama kuin modernissa versiossa:
  *  1. Testo Smart -sovelluksen arvot luetaan lähiverkosta (HTTP :54000).
  *  2. ESP32-mittasalkun sähköteho luetaan UDP:llä (:47811).
- *  3. COP lasketaan kylmäpiirin entalpiasta.
+ *  3. COP lasketaan kylmäpiirin entalpiasta tai ilmanvirtauksesta.
  *  4. Näyte synkronoidaan bc-smartappiin (Supabase).
+ *  5. Tyhjennys- ja tiiveyskoe-raportit tallennetaan ja jaetaan PDF:nä.
  *
  * Erot moderniin versioon: ei Composea eikä AndroidX:ää, ja tallennus
  * tehdään SharedPreferencesilla.
@@ -77,6 +79,7 @@ class MainActivity : Activity() {
     private lateinit var prefs: LegacyPrefs
     private lateinit var deviceIdentity: DeviceIdentity
     private lateinit var supabase: SupabaseClient
+    private lateinit var reportStore: ReportStore
 
     private var engine: MeasurementEngine? = null
 
@@ -89,8 +92,23 @@ class MainActivity : Activity() {
     private var syncJob: Job? = null
     private var measuring = false
 
-    /** Anturien roolit sarjanumeron mukaan. */
+    /** Anturikanavien roolit (avain: `sarja#kanava`). */
     private val probeRoles = mutableMapOf<String, ProbeRole>()
+
+    /** Ilmanvirtauksen mittauskohtien tiedot (avain: `sarja#kanava`). */
+    private val airDucts = mutableMapOf<String, AirDuct>()
+
+    /** Viimeksi piirrettyjen anturikanavien tunniste. */
+    private var probeSignature: String = ""
+
+    // ------------------------------------------------------------ raportti
+
+    private var reportKind = ReportKind.Evacuation
+    private var reportRecording = false
+    private var reportStartedAt = 0L
+    private val reportPoints = mutableListOf<ReportPoint>()
+    private var reportConfig = ReportConfig()
+    private var lastSavedReport: ServiceReport? = null
 
     // ------------------------------------------------------------ näkymät
 
@@ -112,6 +130,18 @@ class MainActivity : Activity() {
     private lateinit var startButton: Button
     private lateinit var probeContainer: LinearLayout
     private lateinit var probeHint: TextView
+    private lateinit var electricalSourceSpinner: Spinner
+    private lateinit var manualPowerInput: EditText
+    private lateinit var electricalStatus: TextView
+    private lateinit var scaleWeightInput: EditText
+    private lateinit var scaleZeroInput: EditText
+    private lateinit var chargeAmountInput: EditText
+    private lateinit var chargeStatus: TextView
+    private lateinit var reportKindSpinner: Spinner
+    private lateinit var reportThreshold1: EditText
+    private lateinit var reportThreshold2: EditText
+    private lateinit var reportStatus: TextView
+    private lateinit var savedReports: TextView
 
     // ------------------------------------------------------------ elinkaari
 
@@ -121,6 +151,7 @@ class MainActivity : Activity() {
 
         prefs = LegacyPrefs(this)
         deviceIdentity = DeviceIdentity(this)
+        reportStore = ReportStore(this)
         supabase = SupabaseClient(
             baseUrl = BuildConfig.SUPABASE_URL,
             anonKey = BuildConfig.SUPABASE_ANON_KEY,
@@ -151,6 +182,18 @@ class MainActivity : Activity() {
         startButton = findViewById(R.id.startButton)
         probeContainer = findViewById(R.id.probeContainer)
         probeHint = findViewById(R.id.probeHint)
+        electricalSourceSpinner = findViewById(R.id.electricalSourceSpinner)
+        manualPowerInput = findViewById(R.id.manualPowerInput)
+        electricalStatus = findViewById(R.id.electricalStatus)
+        scaleWeightInput = findViewById(R.id.scaleWeightInput)
+        scaleZeroInput = findViewById(R.id.scaleZeroInput)
+        chargeAmountInput = findViewById(R.id.chargeAmountInput)
+        chargeStatus = findViewById(R.id.chargeStatus)
+        reportKindSpinner = findViewById(R.id.reportKindSpinner)
+        reportThreshold1 = findViewById(R.id.reportThreshold1)
+        reportThreshold2 = findViewById(R.id.reportThreshold2)
+        reportStatus = findViewById(R.id.reportStatus)
+        savedReports = findViewById(R.id.savedReports)
 
         findViewById<Button>(R.id.loginButton).setOnClickListener { login() }
         findViewById<Button>(R.id.testoConnectButton).setOnClickListener {
@@ -166,6 +209,108 @@ class MainActivity : Activity() {
         }
         startButton.setOnClickListener {
             if (measuring) stopMeasurement() else startMeasurement()
+        }
+
+        // Sähkötehon lähde.
+        electricalSourceSpinner.adapter = spinnerAdapter(ElectricalSource.entries.map { it.label })
+        electricalSourceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val source = ElectricalSource.entries[position]
+                engine?.setElectricalSource(source)
+                manualPowerInput.visibility =
+                    if (source == ElectricalSource.Manual) View.VISIBLE else View.GONE
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        manualPowerInput.addTextChangedListener(onTextChanged { text ->
+            engine?.setManualPowerKw(text.toDoubleOrNull())
+        })
+
+        // Kylmäaine (vaaka).
+        scaleWeightInput.addTextChangedListener(onTextChanged { text ->
+            engine?.setScaleWeight(text.toDoubleOrNull())
+            refreshChargeStatus()
+        })
+        scaleZeroInput.addTextChangedListener(onTextChanged { text ->
+            engine?.setScaleZero(text.toDoubleOrNull())
+            refreshChargeStatus()
+        })
+        findViewById<Button>(R.id.chargeAddButton).setOnClickListener {
+            chargeAmountInput.text.toString().toDoubleOrNull()?.let {
+                engine?.addCharge(ChargeAction.Added, it)
+                chargeAmountInput.setText("")
+                refreshChargeStatus()
+            }
+        }
+        findViewById<Button>(R.id.chargeRecoverButton).setOnClickListener {
+            chargeAmountInput.text.toString().toDoubleOrNull()?.let {
+                engine?.addCharge(ChargeAction.Recovered, it)
+                chargeAmountInput.setText("")
+                refreshChargeStatus()
+            }
+        }
+
+        // Raportit.
+        reportKindSpinner.adapter = spinnerAdapter(ReportKind.entries.map { it.label })
+        reportKindSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                reportKind = ReportKind.entries[position]
+                updateReportFields()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        reportThreshold1.addTextChangedListener(onTextChanged { text ->
+            val value = text.toDoubleOrNull() ?: return@onTextChanged
+            reportConfig = if (reportKind == ReportKind.Evacuation) {
+                reportConfig.copy(targetVacuumMbar = value)
+            } else {
+                reportConfig.copy(maxDropBarPerHour = value)
+            }
+        })
+        reportThreshold2.addTextChangedListener(onTextChanged { text ->
+            val value = text.toIntOrNull() ?: return@onTextChanged
+            reportConfig = if (reportKind == ReportKind.Evacuation) {
+                reportConfig.copy(holdSeconds = value)
+            } else {
+                reportConfig.copy(minDurationSeconds = value)
+            }
+        })
+        findViewById<Button>(R.id.reportStartButton).setOnClickListener { startReport() }
+        findViewById<Button>(R.id.reportStopButton).setOnClickListener { stopReport() }
+        findViewById<Button>(R.id.reportSaveButton).setOnClickListener { saveReport() }
+        findViewById<Button>(R.id.reportPdfButton).setOnClickListener { exportLastReportPdf() }
+    }
+
+    /** Luo yksinkertaisen spinner-adapterin. */
+    private fun spinnerAdapter(labels: List<String>): ArrayAdapter<String> {
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        return adapter
+    }
+
+    /** Tekstimuutoksen kuuntelija. */
+    private fun onTextChanged(action: (String) -> Unit): TextWatcher = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+        override fun afterTextChanged(s: Editable?) {
+            action(s?.toString().orEmpty())
+        }
+    }
+
+    /** Päivittää raportin kentät raportin tyypin mukaan. */
+    private fun updateReportFields() {
+        if (reportKind == ReportKind.Evacuation) {
+            reportThreshold1.hint = "Tavoite mbar abs"
+            reportThreshold2.hint = "Pidätysaika s"
+            reportThreshold1.setText(reportConfig.targetVacuumMbar.toString())
+            reportThreshold2.setText(reportConfig.holdSeconds.toString())
+        } else {
+            reportThreshold1.hint = "Sallittu pudotus bar/h"
+            reportThreshold2.hint = "Vähimmäiskesto s"
+            reportThreshold1.setText(reportConfig.maxDropBarPerHour.toString())
+            reportThreshold2.setText(reportConfig.minDurationSeconds.toString())
         }
     }
 
@@ -187,13 +332,19 @@ class MainActivity : Activity() {
             "Kirjaudu bc-smartappiin"
         }
 
+        // Tallennetut kanavakohtaiset roolit.
+        for ((key, name) in prefs.channelRoles()) {
+            val role = ProbeRole.fromName(name)
+            if (role != ProbeRole.None) probeRoles[key] = role
+        }
+
         if (loggedIn) ensureSession()
     }
 
     /**
      * Varmistaa, että tallennettu istunto on voimassa.
      *
-     * Access token vanhenee tunnin kuluttua, joten se uusitaan
+     * Access token vanhenee tunnin kuluttua, joten se uudistetaan
      * refresh tokenilla ilman käyttäjän toimia - kirjautumisnäkymää ei
      * tarvitse avata uudelleen.
      */
@@ -218,7 +369,7 @@ class MainActivity : Activity() {
     /**
      * Uusii istunnon ja laitteen avaimen.
      *
-     * @return true, jos laite on nyt rekisteröity ja käyttökunnossa
+     * @return true, jos laite on nyt käyttökunnossa
      */
     private suspend fun refreshDeviceKey(): Boolean {
         val refresh = prefs.refreshToken ?: return false
@@ -253,6 +404,7 @@ class MainActivity : Activity() {
             created.setSupplyPhase(SupplyPhase.fromName(prefs.supplyPhaseName))
             engine = created
             startSources()
+            updateReportFields()
             refreshStatus()
         }
     }
@@ -399,6 +551,7 @@ class MainActivity : Activity() {
                     state.supplyPhase.usesThreeMeters,
                 ),
                 supplyPhaseUsesThreeMeters = state.supplyPhase.usesThreeMeters,
+                charge = state.scale,
             ),
             calculated = R1PayloadMapper.buildCalculated(state.cop),
         )
@@ -422,10 +575,7 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ anturit
 
     /**
-     * Päivittää mittausarvot antureiden roolien perusteella.
-     *
-     * Paineantureille rooli arvataan: 549i on korkeapaine, muut matalapaine.
-     * Lämpötilaantureille käyttäjä valitsee roolin.
+     * Päivittää mittausarvot anturikanavien roolien perusteella.
      */
     private fun applyLiveData() {
         val current = engine ?: return
@@ -434,53 +584,31 @@ class MainActivity : Activity() {
         }
         if (probes.isEmpty()) return
 
-        var lowPressure: Double? = null
-        var highPressure: Double? = null
-        var suction: Double? = null
-        var discharge: Double? = null
-        var liquid: Double? = null
-        var battery: Double? = null
-
-        for (probe in probes) {
-            val role = probeRoles[probe.serial] ?: guessRole(probe)
-            val temperature = TestoLiveParser.temperatureC(probe)
-            val pressure = TestoLiveParser.pressureBarG(probe)
-            if (battery == null) battery = TestoLiveParser.batteryPct(probe)
-
-            when (role) {
-                ProbeRole.LowPressure -> lowPressure = pressure
-                ProbeRole.HighPressure -> highPressure = pressure
-                ProbeRole.SuctionTemperature -> suction = temperature
-                ProbeRole.DischargeTemperature -> discharge = temperature
-                ProbeRole.LiquidTemperature -> liquid = temperature
-                null -> Unit
-            }
-        }
-
-        current.updateSensors(
-            SensorSnapshot(
-                pLowBarG = lowPressure,
-                pHighBarG = highPressure,
-                tSuctionC = suction,
-                tDischargeC = discharge,
-                tLiquidC = liquid,
-                batteryPct = battery,
-            ),
+        val snapshot = SensorMapper.map(
+            probes = probes,
+            roles = probeRoles,
+            ducts = airDucts,
         )
+        current.updateSensors(snapshot)
+        recordReportPoint(snapshot, probes)
     }
 
-    /** Arvaa paineanturin roolin anturityypin perusteella. */
-    private fun guessRole(probe: TestoLiveParser.ProbeChannel): ProbeRole? {
-        if (!probe.isPressureProbe) return null
-        return if (probe.deviceId.contains("549")) {
-            ProbeRole.HighPressure
-        } else {
-            ProbeRole.LowPressure
-        }
-    }
-
-    /** Rakentaa anturilistan ja roolivalitsimet. */
+    /**
+     * Rakentaa anturilistan ja roolivalitsimet.
+     *
+     * Jokainen Testo Smart -kanava on oma mittauksensa, joten roolit
+     * annetaan kanavakohtaisesti. Roolivalikko rajataan kanavan tyypin
+     * mukaan: paineanturiin ei voi valita lämpötilaroolia.
+     */
     private fun renderProbes(probes: List<TestoLiveParser.ProbeChannel>) {
+        // Anturilista rakennetaan vain kanavien muuttuessa, muuten
+        // kirjoitettavat kentät (aukon mitat) hyppäisivät käsityön alla.
+        val signature = probes.joinToString("|") { probe ->
+            probe.serial + ":" + probe.channels.joinToString(",") { it.name }
+        }
+        if (signature == probeSignature) return
+        probeSignature = signature
+
         probeContainer.removeAllViews()
         if (probes.isEmpty()) {
             probeHint.visibility = View.VISIBLE
@@ -489,78 +617,291 @@ class MainActivity : Activity() {
         probeHint.visibility = View.GONE
 
         for (probe in probes) {
-            // Tallennettu rooli ohittaa arvauksen.
-            if (!probeRoles.containsKey(probe.serial)) {
-                val saved = prefs.roleOf(probe.serial)
-                val guessed = saved?.let { ProbeRole.fromName(it) } ?: guessRole(probe)
-                if (guessed != null) probeRoles[probe.serial] = guessed
-            }
+            for (channel in probe.channels) {
+                val key = TestoChannelKeys.key(probe.serial, channel.name)
 
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 8, 0, 8)
-            }
-
-            val label = TextView(this).apply {
-                text = describeProbe(probe)
-                textSize = 13f
-                setTextColor(Color.parseColor("#0f172a"))
-            }
-            row.addView(
-                label,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f),
-            )
-
-            val spinner = Spinner(this)
-            val labels = ProbeRole.entries.map { it.label }
-            val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-            spinner.adapter = adapter
-
-            val current = probeRoles[probe.serial]
-            val index = ProbeRole.entries.indexOfFirst { it == current }
-            spinner.setSelection(if (index >= 0) index else 0)
-            if (current != null) probeRoles[probe.serial] = current
-
-            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(
-                    parent: AdapterView<*>?,
-                    view: View?,
-                    position: Int,
-                    id: Long,
-                ) {
-                    val role = ProbeRole.entries[position]
-                    if (probeRoles[probe.serial] != role) {
-                        probeRoles[probe.serial] = role
-                        prefs.saveRole(probe.serial, role.name)
-                        applyLiveData()
-                    }
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, 6, 0, 6)
                 }
 
-                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-            }
-            row.addView(
-                spinner,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
-            )
+                val label = TextView(this).apply {
+                    text = "${probe.deviceId} · ${channel.name}\n${channel.format(2)}"
+                    textSize = 13f
+                    setTextColor(Color.parseColor("#0f172a"))
+                }
+                row.addView(
+                    label,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f),
+                )
 
-            probeContainer.addView(
-                row,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
-            )
+                val spinner = Spinner(this)
+                val options = ProbeRole.entries.filter {
+                    it == ProbeRole.None || it.kind == channel.kind
+                }
+                spinner.adapter = spinnerAdapter(options.map { it.label })
+
+                val current = probeRoles[key]
+                val index = options.indexOfFirst { it == current }
+                spinner.setSelection(if (index >= 0) index else 0)
+
+                spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(
+                        parent: AdapterView<*>?,
+                        view: View?,
+                        position: Int,
+                        id: Long,
+                    ) {
+                        val role = options[position]
+                        probeRoles[key] = role
+                        prefs.saveChannelRole(key, role.name)
+                        applyLiveData()
+                    }
+
+                    override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+                }
+                row.addView(
+                    spinner,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+                )
+
+                probeContainer.addView(
+                    row,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+
+                // Ilmanvirtauksen mittauskohta: suunta, muoto ja aukon mitat.
+                if (channel.kind == ChannelKind.Velocity) {
+                    probeContainer.addView(buildDuctRow(key))
+                }
+            }
         }
     }
 
-    /** Muodostaa anturin kuvausrivin. */
-    private fun describeProbe(probe: TestoLiveParser.ProbeChannel): String {
-        val values = probe.values.entries
-            .filter { it.key != "Serial" && it.key != "DeviceId" }
-            .map { "${it.key}: ${it.value}" }
-            .joinToString(", ")
-        return "${probe.deviceId} · ${probe.serial}\n$values"
+    /** Ilmanvirtauksen mittauskohtan rivi (suunta, muoto, mitat). */
+    private fun buildDuctRow(key: String): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, 8)
+        }
+
+        val directionSpinner = Spinner(this)
+        directionSpinner.adapter = spinnerAdapter(AirFlowDirection.entries.map { it.label })
+        val shapeSpinner = Spinner(this)
+        shapeSpinner.adapter = spinnerAdapter(AirFlowShape.entries.map { it.label })
+        val diameterInput = EditText(this).apply {
+            hint = "Halkaisija mm"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            textSize = 12f
+        }
+        val widthInput = EditText(this).apply {
+            hint = "Leveys mm"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            textSize = 12f
+        }
+        val heightInput = EditText(this).apply {
+            hint = "Korkeus mm"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            textSize = 12f
+        }
+
+        val duct = airDucts[key] ?: AirDuct()
+        directionSpinner.setSelection(AirFlowDirection.entries.indexOf(duct.direction))
+        shapeSpinner.setSelection(AirFlowShape.entries.indexOf(duct.shape))
+        diameterInput.setText(duct.diameterMm?.toString().orEmpty())
+        widthInput.setText(duct.widthMm?.toString().orEmpty())
+        heightInput.setText(duct.heightMm?.toString().orEmpty())
+
+        fun update() {
+            val shape = AirFlowShape.entries[shapeSpinner.selectedItemPosition]
+            airDucts[key] = AirDuct(
+                direction = AirFlowDirection.entries[directionSpinner.selectedItemPosition],
+                shape = shape,
+                diameterMm = if (shape == AirFlowShape.Round) {
+                    diameterInput.text.toString().toDoubleOrNull()
+                } else {
+                    null
+                },
+                widthMm = if (shape == AirFlowShape.Square) {
+                    widthInput.text.toString().toDoubleOrNull()
+                } else {
+                    null
+                },
+                heightMm = if (shape == AirFlowShape.Square) {
+                    heightInput.text.toString().toDoubleOrNull()
+                } else {
+                    null
+                },
+            )
+            applyLiveData()
+        }
+
+        directionSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                update()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        shapeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                update()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        diameterInput.addTextChangedListener(onTextChanged { update() })
+        widthInput.addTextChangedListener(onTextChanged { update() })
+        heightInput.addTextChangedListener(onTextChanged { update() })
+
+        row.addView(
+            directionSpinner,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        row.addView(
+            shapeSpinner,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        row.addView(
+            diameterInput,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        row.addView(
+            widthInput,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        row.addView(
+            heightInput,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        return row
+    }
+
+    // ------------------------------------------------------------ raportit
+
+    /** Aloittaa raporttimittauksen. */
+    private fun startReport() {
+        reportRecording = true
+        reportStartedAt = System.currentTimeMillis()
+        reportPoints.clear()
+        refreshReportStatus()
+    }
+
+    /** Lopettaa raporttimittauksen ja arvioi tuloksen. */
+    private fun stopReport() {
+        if (!reportRecording) return
+        reportRecording = false
+        refreshReportStatus()
+    }
+
+    /** Tallentaa raportin laitteelle. */
+    private fun saveReport() {
+        if (reportPoints.size < 2) return
+        val result = ReportCalculator.evaluate(reportKind, reportPoints.toList(), reportConfig)
+        val report = ServiceReport(
+            id = UUID.randomUUID().toString(),
+            kind = reportKind,
+            title = "${reportKind.label}raportti",
+            customer = reportConfig.customer,
+            device = reportConfig.device,
+            startedAtMillis = reportStartedAt,
+            durationMillis = (reportPoints.last().tMillis - reportPoints.first().tMillis)
+                .coerceAtLeast(0L),
+            config = reportConfig,
+            points = reportPoints.toList(),
+            result = result,
+        )
+        reportStore.save(report)
+        lastSavedReport = report
+        refreshSavedReports()
+        refreshReportStatus()
+    }
+
+    /** Kirjoittaa viimeisimmän raportin PDF-muotoon ja jakaa sen. */
+    private fun exportLastReportPdf() {
+        val report = lastSavedReport ?: return
+        val file = ReportPdf.write(this, report, deviceIdentity.hardwareId)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, Uri.fromFile(file))
+            putExtra(Intent.EXTRA_SUBJECT, file.name)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { startActivity(Intent.createChooser(intent, "Jaa raportti")) }
+            .onFailure { reportStatus.text = "PDF tallennettu: ${file.absolutePath}" }
+    }
+
+    /** Lisää mittauspisteen käynnissä olevaan raporttiin. */
+    private fun recordReportPoint(
+        snapshot: SensorSnapshot,
+        probes: List<TestoLiveParser.ProbeChannel>,
+    ) {
+        if (!reportRecording) return
+        val now = System.currentTimeMillis()
+        val last = reportPoints.lastOrNull()
+        if (last != null && now - last.tMillis < 1000L) return
+
+        val pressureG = snapshot.vacuumBarG ?: snapshot.pLowBarG ?: snapshot.pHighBarG ?: return
+        val temperature = probes.asSequence()
+            .flatMap { it.channels.asSequence() }
+            .firstOrNull { it.kind == ChannelKind.Temperature }
+            ?.value
+
+        reportPoints += ReportPoint(
+            tMillis = now,
+            pressureBarG = pressureG,
+            pressureBarAbs = pressureG + reportConfig.atmosphereBar,
+            temperatureC = temperature,
+        )
+    }
+
+    /** Päivittää raportin tilan näytölle. */
+    private fun refreshReportStatus() {
+        val result = ReportCalculator.evaluate(reportKind, reportPoints.toList(), reportConfig)
+        val durationSec = if (reportPoints.size >= 2) {
+            (reportPoints.last().tMillis - reportPoints.first().tMillis) / 1000
+        } else {
+            0
+        }
+        val lastPressure = reportPoints.lastOrNull()
+        reportStatus.text = buildString {
+            append(if (reportRecording) "MITTAUS käynnissä" else "Ei mittausta")
+            append(" · ${reportPoints.size} pistettä")
+            append(" · ${durationSec} s")
+            lastPressure?.let {
+                val abs = it.pressureBarAbs ?: (it.pressureBarG ?: 0.0) + reportConfig.atmosphereBar
+                append("\nPaine: ${format(abs * 1000.0, 1)} mbar (abs)")
+            }
+            if (reportPoints.size >= 2) {
+                append("\n${result.verdict.label}: ${result.summary}")
+                result.metrics.forEach { metric ->
+                    append("\n${metric.label}: ${format(metric.value, 2)} ${metric.unit}")
+                }
+                result.notes.forEach { append("\n• $it") }
+            }
+        }
+    }
+
+    /** Päivittää tallennettujen raporttien listan. */
+    private fun refreshSavedReports() {
+        val reports = reportStore.list()
+        savedReports.text = if (reports.isEmpty()) {
+            "Ei tallennettuja raportteja"
+        } else {
+            buildString {
+                append("Tallennetut raportit:")
+                reports.take(6).forEach { report ->
+                    append("\n• ${report.kind.label} · ${report.result.verdict.label}")
+                    append(" · ${report.points.size} pkt")
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------ näyttö
@@ -621,6 +962,25 @@ class MainActivity : Activity() {
         warnings.text = cop?.warnings?.filter { it.isNotBlank() }
             ?.joinToString("\n") { "• $it" }
             .orEmpty()
+
+        val engineState = engine?.state?.value
+        electricalStatus.text = buildString {
+            append("Lähde: ${engineState?.electricalSource?.label ?: "-"}")
+            append(" · Sähköteho: ${format(engineState?.electrical?.effectivePowerKw(false) ?: 0.0, 3)} kW")
+            engineState?.evapCapacityKw?.let { append(" · Ilmapuolen teho: ${format(it, 2)} kW") }
+            engineState?.sideCop?.let { append(" · Ilmapuolen COP: ${format(it, 2)}") }
+        }
+
+        refreshChargeStatus()
+        if (reportRecording || reportPoints.isNotEmpty()) refreshReportStatus()
+    }
+
+    /** Päivittää kylmäaineen määrän näytölle. */
+    private fun refreshChargeStatus() {
+        val scale = engine?.state?.value?.scale ?: return
+        chargeStatus.text = "Järjestelmässä: ${format(scale.netKg ?: 0.0, 2)} kg" +
+            " · Lisätty ${format(scale.addedKg, 2)} kg" +
+            " · Talteen ${format(scale.recoveredKg, 2)} kg"
     }
 
     /** Muotoilee luvun suomalaisella desimaalipilkulla. */

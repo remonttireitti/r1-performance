@@ -15,7 +15,11 @@ import fi.remonttireitti.r1.cop.CopCalculator
  * | `t_suction_c` | Imukaasun lämpötila, °C | Testo lämpötilaanturi |
  * | `t_discharge_c` | Kuumakaasun lämpötila, °C | Testo lämpötilaanturi |
  * | `t_liquid_c` | Nestelinjan lämpötila, °C | Testo lämpötilaanturi |
- * | `electrical_power_w` | Sähköteho, W | ESP32-mittasalkku |
+ * | `evap_in_c` / `evap_out_c` | Höyrystinpuolen lämmönvälttäjän lämpötilat | Testo |
+ * | `cond_in_c` / `cond_out_c` | Lauhdutuspuolen lämmönvälttäjän lämpötilat | Testo |
+ * | `evap_air_in_c` / `evap_air_out_c` | Höyrystinpuolen ilman lämpötilat | Testo |
+ * | `cond_air_in_c` / `cond_air_out_c` | Lauhdutinpuolen ilman lämpötilat | Testo |
+ * | `electrical_power_w` | Sähköteho, W | ESP32-mittasalkku tai Teston tehokanava |
  *
  * **Yksiköt ovat kriittisiä:** bc-smartappi käsittelee paineet baareina
  * (gauge) ja tehon wateina. Muu yksikkö tuottaa väärän COP-arvon.
@@ -27,14 +31,33 @@ object R1PayloadMapper {
         sensors: SensorSnapshot,
         electricalPowerKw: Double?,
         supplyPhaseUsesThreeMeters: Boolean,
+        charge: fi.remonttireitti.r1.measurement.ScaleState? = null,
     ): Map<String, Double?> = buildMap {
         put("p_low_barg", sensors.pLowBarG)
         put("p_high_barg", sensors.pHighBarG)
         put("t_suction_c", sensors.tSuctionC)
         put("t_discharge_c", sensors.tDischargeC)
         put("t_liquid_c", sensors.tLiquidC)
+        put("t_coil_c", sensors.tCoilC)
+        put("evap_in_c", sensors.evapInC)
+        put("evap_out_c", sensors.evapOutC)
+        put("cond_in_c", sensors.condInC)
+        put("cond_out_c", sensors.condOutC)
+        put("evap_air_in_c", sensors.evapAirInC)
+        put("evap_air_out_c", sensors.evapAirOutC)
+        put("cond_air_in_c", sensors.condAirInC)
+        put("cond_air_out_c", sensors.condAirOutC)
+        // Ilmanvirtaukset (pihtimittarista) ja kosteus.
+        put("evap_airflow_m3h", sensors.evapAirFlowM3h)
+        put("cond_airflow_m3h", sensors.condAirFlowM3h)
+        put("humidity_pct", sensors.humidityPct)
         // Sähköteho bc-smartapissa watteina.
         put("electrical_power_w", electricalPowerKw?.times(1000.0))
+        // Kylmäaineen määrä (vaaka) ja lisäykset.
+        put("refrigerant_kg", charge?.netKg)
+        put("scale_kg", charge?.weightKg)
+        put("refrigerant_added_kg", charge?.addedKg)
+        put("refrigerant_recovered_kg", charge?.recoveredKg)
     }
 
     /**

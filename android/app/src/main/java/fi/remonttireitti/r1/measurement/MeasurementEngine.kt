@@ -3,6 +3,7 @@ package fi.remonttireitti.r1.measurement
 import fi.remonttireitti.r1.compressor.Compressor
 import fi.remonttireitti.r1.cop.CopCalculator
 import fi.remonttireitti.r1.data.CalculatedSample
+import fi.remonttireitti.r1.data.ChargeSample
 import fi.remonttireitti.r1.data.ElectricalSample
 import fi.remonttireitti.r1.data.RefrigerantSample
 import fi.remonttireitti.r1.data.Sample
@@ -10,16 +11,6 @@ import fi.remonttireitti.r1.data.Timestamps
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-
-/** Anturien viimeisin lukema. */
-data class SensorSnapshot(
-    val pLowBarG: Double? = null,
-    val pHighBarG: Double? = null,
-    val tSuctionC: Double? = null,
-    val tDischargeC: Double? = null,
-    val tLiquidC: Double? = null,
-    val batteryPct: Double? = null,
-)
 
 /** Mittausmoottorin tila. */
 data class MeasurementState(
@@ -29,7 +20,7 @@ data class MeasurementState(
     val deviceType: DeviceType = DeviceType.AirToWater,
     /** Kompressorin sähkösyöttö: 1 vaihe tai 3 vaihe. */
     val supplyPhase: SupplyPhase = SupplyPhase.ThreePhase,
-    /** Valittu kompressori (EN12900-kertoimilla tai pyyhkäisytilavuudella). */
+    /** Valittu kompressori (EN12900-kertoimella tai pyyhkäisytilavuudella). */
     val compressor: Compressor? = null,
     /** Yleistilan pyyhkäisytilavuus (m3/h), kun valmistajan tietoja ei käytetä. */
     val genericDisplacementM3h: Double? = null,
@@ -37,20 +28,40 @@ data class MeasurementState(
     val genericVolumetricEfficiency: Double = CopCalculator.CompressorSetup.DEFAULT_VOLUMETRIC_EFFICIENCY,
     val sensors: SensorSnapshot = SensorSnapshot(),
     val electrical: ThreePhaseElectrical? = null,
+    /** Kylmäaineen määrä: vaaka ja lisäykset. */
+    val scale: ScaleState = ScaleState(),
+    /** Mista sähköteho otetaan. */
+    val electricalSource: ElectricalSource = ElectricalSource.Esp32,
+    /** Käsin syötetty sähköteho (kW), kun lähde on [ElectricalSource.Manual]. */
+    val manualPowerKw: Double? = null,
+    /** Vertailu-COP sähkötehon arviointiin ilmanvirtauksesta. */
+    val referenceCop: Double = DEFAULT_REFERENCE_COP,
     val cop: CopCalculator.Result? = null,
+    /** Höyrystinpuolen lämpöteho (kW) - ilma- tai vesipuolelta. */
+    val evapCapacityKw: Double? = null,
+    /** Lauhdutinpuolen lämpöteho (kW). */
+    val condCapacityKw: Double? = null,
+    /** COP ilma- tai vesipuolen lämpötehosta. */
+    val sideCop: Double? = null,
     val lastSampleAt: Long? = null,
     val pendingUpload: Int = 0,
     val error: String? = null,
-)
+) {
+    companion object {
+        /** Vertailu-COP, jota käytetään sähkötehon arviointiin. */
+        const val DEFAULT_REFERENCE_COP = 3.0
+    }
+}
 
 /**
  * Yhdistää Testo-anturit, sähkömittarin ja COP-laskennan yhdeksi
  * mittausvirraksi.
  *
  * Työnkulku:
- *  1. Testo-antureista luetaan paineet ja lämpötilat.
- *  2. ESP32-mittasalkusta luetaan kolmivaiheteho.
- *  3. Lasketaan COP kylmäpiirin entalpiamuutoksesta.
+ *  1. Testo-antureista luetaan paineet, lämpötilat ja ilmanvirtaus.
+ *  2. ESP32-mittasalkusta luetaan sähköteho (1 tai 3 vaihe).
+ *  3. Lasketaan COP kylmäpiirin entalpiamuutoksesta ja tarvittaessa
+ *     ilma-/vesipuolen lämpötehosta.
  *  4. Näyte tallennetaan offline-jonoon ja lähetetään pilveen.
  */
 class MeasurementEngine(
@@ -66,44 +77,26 @@ class MeasurementEngine(
      */
     fun updateSensors(snapshot: SensorSnapshot): CopCalculator.Result? {
         val current = _state.value
-        val result = if (
-            snapshot.pLowBarG != null && snapshot.pHighBarG != null &&
-            snapshot.tSuctionC != null && snapshot.tDischargeC != null &&
-            snapshot.tLiquidC != null
-        ) {
-            calculator.calculate(
-                fluid = current.refrigerant,
-                pLowBarG = snapshot.pLowBarG,
-                pHighBarG = snapshot.pHighBarG,
-                tSuctionC = snapshot.tSuctionC,
-                tDischargeC = snapshot.tDischargeC,
-                tLiquidC = snapshot.tLiquidC,
-                setup = current.compressorSetup(),
-                electricalPowerKw = current.electrical?.effectivePowerKw(current.supplyPhase.usesThreeMeters),
-            )
-        } else {
-            null
-        }
-        _state.value = current.copy(sensors = snapshot, cop = result)
+        val sides = computeSideCapacities(snapshot, current)
+        val result = calculateRefrigerantCop(current, snapshot)
+        _state.value = current.copy(
+            sensors = snapshot,
+            cop = result,
+            evapCapacityKw = sides.evapCapacityKw,
+            condCapacityKw = sides.condCapacityKw,
+            sideCop = AirflowCapacity.cop(sides.evapCapacityKw, effectivePowerKw(current, snapshot, sides)),
+        )
         return result
     }
 
     /** Päivittää sähkömittarin lukeman ja laskee COP:n uudelleen. */
     fun updateElectrical(electrical: ThreePhaseElectrical) {
         val current = _state.value
-        val result = current.cop?.let {
-            calculator.calculate(
-                fluid = current.refrigerant,
-                pLowBarG = current.sensors.pLowBarG ?: return,
-                pHighBarG = current.sensors.pHighBarG ?: return,
-                tSuctionC = current.sensors.tSuctionC ?: return,
-                tDischargeC = current.sensors.tDischargeC ?: return,
-                tLiquidC = current.sensors.tLiquidC ?: return,
-                setup = current.compressorSetup(),
-                electricalPowerKw = electrical.effectivePowerKw(current.supplyPhase.usesThreeMeters),
-            )
-        }
-        _state.value = current.copy(electrical = electrical, cop = result)
+        _state.value = current.copy(
+            electrical = electrical,
+            cop = calculateRefrigerantCop(current, current.sensors),
+        )
+        refreshSideCop(current)
     }
 
     fun setRefrigerant(value: String) {
@@ -126,7 +119,66 @@ class MeasurementEngine(
         recalculate()
     }
 
-    /** Asettaa kompressorin (EN12900-kertoimilla tai pyyhkäisytilavuudella). */
+    /** Asettaa sähkötehon lähteen. */
+    fun setElectricalSource(value: ElectricalSource) {
+        _state.value = _state.value.copy(electricalSource = value)
+        recalculate()
+    }
+
+    /**
+     * Asettaa vaaalta luetun painon (kg).
+     *
+     * @param kg paino kilogrammoina; null poistaa lukeman
+     */
+    fun setScaleWeight(kg: Double?) {
+        _state.value = _state.value.copy(scale = _state.value.scale.copy(weightKg = kg))
+    }
+
+    /**
+     * Asettaa vaakan nollapisteen (tyhjä järjestelmä).
+     */
+    fun setScaleZero(kg: Double?) {
+        _state.value = _state.value.copy(scale = _state.value.scale.copy(zeroKg = kg))
+    }
+
+    /**
+     * Kirjaa kylmäaineen lisäyksen tai talteenoton.
+     *
+     * @param action lisätään vai otetaan talteen
+     * @param kg määrä (kg)
+     * @param note vapaa muistiinpanot
+     */
+    fun addCharge(action: ChargeAction, kg: Double, note: String? = null) {
+        if (kg <= 0.0) return
+        val current = _state.value
+        val entry = ChargeEntry(
+            tMillis = System.currentTimeMillis(),
+            action = action,
+            kg = kg,
+            note = note?.takeIf { it.isNotBlank() },
+        )
+        _state.value = current.copy(scale = current.scale.copy(entries = current.scale.entries + entry))
+    }
+
+    /** Tyhjentää kylmäaineen merkinnät. */
+    fun clearCharges() {
+        val current = _state.value
+        _state.value = current.copy(scale = current.scale.copy(entries = emptyList()))
+    }
+
+    /** Asettaa käsin syötetyn sähkötehon (kW). */
+    fun setManualPowerKw(value: Double?) {
+        _state.value = _state.value.copy(manualPowerKw = value)
+        recalculate()
+    }
+
+    /** Asettaa vertailu-COP:n sähkötehon arviointiin. */
+    fun setReferenceCop(value: Double) {
+        _state.value = _state.value.copy(referenceCop = value.coerceIn(1.0, 10.0))
+        recalculate()
+    }
+
+    /** Asettaa kompressorin (EN12900-kertoimella tai pyyhkäisytilavuudella). */
     fun setCompressor(compressor: Compressor?) {
         _state.value = _state.value.copy(compressor = compressor)
         recalculate()
@@ -148,12 +200,37 @@ class MeasurementEngine(
     fun recalculate() {
         val current = _state.value
         val sensors = current.sensors
+        val sides = computeSideCapacities(sensors, current)
+        _state.value = current.copy(
+            cop = calculateRefrigerantCop(current, sensors),
+            evapCapacityKw = sides.evapCapacityKw,
+            condCapacityKw = sides.condCapacityKw,
+            sideCop = AirflowCapacity.cop(sides.evapCapacityKw, effectivePowerKw(current, sensors, sides)),
+        )
+    }
+
+    private fun refreshSideCop(current: MeasurementState) {
+        val sides = computeSideCapacities(current.sensors, current)
+        _state.value = _state.value.copy(
+            sideCop = AirflowCapacity.cop(sides.evapCapacityKw, effectivePowerKw(current, current.sensors, sides)),
+        )
+    }
+
+    /**
+     * Kylmäpiirin COP entalpiamuutoksesta.
+     *
+     * Vaatii matala- ja korkeapaineen sekä kolme lämpötilaa.
+     */
+    private fun calculateRefrigerantCop(
+        current: MeasurementState,
+        sensors: SensorSnapshot,
+    ): CopCalculator.Result? {
         if (sensors.pLowBarG == null || sensors.pHighBarG == null ||
             sensors.tSuctionC == null || sensors.tDischargeC == null || sensors.tLiquidC == null
         ) {
-            return
+            return null
         }
-        val result = calculator.calculate(
+        return calculator.calculate(
             fluid = current.refrigerant,
             pLowBarG = sensors.pLowBarG,
             pHighBarG = sensors.pHighBarG,
@@ -161,9 +238,95 @@ class MeasurementEngine(
             tDischargeC = sensors.tDischargeC,
             tLiquidC = sensors.tLiquidC,
             setup = current.compressorSetup(),
-            electricalPowerKw = current.electrical?.effectivePowerKw(current.supplyPhase.usesThreeMeters),
+            electricalPowerKw = effectivePowerKw(current, sensors, null),
         )
-        _state.value = current.copy(cop = result)
+    }
+
+    /**
+     * Sähköteho valitun lähteen mukaan.
+     *
+     *  - ESP32: 3-vaiheessa kokonaisteho, 1-vaiheessa vaiheen 1 pätöteho
+     *  - Testo: anturin tehokanava
+     *  - Manuaalinen: käsin syötetty arvo
+     *  - Arvio: lämpöteho jaettuna vertailu-COP:lla
+     */
+    fun effectivePowerKw(
+        current: MeasurementState,
+        sensors: SensorSnapshot = current.sensors,
+        sides: SideCapacities? = null,
+    ): Double? = when (current.electricalSource) {
+        ElectricalSource.Esp32 ->
+            current.electrical?.effectivePowerKw(current.supplyPhase.usesThreeMeters)
+        ElectricalSource.Testo -> sensors.electricalPowerKw
+        ElectricalSource.Manual -> current.manualPowerKw
+        ElectricalSource.AirflowEstimate -> {
+            val capacity = sides?.evapCapacityKw
+            if (capacity != null && current.referenceCop > 0.0) capacity / current.referenceCop else null
+        }
+    }
+
+    /** Ilma- ja vesipuolen lämpötehot. */
+    data class SideCapacities(
+        val evapCapacityKw: Double? = null,
+        val condCapacityKw: Double? = null,
+        val evapFlowM3h: Double? = null,
+        val condFlowM3h: Double? = null,
+    )
+
+    /**
+     * Laskee höyrystin- ja lauhdutinpuolen lämpötehot.
+     *
+     * Ilmapuolella tarvitaan ilman nopeus (pihtimittari) ja kanavan
+     * poikkipinta tai suoraan mitattu tilavirtaus. Vesipuolella tarvitaan
+     * nestevirtaus ja lämpötilaero.
+     */
+    private fun computeSideCapacities(
+        sensors: SensorSnapshot,
+        current: MeasurementState,
+    ): SideCapacities {
+        // Ilman määrä on joko suoraan mitattu (VolumeFlow) tai laskettu
+        // nopeudesta ja mittauskohtan poikkipinnasta (SensorMapper).
+        val evapFlow = sensors.evapAirFlowM3h
+        val condFlow = sensors.condAirFlowM3h
+
+        val evapCapacity = evapCapacityKw(sensors, evapFlow)
+        val condCapacity = condCapacityKw(sensors, condFlow)
+
+        return SideCapacities(evapCapacity, condCapacity, evapFlow, condFlow)
+    }
+
+    private fun evapCapacityKw(sensors: SensorSnapshot, airFlowM3h: Double?): Double? {
+        // Vesipuoli: nestevirtaus ja lämpötilaero.
+        val waterFlow = sensors.evapWaterFlowLpm
+        if (waterFlow != null) {
+            val deltaT = deltaT(sensors.evapInC, sensors.evapOutC)
+            if (deltaT != null) return AirflowCapacity.waterCapacityKw(waterFlow, deltaT)
+        }
+        // Ilmapuoli: ilmanvirtaus ja ilman lämpötilaero.
+        if (airFlowM3h != null) {
+            val deltaT = deltaT(sensors.evapAirInC, sensors.evapAirOutC)
+            if (deltaT != null) return AirflowCapacity.airCapacityKw(airFlowM3h, deltaT)
+        }
+        return null
+    }
+
+    private fun condCapacityKw(sensors: SensorSnapshot, airFlowM3h: Double?): Double? {
+        val waterFlow = sensors.condWaterFlowLpm
+        if (waterFlow != null) {
+            val deltaT = deltaT(sensors.condInC, sensors.condOutC)
+            if (deltaT != null) return AirflowCapacity.waterCapacityKw(waterFlow, deltaT)
+        }
+        if (airFlowM3h != null) {
+            val deltaT = deltaT(sensors.condAirInC, sensors.condAirOutC)
+            if (deltaT != null) return AirflowCapacity.airCapacityKw(airFlowM3h, deltaT)
+        }
+        return null
+    }
+
+    /** Lämpötilaero (K) kahden lämpötilan välillä. */
+    private fun deltaT(inC: Double?, outC: Double?): Double? {
+        if (inC == null || outC == null) return null
+        return inC - outC
     }
 
     private fun MeasurementState.compressorSetup() = CopCalculator.CompressorSetup(
@@ -226,6 +389,9 @@ class MeasurementEngine(
                 superheatK = it.superheatK,
                 subcoolingK = it.subcoolingK,
                 massFlowKgS = it.massFlowKgS,
+                evapCapacityKw = current.evapCapacityKw,
+                condCapacityKw = current.condCapacityKw,
+                sideCop = current.sideCop,
             )
         }
         return Sample(
@@ -233,6 +399,14 @@ class MeasurementEngine(
             refrigerant = refrigerant,
             electrical = electrical,
             calculated = calculated,
+            charge = current.scale.takeIf { it.hasData }?.let {
+                ChargeSample(
+                    scaleKg = it.weightKg,
+                    netKg = it.netKg,
+                    addedKg = it.addedKg,
+                    recoveredKg = it.recoveredKg,
+                )
+            },
             flags = buildFlags(current),
         )
     }
@@ -253,4 +427,3 @@ class MeasurementEngine(
         return flags.distinct()
     }
 }
-

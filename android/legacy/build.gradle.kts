@@ -81,6 +81,7 @@ android {
                 "../app/src/main/java/fi/remonttireitti/r1/power",
                 "../app/src/main/java/fi/remonttireitti/r1/testo",
                 "../app/src/main/java/fi/remonttireitti/r1/data",
+                "../app/src/main/java/fi/remonttireitti/r1/report",
             )
             // Kylmäaineen taulukot jaetaan suoraan app-moduulista.
             assets.srcDirs("../app/src/main/assets")

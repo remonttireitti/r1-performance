@@ -67,6 +67,27 @@ class LegacyPrefs(context: Context) {
         prefs.edit().putString("$KEY_ROLE_PREFIX$serial", role).apply()
     }
 
+    /**
+     * Tallennetut kanavakohtaiset roolit.
+     *
+     * Avain: `sarja#kanava`, arvo: roolin nimi.
+     */
+    fun channelRoles(): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        val all = prefs.all
+        all.forEach { (key, value) ->
+            if (!key.startsWith(KEY_CHANNEL_ROLE_PREFIX)) return@forEach
+            val role = value as? String ?: return@forEach
+            result[key.removePrefix(KEY_CHANNEL_ROLE_PREFIX)] = role
+        }
+        return result
+    }
+
+    /** Tallentaa kanavakohtaisen roolin. */
+    fun saveChannelRole(channelKey: String, role: String) {
+        prefs.edit().putString("$KEY_CHANNEL_ROLE_PREFIX$channelKey", role).apply()
+    }
+
     /** Tyhjentää kirjautumisen (laiterekisteröinti säilyy). */
     fun clearAuth() {
         prefs.edit()
@@ -87,5 +108,6 @@ class LegacyPrefs(context: Context) {
         const val KEY_REFRIGERANT = "refrigerant"
         const val KEY_SUPPLY_PHASE = "supply_phase"
         const val KEY_ROLE_PREFIX = "role_"
+        const val KEY_CHANNEL_ROLE_PREFIX = "channel_role_"
     }
 }

@@ -1,0 +1,135 @@
+package fi.remonttireitti.r1.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * bc-smartappin R1-mittausprojektit ja asiakkaat.
+ *
+ * Rakenteen kentät vastaavat bc-smartappin `r1_projects` ja `customers`
+ * -tauluja sekä verkkokäyttöliittymän lomakkeita, jotta tabletilla tehty
+ * mittaus näkyy web-käyttöliittymässä täsmälleen samassa muodossa.
+ */
+
+/** Mittausprojekti bc-smartappissa. */
+@Serializable
+data class R1Project(
+    val id: String,
+    @SerialName("company_id") val companyId: String = "",
+    @SerialName("customer_id") val customerId: String? = null,
+    @SerialName("device_id") val deviceId: String? = null,
+    val name: String,
+    @SerialName("site_label") val siteLabel: String? = null,
+    @SerialName("equipment_type") val equipmentType: String = R1EquipmentType.GroundSourceHp.value,
+    val refrigerant: String = "R410A",
+    @SerialName("evap_side_type") val evapSideType: String = R1SideType.Brine.value,
+    @SerialName("cond_side_type") val condSideType: String = R1SideType.Water.value,
+    @SerialName("electrical_enabled") val electricalEnabled: Boolean = false,
+    @SerialName("evap_flow_l_min") val evapFlowLMin: Double = 18.0,
+    @SerialName("cond_flow_l_min") val condFlowLMin: Double = 18.0,
+    @SerialName("evap_airflow_m3h") val evapAirflowM3h: Double = 0.0,
+    @SerialName("cond_airflow_m3h") val condAirflowM3h: Double = 0.0,
+    @SerialName("evap_fluid_cp") val evapFluidCp: Double = 4.186,
+    @SerialName("cond_fluid_cp") val condFluidCp: Double = 4.186,
+    val status: String = "active",
+    val notes: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+/** Uuden mittausprojektin tiedot. */
+data class R1ProjectDraft(
+    val name: String,
+    val customerId: String? = null,
+    val deviceId: String? = null,
+    val siteLabel: String? = null,
+    val equipmentType: R1EquipmentType = R1EquipmentType.GroundSourceHp,
+    val refrigerant: String = "R410A",
+    val evapSideType: R1SideType = R1SideType.Brine,
+    val condSideType: R1SideType = R1SideType.Water,
+    val electricalEnabled: Boolean = false,
+    val evapFlowLMin: Double = 15.0,
+    val condFlowLMin: Double = 15.0,
+    val evapAirflowM3h: Double = 0.0,
+    val condAirflowM3h: Double = 0.0,
+    val notes: String? = null,
+)
+
+/** Asiakas bc-smartappissa. */
+@Serializable
+data class R1Customer(
+    val id: String,
+    val name: String,
+    val email: String? = null,
+    val phone: String? = null,
+    val address: String? = null,
+    val city: String? = null,
+    val notes: String? = null,
+)
+
+/** Uuden asiakkaan tiedot. */
+data class R1CustomerDraft(
+    val name: String,
+    val email: String? = null,
+    val phone: String? = null,
+    val address: String? = null,
+    val city: String? = null,
+    val notes: String? = null,
+)
+
+/**
+ * Laitetyyppi eli mittausprojektin laite.
+ *
+ * Arvot ovat samat kuin bc-smartappin verkkokäyttöliittymässä, jotta
+ * molemmissa näkyvät samat valinnat.
+ */
+enum class R1EquipmentType(
+    val value: String,
+    val label: String,
+    val defaultEvapSide: R1SideType,
+    val defaultCondSide: R1SideType,
+) {
+    AirToWaterHp("air_to_water_hp", "Ilma-vesilämpöpumppu", R1SideType.Air, R1SideType.Water),
+    GroundSourceHp("ground_source_hp", "Maalämpöpumppu", R1SideType.Brine, R1SideType.Water),
+    WaterToWaterHp("water_to_water_hp", "Vesi-vesilämpöpumppu", R1SideType.Water, R1SideType.Water),
+    WaterToAirHp("water_to_air_hp", "Vesi-ilmalämpöpumppu", R1SideType.Water, R1SideType.Air),
+    Chiller("chiller", "Vedenjäähdytyskone", R1SideType.Water, R1SideType.Water),
+    AirConditioner("air_conditioner", "Vakioilmastointikone", R1SideType.Direct, R1SideType.Water),
+    ColdRoom("cold_room", "Kylmiö", R1SideType.Direct, R1SideType.Direct),
+    Freezer("freezer", "Pakastin", R1SideType.Direct, R1SideType.Direct),
+    Custom("custom", "Muu laite", R1SideType.Water, R1SideType.Water),
+    ;
+
+    companion object {
+        fun fromValue(value: String?): R1EquipmentType =
+            entries.firstOrNull { it.value == value } ?: GroundSourceHp
+    }
+}
+
+/** Imu- tai lauhdutuspuolen väliaine. */
+enum class R1SideType(val value: String, val label: String) {
+    Water("water", "Vesi"),
+    Glycol("glycol", "Vesi/glykoli"),
+    Brine("brine", "Keruuliuos"),
+    Air("air", "Ilma"),
+    Direct("direct", "Suora kylmäaine-ilma"),
+    ;
+
+    /** Onko väliaine ilma (tällöin tarvitaan ilmamäärä m³/h). */
+    val isAir: Boolean get() = this == Air || this == Direct
+
+    /** Välaineen lämpökapasiteetti (kJ/kg·K). */
+    val fluidCp: Double
+        get() = when (this) {
+            Brine -> 3.8
+            Glycol -> 3.7
+            else -> 4.186
+        }
+
+    companion object {
+        fun fromValue(value: String?): R1SideType =
+            entries.firstOrNull { it.value == value } ?: Water
+    }
+}
+
+/** Kylmäaineet, joita bc-smartapp tukee. */
+val R1_REFRIGERANTS = listOf("R410A", "R32", "R290", "R134a", "R407C")
