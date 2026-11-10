@@ -45,6 +45,8 @@ jota tabletti lukee:
 3. **Push (beta).** Testo Smart voi lähettää arvot suoraan broadcastina
    porttiin `53957` – tämä toimii myös mittauksen aikana, jolloin
    discovery-broadcast hiljenee.
+4. **Varavaihtoehto.** Jos broadcast ei tule lainkaan perille (wLAN estää
+   broadcastit), tabletti skannaa oman /24-verkkonsa portin `54000` varalta.
 
 Arvot ovat **merkkijonoja** (`"21.4°C"`, `"12.35hPa"`) ja desimaalierotin
 noudattaa Testo Smart -sovelluksen kieltä. Siksi tiedostossa
@@ -121,7 +123,7 @@ cd android
 $env:JAVA_HOME="C:\Users\Administrator\tools\jdk-17.0.21+9"
 $env:ANDROID_HOME="C:\Users\Administrator\tools\android-sdk"
 .\gradlew.bat assembleDebug        # APK
-.\gradlew.bat testDebugUnitTest    # 34 testiä
+.\gradlew.bat testDebugUnitTest    # 37 testiä
 ```
 
 Tarvitaan JDK 17 ja Android SDK (compileSdk 35, build-tools 35.0.0).

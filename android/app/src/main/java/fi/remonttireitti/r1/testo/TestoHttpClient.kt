@@ -1,6 +1,7 @@
 package fi.remonttireitti.r1.testo
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
@@ -131,6 +133,7 @@ class TestoHttpClient(
     private var discoveryJob: Job? = null
     private var broadcastJob: Job? = null
     private var pollJob: Job? = null
+    private var scanJob: Job? = null
 
     /** Broadcastilla saatu data ja sen ajankohta. */
     private data class BroadcastData(
@@ -188,6 +191,7 @@ class TestoHttpClient(
         discoveryJob = scope.launch(Dispatchers.IO) { listenForDiscovery() }
         broadcastJob = scope.launch(Dispatchers.IO) { listenForLiveBroadcast() }
         pollJob = scope.launch(Dispatchers.IO) { pollLoop(pollIntervalMs) }
+        scanJob = scope.launch(Dispatchers.IO) { scanLoop() }
     }
 
     /** Lopettaa etsimisen ja lukemisen. */
@@ -195,9 +199,11 @@ class TestoHttpClient(
         discoveryJob?.cancel()
         broadcastJob?.cancel()
         pollJob?.cancel()
+        scanJob?.cancel()
         discoveryJob = null
         broadcastJob = null
         pollJob = null
+        scanJob = null
         _state.value = State.Idle
     }
 
@@ -332,6 +338,41 @@ class TestoHttpClient(
     // ------------------------------------------------------------ apurit
 
     /**
+     * Etsii Testo Smart -palvelinta lähiverkosta.
+     *
+     * Käytetään varavaihtoehtona, jos discovery-broadcast ei tule perille
+     * (broadcastit ovat usein estettyjä wLAN-ympäristöissä).
+     */
+    private suspend fun scanLoop() {
+        while (scanJob?.isActive == true) {
+            delay(SCAN_START_DELAY_MS)
+            if (discoveredHost != null) continue
+
+            val local = localIpv4() ?: continue
+            val found = TestoNetworkScanner.find(local)
+            if (found != null && found != discoveredHost) {
+                discoveredHost = found
+                onHostDiscovered(found)
+            }
+            delay(SCAN_REPEAT_DELAY_MS)
+        }
+    }
+
+    /** Tabletin oma IPv4-osoite lähiverkossa. */
+    private suspend fun localIpv4(): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+                as? ConnectivityManager ?: return@runCatching null
+            val network = manager.activeNetwork ?: return@runCatching null
+            val properties = manager.getLinkProperties(network) ?: return@runCatching null
+            properties.linkAddresses
+                .mapNotNull { it.address as? Inet4Address }
+                .firstOrNull { !it.isLinkLocalAddress }
+                ?.hostAddress
+        }.getOrNull()
+    }
+
+    /**
      * Avaa UDP-socketin broadcast-porttiin.
      *
      * @return socket tai null, jos porttiin ei voitu sitoutua
@@ -420,6 +461,12 @@ class TestoHttpClient(
 
         /** Kuinka vanha broadcast-data kelpataanan tuoreeksi. */
         private const val BROADCAST_FRESHNESS_MS = 5000L
+
+        /** Kuinka kauan odotetaan discovery-broadcastia ennen skannausta. */
+        private const val SCAN_START_DELAY_MS = 8000L
+
+        /** Kuinka usein skannataan, jos palvelinta ei ole löytynyt. */
+        private const val SCAN_REPEAT_DELAY_MS = 30_000L
 
         /**
          * Paikallinen osoite.

@@ -36,6 +36,19 @@ Teston verkkorajapinta on virallinen ja dokumentoitu:
 3. **HTTP (`54000`)** – `GET /api/data/live` palauttaa arvot JSONina.
    Tämä on varma peruspolku.
 
+## Varavaihtoehto: lähiverkon skannaus
+
+Broadcastit ovat usein estettyjä wLAN-ympäristöissä (AP-isolointi,
+4G-modeemit, suuret yritysverkot). Siksi tabletti etsii palvelimen itse:
+
+- jos discovery-broadcastia ei ole tullut 8 sekunnin aikana, tabletti
+  skannaa oman /24-verkkonsa portin `54000` varalta ja tarkistaa, onko
+  vastauksessa Testo Smart -dataa,
+- skannaus toistuu 30 sekunnin välein, kunnes palvelin löytyy.
+
+Skannaus tehdään vain, jos mitään muuta ei ole löytynyt, ja se lopetetaan
+heti löytyksen jälkeen.
+
 ## iPhonen asetukset
 
 1. Asenna **Testo Smart** App Storesta.
