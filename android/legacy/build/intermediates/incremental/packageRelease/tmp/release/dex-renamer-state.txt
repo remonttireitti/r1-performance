@@ -1,4 +1,0 @@
-#Tue Nov 10 18:00:45 EET 2026
-base.0=C\:\\Users\\Administrator\\projects\\r1-performance\\android\\legacy\\build\\intermediates\\dex\\release\\mergeDexRelease\\classes.dex
-renamed.0=classes.dex
-path.0=classes.dex

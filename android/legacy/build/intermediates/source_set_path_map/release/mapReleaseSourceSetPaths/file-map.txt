@@ -1,7 +1,0 @@
-fi.remonttireitti.r1.legacy-pngs-0 C:\Users\Administrator\projects\r1-performance\android\legacy\build\generated\res\pngs\release
-fi.remonttireitti.r1.legacy-resValues-1 C:\Users\Administrator\projects\r1-performance\android\legacy\build\generated\res\resValues\release
-fi.remonttireitti.r1.legacy-packageReleaseResources-2 C:\Users\Administrator\projects\r1-performance\android\legacy\build\intermediates\incremental\release\packageReleaseResources\merged.dir
-fi.remonttireitti.r1.legacy-packageReleaseResources-3 C:\Users\Administrator\projects\r1-performance\android\legacy\build\intermediates\incremental\release\packageReleaseResources\stripped.dir
-fi.remonttireitti.r1.legacy-release-4 C:\Users\Administrator\projects\r1-performance\android\legacy\build\intermediates\merged_res\release\mergeReleaseResources
-fi.remonttireitti.r1.legacy-main-5 C:\Users\Administrator\projects\r1-performance\android\legacy\src\main\res
-fi.remonttireitti.r1.legacy-release-6 C:\Users\Administrator\projects\r1-performance\android\legacy\src\release\res

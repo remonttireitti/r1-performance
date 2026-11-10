@@ -1,6 +1,7 @@
 # Build output
 android/build/
 android/app/build/
+android/legacy/build/
 android/.gradle/
 android/local.properties
 android/.kotlin/
