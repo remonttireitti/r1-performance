@@ -50,6 +50,31 @@ Mittauslogiikka (COP-laskenta, Testo-jäsentäjä, Supabase-asiakas) on
 **yhteistä koodia**: legacy-moduuli kääntää samat lähdetiedostot, joten
 molemmat laskevat täsmälleen samat luvut.
 
+### Käyttöliittymän ulkoasu
+
+Molemmissa versioissa on sama periaate: **tummalla otsikolla ja navigoinnilla,
+vaalealla sisällöllä ja selkeillä luvuilla**.
+
+**Legacy (Galaxy Tab 3):**
+
+- tumma otsikkorivi ja viiden napin segmenttipalkki (Mittaus, Anturit,
+  Yhteydet, Kylmäaine, Raportit) – aktiivinen välilehti on sinisellä
+- otsikkorivissä näkyy koko ajan yhteyden ja mittauksen tila
+- mittausnäkymän yläreunassa KPI-pillerit: COP, kylmäteho, sähköteho,
+  ilmapuolen teho, ylikuuma/alijäähdytys ja kylmäaineen määrä
+- tilatekstit (yhteys, mittaus, synkki, raportin tulos) väreillä korostetuissa
+  "pilleissä": vihreä = kunnossa, keltainen = varoitus, punainen = virhe
+- **Tallenna lukema** -nappi lähettää hetkellisen lukeman bc-smartappiin
+  ilman jatkuvaa synkkiä
+
+**Moderni (Compose):**
+
+- tumma sivupalkki ja valkoinen yläreuna, jossa näkymän nimi ja
+  tilachipit (mittaus käynnissä / Testo yhdetetty)
+- paneelikortit, joissa sininen korostusviiva, ja KPI-tiilit, joissa
+  lukeman väri kertoo COP:n tason
+- kirjautumisnäkymä tumman taustan päällä
+
 
 ## Tablet-sovellus
 
