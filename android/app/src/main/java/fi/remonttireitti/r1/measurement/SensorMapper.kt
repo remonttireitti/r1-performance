@@ -47,6 +47,14 @@ object SensorMapper {
         var condWater: Double? = null
         var humidity: Double? = null
         var dewPoint: Double? = null
+        var evapAirInHumidity: Double? = null
+        var evapAirOutHumidity: Double? = null
+        var condAirInHumidity: Double? = null
+        var condAirOutHumidity: Double? = null
+        var evapAirInDewPoint: Double? = null
+        var evapAirOutDewPoint: Double? = null
+        var condAirInDewPoint: Double? = null
+        var condAirOutDewPoint: Double? = null
         var power: Double? = null
         var battery: Double? = null
 
@@ -99,6 +107,14 @@ object SensorMapper {
                     ProbeRole.CondWaterFlow -> condWater = value * 60.0
                     ProbeRole.Humidity -> humidity = value
                     ProbeRole.DewPoint -> dewPoint = value
+                    ProbeRole.EvapAirInHumidity -> evapAirInHumidity = value
+                    ProbeRole.EvapAirOutHumidity -> evapAirOutHumidity = value
+                    ProbeRole.CondAirInHumidity -> condAirInHumidity = value
+                    ProbeRole.CondAirOutHumidity -> condAirOutHumidity = value
+                    ProbeRole.EvapAirInDewPoint -> evapAirInDewPoint = value
+                    ProbeRole.EvapAirOutDewPoint -> evapAirOutDewPoint = value
+                    ProbeRole.CondAirInDewPoint -> condAirInDewPoint = value
+                    ProbeRole.CondAirOutDewPoint -> condAirOutDewPoint = value
                     ProbeRole.ElectricalPower -> power = value / 1000.0
                     ProbeRole.None -> Unit
                 }
@@ -129,6 +145,14 @@ object SensorMapper {
             condWaterFlowLpm = condWater,
             humidityPct = humidity,
             dewPointC = dewPoint,
+            evapAirInHumidityPct = evapAirInHumidity,
+            evapAirOutHumidityPct = evapAirOutHumidity,
+            condAirInHumidityPct = condAirInHumidity,
+            condAirOutHumidityPct = condAirOutHumidity,
+            evapAirInDewPointC = evapAirInDewPoint,
+            evapAirOutDewPointC = evapAirOutDewPoint,
+            condAirInDewPointC = condAirInDewPoint,
+            condAirOutDewPointC = condAirOutDewPoint,
             electricalPowerKw = power,
             batteryPct = battery,
         )

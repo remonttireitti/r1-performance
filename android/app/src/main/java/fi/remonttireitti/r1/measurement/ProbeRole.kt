@@ -87,6 +87,30 @@ enum class ProbeRole(val label: String, val kind: ChannelKind) {
     /** Kastepiste (°C). */
     DewPoint("Kastepiste", ChannelKind.DewPoint),
 
+    /** Höyrystin: ilma sisään - kosteus (%). */
+    EvapAirInHumidity("Höyrystin: ilma sisään (kosteus)", ChannelKind.Humidity),
+
+    /** Höyrystin: ilma ulos - kosteus (%). */
+    EvapAirOutHumidity("Höyrystin: ilma ulos (kosteus)", ChannelKind.Humidity),
+
+    /** Lauhdutin: ilma sisään - kosteus (%). */
+    CondAirInHumidity("Lauhdutin: ilma sisään (kosteus)", ChannelKind.Humidity),
+
+    /** Lauhdutin: ilma ulos - kosteus (%). */
+    CondAirOutHumidity("Lauhdutin: ilma ulos (kosteus)", ChannelKind.Humidity),
+
+    /** Höyrystin: ilma sisään - kastepiste (°C). */
+    EvapAirInDewPoint("Höyrystin: ilma sisään (kastepiste)", ChannelKind.DewPoint),
+
+    /** Höyrystin: ilma ulos - kastepiste (°C). */
+    EvapAirOutDewPoint("Höyrystin: ilma ulos (kastepiste)", ChannelKind.DewPoint),
+
+    /** Lauhdutin: ilma sisään - kastepiste (°C). */
+    CondAirInDewPoint("Lauhdutin: ilma sisään (kastepiste)", ChannelKind.DewPoint),
+
+    /** Lauhdutin: ilma ulos - kastepiste (°C). */
+    CondAirOutDewPoint("Lauhdutin: ilma ulos (kastepiste)", ChannelKind.DewPoint),
+
     /** Sähköteho (W) - esimerkiksi Teston tehokanava. */
     ElectricalPower("Sähköteho", ChannelKind.Power),
     ;

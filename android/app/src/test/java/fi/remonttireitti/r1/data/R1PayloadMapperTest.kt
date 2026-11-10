@@ -57,4 +57,44 @@ class R1PayloadMapperTest {
         assertNull(calculated["cop"])
         assertEquals(true, calculated.containsKey("cooling_capacity_kw"))
     }
+
+    @Test
+    fun `air humidity and capacities are sent to the cloud`() {
+        val sensors = SensorSnapshot(
+            evapAirInHumidityPct = 50.0,
+            evapAirOutHumidityPct = 60.0,
+            condAirInHumidityPct = 40.0,
+            condAirOutHumidityPct = 45.0,
+            evapAirInDewPointC = 9.5,
+            condAirOutDewPointC = 18.4,
+        )
+
+        val payload = R1PayloadMapper.buildPayload(
+            sensors = sensors,
+            electricalPowerKw = 12.0,
+            supplyPhaseUsesThreeMeters = false,
+            evapCapacityKw = 7.3,
+            condCapacityKw = -14.2,
+        )
+
+        assertEquals(50.0, payload["evap_air_humidity_in_pct"]!!, 1e-9)
+        assertEquals(60.0, payload["evap_air_humidity_out_pct"]!!, 1e-9)
+        assertEquals(40.0, payload["cond_air_humidity_in_pct"]!!, 1e-9)
+        assertEquals(45.0, payload["cond_air_humidity_out_pct"]!!, 1e-9)
+        assertEquals(9.5, payload["evap_air_dewpoint_in_c"]!!, 1e-9)
+        assertEquals(18.4, payload["cond_air_dewpoint_out_c"]!!, 1e-9)
+        assertEquals(7.3, payload["evap_air_capacity_kw"]!!, 1e-9)
+        assertEquals(-14.2, payload["cond_air_capacity_kw"]!!, 1e-9)
+    }
+
+    @Test
+    fun `payload stays inside the cloud service key limit`() {
+        // Pilvipalvelu hylkää yli 64 avaimen payloadit.
+        val payload = R1PayloadMapper.buildPayload(
+            sensors = SensorSnapshot(),
+            electricalPowerKw = null,
+            supplyPhaseUsesThreeMeters = false,
+        )
+        assertEquals(true, payload.size <= 64)
+    }
 }

@@ -61,7 +61,8 @@ vaalealla sisällöllä ja selkeillä luvuilla**.
   Yhteydet, Kylmäaine, Raportit) – aktiivinen välilehti on sinisellä
 - otsikkorivissä näkyy koko ajan yhteyden ja mittauksen tila
 - mittausnäkymän yläreunassa KPI-pillerit: COP, kylmäteho, sähköteho,
-  ilmapuolen teho, ylikuuma/alijäähdytys ja kylmäaineen määrä
+  ilmapuolen teho, ylikuuma/alijäähdytys ja kylmäaineen määrä sekä
+  lauhdutinpuolen teho, ilman kosteus ja ilmapuolen COP
 - tilatekstit (yhteys, mittaus, synkki, raportin tulos) väreillä korostetuissa
   "pilleissä": vihreä = kunnossa, keltainen = varoitus, punainen = virhe
 - **Tallenna lukema** -nappi lähettää hetkellisen lukeman bc-smartappiin
@@ -74,6 +75,18 @@ vaalealla sisällöllä ja selkeillä luvuilla**.
 - paneelikortit, joissa sininen korostusviiva, ja KPI-tiilit, joissa
   lukeman väri kertoo COP:n tason
 - kirjautumisnäkymä tumman taustan päällä
+
+**Anturit eivät "heilu" päänäytöllä (molemmat versiot):**
+
+- jokainen Testo-kanava on kompakti rivi: laite · kanava, live-arvo, rooli ja
+  avausnuoli
+- roolivalitsin ja ilmanvirtauksen mittauskohta näkyvät **vasta avatussa
+  rivissä**, ja vain yksi rivi kerrallaan saa olla auki
+- live-arvot päivittyvät ilman että listaa rakennetaan uudelleen
+- kun Testo on yhdetetty, yhteysnäkymässä näkyy vain tila ja
+  "Vaihda lähde" -nappi – käsinkirjoitettavaa IP-kenttää ei ole näkyvissä
+- modernissa versiossa **Kylmäaine** on oma välilehtinsä (Mittaus, Anturit,
+  Kylmäaine, Raportit, Yhteydet, Asetukset)
 
 
 ## Tablet-sovellus
@@ -163,6 +176,11 @@ painerooleja (matalapaine, korkeapaine, **alipaine** tyhjennystä varten) ja
 lämpötilaanturiin vain lämpötilarooleja (imukaasu, kuumakaasu, nestelinja,
 kento, höyrystin/lauhdutin ilma ja vesi).
 
+Kosteus- ja kastepistekanaville on oma roolinsa **molemmille puolille**:
+höyrystin ja lauhdutin, ilma sisään ja ulos. Näin voidaan mitata esimerkiksi
+ilmalauhduttimen tehoa märän ilman entalpiasta (ks. alla). Yleinen "Kosteus"-
+ja "Kastepiste"-rooli täyttävät vain yleiset kentät.
+
 ### Ilmanvirtauksen mittauskohta (pihtimittari)
 
 Pihtimittarilla (Testo 405i/510i) mitataan ilman **nopeus**. Ilman määrä
@@ -180,6 +198,31 @@ Q  = ṁ · cp · ΔT   (ilmalle cp = 1,005 kJ/(kg·K), ρ = 1,2 kg/m³)
 Höyrystin- ja lauhdutinpuolen ilman lämpötilaerosta saadaan lämpöteho, ja
 lämpötehon ja sähkötehon suhteesta **ilmapuolen COP** – näin saadaan esimerkiksi
 ilmalauhduttimen teho ilman kylmäpiirin massavirran arviointia.
+
+### Ilmapuolen teho märän ilman entaliasta (kosteusanturit)
+
+Kun ilman **suhteellinen kosteus** tunnetaan molemmilta puolilta, lämpöteho
+lasketaan märän ilman entalpiaerona pelkkän lämpötilaeron sijaan. Näin saa
+esimerkiksi **ilmalauhduttimen lämpötehon**, jota käytetään lämmönluovutusasteen
+tarkistukseen.
+
+```
+p_ws  = 6,112 · exp(17,62 · t / (243,12 + t))      (Magnus, hPa)
+w     = 0,62198 · φ · p_ws / (p − φ · p_ws)       (kg/kg kuivaa ilmaa)
+h     = 1,005 · t + w · (2501 + 1,86 · t)          (kJ/kg kuivaa ilmaa)
+ṁ_dry = (p − φ_in · p_ws_in) · V̇ / (R_d · T_in)  (kg/s)
+Q     = ṁ_dry · (h_in − h_out)                   (kW)
+```
+
+Merkki on sama kuin kuivassa laskennassa: positiivinen arvo tarkoittaa, että
+ilma jäähtyy (lämpöä poistuu ilmasta), negatiivinen että ilma lämpiää.
+Ilman kosteutta mittaus käyttää vanhaa ΔT-laskentaa, ja käyttöliittymä
+kertoo käytetyn menetelmän ("märä ilma (entalpia)" tai "kuiva ilma (ΔT)").
+
+Kosteus- ja kastepiste-arvot sekä molempien puolten ilmapuolen tehot
+lähetetään bc-smartappiin (`evap_air_humidity_*_pct`, `cond_air_humidity_*_pct`,
+`evap_air_dewpoint_*_c`, `cond_air_dewpoint_*_c`, `evap_air_capacity_kw`,
+`cond_air_capacity_kw`).
 
 ### Sähkötehon lähteet
 

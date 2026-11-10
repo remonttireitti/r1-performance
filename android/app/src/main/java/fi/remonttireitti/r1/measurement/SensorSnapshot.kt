@@ -55,6 +55,22 @@ data class SensorSnapshot(
     val humidityPct: Double? = null,
     /** Kastepiste, °C. */
     val dewPointC: Double? = null,
+    /** Höyrystin: ilman sisään tulo kosteus, %. */
+    val evapAirInHumidityPct: Double? = null,
+    /** Höyrystin: ilman ulos tulo kosteus, %. */
+    val evapAirOutHumidityPct: Double? = null,
+    /** Lauhdutin: ilman sisään tulo kosteus, %. */
+    val condAirInHumidityPct: Double? = null,
+    /** Lauhdutin: ilman ulos tulo kosteus, %. */
+    val condAirOutHumidityPct: Double? = null,
+    /** Höyrystin: ilman sisään tulo kastepiste, °C. */
+    val evapAirInDewPointC: Double? = null,
+    /** Höyrystin: ilman ulos tulo kastepiste, °C. */
+    val evapAirOutDewPointC: Double? = null,
+    /** Lauhdutin: ilman sisään tulo kastepiste, °C. */
+    val condAirInDewPointC: Double? = null,
+    /** Lauhdutin: ilman ulos tulo kastepiste, °C. */
+    val condAirOutDewPointC: Double? = null,
     /** Sähköteho Teston tehokanavasta, kW. */
     val electricalPowerKw: Double? = null,
     /** akun taso, %. */

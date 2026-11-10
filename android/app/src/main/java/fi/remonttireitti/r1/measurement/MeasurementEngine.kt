@@ -41,8 +41,14 @@ data class MeasurementState(
     val evapCapacityKw: Double? = null,
     /** Lauhdutinpuolen lämpöteho (kW). */
     val condCapacityKw: Double? = null,
+    /** Höyrystinpuolen tehon laskentamenetelmä (näytetään käyttäjälle). */
+    val evapCapacityMethod: String? = null,
+    /** Lauhdutinpuolen tehon laskentamenetelmä (näytetään käyttäjälle). */
+    val condCapacityMethod: String? = null,
     /** COP ilma- tai vesipuolen lämpötehosta. */
     val sideCop: Double? = null,
+    /** Lauhdutinpuolen lämmönluovutus sähkötehoa kohden. */
+    val condSideCop: Double? = null,
     val lastSampleAt: Long? = null,
     val pendingUpload: Int = 0,
     val error: String? = null,
@@ -67,6 +73,17 @@ data class MeasurementState(
 class MeasurementEngine(
     private val calculator: CopCalculator,
 ) {
+    companion object {
+        /** Ilmapuolen teho laskettu märän ilman entalpiasta. */
+        const val METHOD_MOIST_AIR = "märä ilma (entalpia)"
+
+        /** Ilmapuolen teho laskettu kuivan ilman lämpötilaerosta. */
+        const val METHOD_DRY_AIR = "kuiva ilma (ΔT)"
+
+        /** Vesipuolen teho laskettu nestevirtauksesta ja lämpötilaerosta. */
+        const val METHOD_WATER = "vesi"
+    }
+
     private val _state = MutableStateFlow(MeasurementState())
     val state: StateFlow<MeasurementState> = _state.asStateFlow()
 
@@ -77,14 +94,18 @@ class MeasurementEngine(
      */
     fun updateSensors(snapshot: SensorSnapshot): CopCalculator.Result? {
         val current = _state.value
-        val sides = computeSideCapacities(snapshot, current)
+        val sides = computeSideCapacities(snapshot)
         val result = calculateRefrigerantCop(current, snapshot)
+        val powerKw = effectivePowerKw(current, snapshot, sides)
         _state.value = current.copy(
             sensors = snapshot,
             cop = result,
             evapCapacityKw = sides.evapCapacityKw,
             condCapacityKw = sides.condCapacityKw,
-            sideCop = AirflowCapacity.cop(sides.evapCapacityKw, effectivePowerKw(current, snapshot, sides)),
+            evapCapacityMethod = sides.evapMethod,
+            condCapacityMethod = sides.condMethod,
+            sideCop = AirflowCapacity.cop(sides.evapCapacityKw, powerKw),
+            condSideCop = condSideCop(sides.condCapacityKw, powerKw),
         )
         return result
     }
@@ -200,20 +221,39 @@ class MeasurementEngine(
     fun recalculate() {
         val current = _state.value
         val sensors = current.sensors
-        val sides = computeSideCapacities(sensors, current)
+        val sides = computeSideCapacities(sensors)
+        val powerKw = effectivePowerKw(current, sensors, sides)
         _state.value = current.copy(
             cop = calculateRefrigerantCop(current, sensors),
             evapCapacityKw = sides.evapCapacityKw,
             condCapacityKw = sides.condCapacityKw,
-            sideCop = AirflowCapacity.cop(sides.evapCapacityKw, effectivePowerKw(current, sensors, sides)),
+            evapCapacityMethod = sides.evapMethod,
+            condCapacityMethod = sides.condMethod,
+            sideCop = AirflowCapacity.cop(sides.evapCapacityKw, powerKw),
+            condSideCop = condSideCop(sides.condCapacityKw, powerKw),
         )
     }
 
     private fun refreshSideCop(current: MeasurementState) {
-        val sides = computeSideCapacities(current.sensors, current)
+        val sides = computeSideCapacities(current.sensors)
+        val powerKw = effectivePowerKw(current, current.sensors, sides)
         _state.value = _state.value.copy(
-            sideCop = AirflowCapacity.cop(sides.evapCapacityKw, effectivePowerKw(current, current.sensors, sides)),
+            sideCop = AirflowCapacity.cop(sides.evapCapacityKw, powerKw),
+            condSideCop = condSideCop(sides.condCapacityKw, powerKw),
         )
+    }
+
+    /**
+     * Lauhdutinpuolen lämmönluovutus sähkötehoa kohden.
+     *
+     * Lauhdutin luovuttaa lämpöä ilmaan, joten teho on itseisarvolta
+     * negatiivinen. Tässä näytetään luovutetun lämmön suuruus, jotta sitä voi
+     * verrata sähkötehoon.
+     */
+    private fun condSideCop(condCapacityKw: Double?, powerKw: Double?): Double? {
+        if (condCapacityKw == null || powerKw == null) return null
+        if (powerKw <= 0.0) return null
+        return kotlin.math.abs(condCapacityKw) / powerKw
     }
 
     /**
@@ -271,6 +311,8 @@ class MeasurementEngine(
         val condCapacityKw: Double? = null,
         val evapFlowM3h: Double? = null,
         val condFlowM3h: Double? = null,
+        val evapMethod: String? = null,
+        val condMethod: String? = null,
     )
 
     /**
@@ -279,46 +321,87 @@ class MeasurementEngine(
      * Ilmapuolella tarvitaan ilman nopeus (pihtimittari) ja kanavan
      * poikkipinta tai suoraan mitattu tilavirtaus. Vesipuolella tarvitaan
      * nestevirtaus ja lämpötilaero.
+     *
+     * Ilman lämpöteho lasketaan märän ilman entalpiasta, jos sekä sisään- että
+     * ulospuolen kosteus tunnetaan. Muuten käytetään kuivan ilman ΔT-laskentaa.
      */
     private fun computeSideCapacities(
         sensors: SensorSnapshot,
-        current: MeasurementState,
     ): SideCapacities {
         // Ilman määrä on joko suoraan mitattu (VolumeFlow) tai laskettu
         // nopeudesta ja mittauskohtan poikkipinnasta (SensorMapper).
         val evapFlow = sensors.evapAirFlowM3h
         val condFlow = sensors.condAirFlowM3h
 
-        val evapCapacity = evapCapacityKw(sensors, evapFlow)
-        val condCapacity = condCapacityKw(sensors, condFlow)
+        val evap = evapCapacity(sensors, evapFlow)
+        val cond = condCapacity(sensors, condFlow)
 
-        return SideCapacities(evapCapacity, condCapacity, evapFlow, condFlow)
+        return SideCapacities(
+            evapCapacityKw = evap?.first,
+            condCapacityKw = cond?.first,
+            evapFlowM3h = evapFlow,
+            condFlowM3h = condFlow,
+            evapMethod = evap?.second,
+            condMethod = cond?.second,
+        )
     }
 
-    private fun evapCapacityKw(sensors: SensorSnapshot, airFlowM3h: Double?): Double? {
+    /** Höyrystinpuolen lämpöteho ja laskentamenetelmä. */
+    private fun evapCapacity(
+        sensors: SensorSnapshot,
+        airFlowM3h: Double?,
+    ): Pair<Double, String>? {
         // Vesipuoli: nestevirtaus ja lämpötilaero.
         val waterFlow = sensors.evapWaterFlowLpm
         if (waterFlow != null) {
             val deltaT = deltaT(sensors.evapInC, sensors.evapOutC)
-            if (deltaT != null) return AirflowCapacity.waterCapacityKw(waterFlow, deltaT)
+            if (deltaT != null) {
+                return AirflowCapacity.waterCapacityKw(waterFlow, deltaT) to METHOD_WATER
+            }
         }
         // Ilmapuoli: ilmanvirtaus ja ilman lämpötilaero.
         if (airFlowM3h != null) {
             val deltaT = deltaT(sensors.evapAirInC, sensors.evapAirOutC)
-            if (deltaT != null) return AirflowCapacity.airCapacityKw(airFlowM3h, deltaT)
+            if (deltaT != null) {
+                val moist = AirflowCapacity.moistAirCapacityKw(
+                    flowM3h = airFlowM3h,
+                    tInC = sensors.evapAirInC!!,
+                    rhInPct = sensors.evapAirInHumidityPct,
+                    tOutC = sensors.evapAirOutC!!,
+                    rhOutPct = sensors.evapAirOutHumidityPct,
+                )
+                if (moist != null) return moist to METHOD_MOIST_AIR
+                return AirflowCapacity.airCapacityKw(airFlowM3h, deltaT) to METHOD_DRY_AIR
+            }
         }
         return null
     }
 
-    private fun condCapacityKw(sensors: SensorSnapshot, airFlowM3h: Double?): Double? {
+    /** Lauhdutinpuolen lämpöteho ja laskentamenetelmä. */
+    private fun condCapacity(
+        sensors: SensorSnapshot,
+        airFlowM3h: Double?,
+    ): Pair<Double, String>? {
         val waterFlow = sensors.condWaterFlowLpm
         if (waterFlow != null) {
             val deltaT = deltaT(sensors.condInC, sensors.condOutC)
-            if (deltaT != null) return AirflowCapacity.waterCapacityKw(waterFlow, deltaT)
+            if (deltaT != null) {
+                return AirflowCapacity.waterCapacityKw(waterFlow, deltaT) to METHOD_WATER
+            }
         }
         if (airFlowM3h != null) {
             val deltaT = deltaT(sensors.condAirInC, sensors.condAirOutC)
-            if (deltaT != null) return AirflowCapacity.airCapacityKw(airFlowM3h, deltaT)
+            if (deltaT != null) {
+                val moist = AirflowCapacity.moistAirCapacityKw(
+                    flowM3h = airFlowM3h,
+                    tInC = sensors.condAirInC!!,
+                    rhInPct = sensors.condAirInHumidityPct,
+                    tOutC = sensors.condAirOutC!!,
+                    rhOutPct = sensors.condAirOutHumidityPct,
+                )
+                if (moist != null) return moist to METHOD_MOIST_AIR
+                return AirflowCapacity.airCapacityKw(airFlowM3h, deltaT) to METHOD_DRY_AIR
+            }
         }
         return null
     }

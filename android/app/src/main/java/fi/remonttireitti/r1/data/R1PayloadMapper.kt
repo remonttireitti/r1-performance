@@ -19,6 +19,10 @@ import fi.remonttireitti.r1.cop.CopCalculator
  * | `cond_in_c` / `cond_out_c` | Lauhdutuspuolen lämmönvälttäjän lämpötilat | Testo |
  * | `evap_air_in_c` / `evap_air_out_c` | Höyrystinpuolen ilman lämpötilat | Testo |
  * | `cond_air_in_c` / `cond_air_out_c` | Lauhdutinpuolen ilman lämpötilat | Testo |
+ * | `evap_air_humidity_*_pct` | Höyrystinpuolen ilman kosteus | Testo |
+ * | `cond_air_humidity_*_pct` | Lauhdutinpuolen ilman kosteus | Testo |
+ * | `evap_air_capacity_kw` | Höyrystinpuolen ilman lämpöteho | Laskenta |
+ * | `cond_air_capacity_kw` | Lauhdutinpuolen ilman lämpöteho | Laskenta |
  * | `electrical_power_w` | Sähköteho, W | ESP32-mittasalkku tai Teston tehokanava |
  *
  * **Yksiköt ovat kriittisiä:** bc-smartappi käsittelee paineet baareina
@@ -32,6 +36,8 @@ object R1PayloadMapper {
         electricalPowerKw: Double?,
         supplyPhaseUsesThreeMeters: Boolean,
         charge: fi.remonttireitti.r1.measurement.ScaleState? = null,
+        evapCapacityKw: Double? = null,
+        condCapacityKw: Double? = null,
     ): Map<String, Double?> = buildMap {
         put("p_low_barg", sensors.pLowBarG)
         put("p_high_barg", sensors.pHighBarG)
@@ -51,6 +57,20 @@ object R1PayloadMapper {
         put("evap_airflow_m3h", sensors.evapAirFlowM3h)
         put("cond_airflow_m3h", sensors.condAirFlowM3h)
         put("humidity_pct", sensors.humidityPct)
+        put("dew_point_c", sensors.dewPointC)
+        // Ilmapuolen kosteus molemmilla puolilla (märän ilman entalpia).
+        put("evap_air_humidity_in_pct", sensors.evapAirInHumidityPct)
+        put("evap_air_humidity_out_pct", sensors.evapAirOutHumidityPct)
+        put("cond_air_humidity_in_pct", sensors.condAirInHumidityPct)
+        put("cond_air_humidity_out_pct", sensors.condAirOutHumidityPct)
+        // Ilmapuolen kastepisteet.
+        put("evap_air_dewpoint_in_c", sensors.evapAirInDewPointC)
+        put("evap_air_dewpoint_out_c", sensors.evapAirOutDewPointC)
+        put("cond_air_dewpoint_in_c", sensors.condAirInDewPointC)
+        put("cond_air_dewpoint_out_c", sensors.condAirOutDewPointC)
+        // Ilmapuolen lämpötehot (höyrystin ja lauhdutin).
+        put("evap_air_capacity_kw", evapCapacityKw)
+        put("cond_air_capacity_kw", condCapacityKw)
         // Sähköteho bc-smartapissa watteina.
         put("electrical_power_w", electricalPowerKw?.times(1000.0))
         // Kylmäaineen määrä (vaaka) ja lisäykset.

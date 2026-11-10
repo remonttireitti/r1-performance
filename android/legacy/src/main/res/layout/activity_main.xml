@@ -365,6 +365,101 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginRight="6dp"
+                        android:background="@drawable/r1_pill"
+                        android:orientation="vertical"
+                        android:padding="12dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Lauhdutin kW"
+                            android:textColor="@color/r1_text_muted"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/condCapacityValue"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:maxLines="1"
+                            android:text="-"
+                            android:textColor="@color/r1_text"
+                            android:textSize="22sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginRight="6dp"
+                        android:background="@drawable/r1_pill"
+                        android:orientation="vertical"
+                        android:padding="12dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Ilman kosteus %"
+                            android:textColor="@color/r1_text_muted"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/humidityValue"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:maxLines="1"
+                            android:text="-"
+                            android:textColor="@color/r1_text"
+                            android:textSize="22sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/r1_pill"
+                        android:orientation="vertical"
+                        android:padding="12dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Ilmapuolen COP"
+                            android:textColor="@color/r1_text_muted"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/sideCopValue"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:maxLines="1"
+                            android:text="-"
+                            android:textColor="@color/r1_text"
+                            android:textSize="22sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/capacityMethod"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="@color/r1_text_subtle"
+                    android:textSize="11sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:orientation="horizontal">
 
@@ -463,7 +558,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingTop="2dp"
-                    android:text="Roolit rajautuvat anturin tyypin mukaan: paineanturiin vain painerooleja, lämpötilaanturiin vain lämpötilarooleja."
+                    android:text="Roolit rajautuvat anturin tyypin mukaan: paineanturiin vain painerooleja, lämpötilaanturiin vain lämpötilarooleja. Avaa rivi (▼), niin saat valita roolin ja määrittää ilmanvirtauksen mittauskohtan."
                     android:textColor="@color/r1_text_muted"
                     android:textSize="11sp" />
 
@@ -564,44 +659,62 @@
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
-                <EditText
-                    android:id="@+id/testoHostInput"
+                <LinearLayout
+                    android:id="@+id/testoSourceForm"
                     android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <EditText
+                        android:id="@+id/testoHostInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:background="@drawable/r1_input"
+                        android:hint="IP (tyhjä = automaattinen)"
+                        android:inputType="text"
+                        android:padding="10dp"
+                        android:textSize="14sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/testoConnectButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginRight="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/r1_btn_secondary"
+                            android:text="Yhdistä"
+                            android:textColor="@color/r1_primary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/testoAutoButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="@drawable/r1_btn_secondary"
+                            android:text="Hae autom."
+                            android:textColor="@color/r1_primary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/testoSourceToggle"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:background="@drawable/r1_input"
-                    android:hint="IP (tyhjä = automaattinen)"
-                    android:inputType="text"
-                    android:padding="10dp"
-                    android:textSize="14sp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/testoConnectButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginRight="6dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/r1_btn_secondary"
-                        android:text="Yhdistä"
-                        android:textColor="@color/r1_primary"
-                        android:textSize="12sp" />
-
-                    <Button
-                        android:id="@+id/testoAutoButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@drawable/r1_btn_secondary"
-                        android:text="Hae autom."
-                        android:textColor="@color/r1_primary"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                    android:background="@drawable/r1_btn_secondary"
+                    android:text="Vaihda lähde"
+                    android:textColor="@color/r1_primary"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/testoStatus"

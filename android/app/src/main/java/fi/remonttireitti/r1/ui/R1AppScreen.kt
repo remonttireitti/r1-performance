@@ -75,6 +75,9 @@ enum class AppTab(val label: String) {
     /** Anturit: kanavat, roolit ja ilmanvirtauksen mittauskohta. */
     Sensors("Anturit"),
 
+    /** Kylmäaine: vaaka, lisäykset ja talteenotot. */
+    Charge("Kylmäaine"),
+
     /** Raportit: tyhjennys ja tiiveyskoe. */
     Reports("Raportit"),
 
@@ -144,17 +147,17 @@ fun R1AppScreen(
                             onStart = onStartMeasurement,
                             onStop = onStopMeasurement,
                         )
-                        ChargePanel(
-                            state = state,
-                            onScaleWeightChange = onScaleWeightChange,
-                            onScaleZeroChange = onScaleZeroChange,
-                            onChargeChange = onChargeChange,
-                        )
                     }
                     AppTab.Sensors -> ProbePanel(
                         state = state,
                         onChannelRoleChange = onChannelRoleChange,
                         onAirDuctChange = onAirDuctChange,
+                    )
+                    AppTab.Charge -> ChargePanel(
+                        state = state,
+                        onScaleWeightChange = onScaleWeightChange,
+                        onScaleZeroChange = onScaleZeroChange,
+                        onChargeChange = onChargeChange,
                     )
                     AppTab.Reports -> ReportPanel(
                         state = state,
@@ -323,27 +326,48 @@ private fun SidebarItem(
     }
 }
 
-/** Laitteen tunnukset. */
+/**
+ * Laitteen tunnukset.
+ *
+ * Oletukseltaan tiivistetty: vain laitteen nimi on näkyvissä ja tiedot
+ * avataan tarvittaessa.
+ */
 @Composable
 private fun DeviceInfoCard(state: AppState) {
+    var expanded by remember { mutableStateOf(false) }
+
     Card(
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = R1Colors.HeaderSurface),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                "Tämä laite",
-                style = MaterialTheme.typography.titleSmall,
-                color = R1Colors.HeaderText,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
+        Column(
+            modifier = Modifier
+                .clickable { expanded = !expanded }
+                .padding(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Tämä laite",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = R1Colors.HeaderText,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (expanded) "▲" else "▼",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.HeaderSub,
+                )
+            }
             Text(
                 state.deviceName,
                 style = MaterialTheme.typography.bodyMedium,
                 color = R1Colors.HeaderText,
                 fontWeight = FontWeight.Medium,
             )
+
+            if (!expanded) return@Column
+
             Text(
                 state.hardwareId,
                 style = MaterialTheme.typography.bodySmall,
@@ -465,6 +489,9 @@ private fun ConnectionPanel(
  * Anturidata luetaan Testo Smart -sovelluksesta lähiverkossa. Jos Testo
  * Smart pyörii samalla laitteella, riittää 127.0.0.1. Sovellus on pidettävä
  * etualanalla koko mittauksen ajan.
+ *
+ * Kun Testo on yhteydessä, osoitekenttä ja napit piilotetaan: näkyvissä on
+ * vain tila ja "Vaihda lähde" -nappi.
  */
 @Composable
 private fun TestoSourceBlock(
@@ -472,6 +499,15 @@ private fun TestoSourceBlock(
     onTestoHostChange: (String?) -> Unit,
 ) {
     var draft by remember { mutableStateOf(state.testoManualHost.orEmpty()) }
+    // Käyttäjän pyyntö avata lähdekenttä uudelleen.
+    var formOpen by remember { mutableStateOf(false) }
+
+    val sourceLine = buildString {
+        append("Lähde: ${state.testoSource}")
+        state.testoHost?.let { append(" · $it") }
+        state.testoTransport?.let { append(" · $it") }
+        state.testoAppVersion?.let { append(" · Testo $it") }
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text("Testo Smart -lähde", style = MaterialTheme.typography.titleSmall)
@@ -485,48 +521,77 @@ private fun TestoSourceBlock(
         )
         Spacer(modifier = Modifier.height(8.dp))
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                label = { Text("Testo Smart -osoite") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-            Button(
-                onClick = { onTestoHostChange(draft) },
-                shape = RoundedCornerShape(6.dp),
-                modifier = Modifier.height(52.dp),
-            ) {
-                Text("Yhdistä")
+        if (state.testoConnected && !formOpen) {
+            // Yhdetetty: vain kompakti tila ja lähdenvaihto.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Yhdetetty",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = R1Colors.Success,
+                    )
+                    Text(
+                        sourceLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = R1Colors.TextSubtle,
+                    )
+                }
+                OutlinedButton(
+                    onClick = { formOpen = true },
+                    shape = RoundedCornerShape(6.dp),
+                ) {
+                    Text("Vaihda lähde")
+                }
             }
-            OutlinedButton(
-                onClick = {
-                    draft = ""
-                    onTestoHostChange(null)
-                },
-                shape = RoundedCornerShape(6.dp),
-                modifier = Modifier.height(52.dp),
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Hae autom.")
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text("Testo Smart -osoite") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = { onTestoHostChange(draft) },
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.height(52.dp),
+                ) {
+                    Text("Yhdistä")
+                }
+                OutlinedButton(
+                    onClick = {
+                        draft = ""
+                        onTestoHostChange(null)
+                    },
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.height(52.dp),
+                ) {
+                    Text("Hae autom.")
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                sourceLine,
+                style = MaterialTheme.typography.labelSmall,
+                color = R1Colors.TextSubtle,
+            )
+
+            if (state.testoConnected) {
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = { formOpen = false },
+                    shape = RoundedCornerShape(6.dp),
+                ) {
+                    Text("Piilota lähdekenttä")
+                }
             }
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            buildString {
-                append("Lähde: ${state.testoSource}")
-                state.testoHost?.let { append(" · $it") }
-                state.testoTransport?.let { append(" · $it") }
-                state.testoAppVersion?.let { append(" · Testo $it") }
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = R1Colors.TextSubtle,
-        )
 
         state.testoError?.let { error ->
             Spacer(modifier = Modifier.height(4.dp))
@@ -624,6 +689,43 @@ private fun MeasurementPanel(
             )
         }
 
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            KpiTile(
+                label = "Lauhdutinpuolen teho",
+                value = state.condCapacityKw?.let { formatNumber(it, 2) } ?: "—",
+                unit = "kW",
+                modifier = Modifier.weight(1f),
+            )
+            KpiTile(
+                label = "Lauhduttimen lämmönluovutus",
+                value = state.condSideCop?.let { formatNumber(it, 2) } ?: "—",
+                unit = "",
+                modifier = Modifier.weight(1f),
+            )
+            KpiTile(
+                label = "Ilman kosteus",
+                value = airHumidity(state)?.let { formatNumber(it, 0) } ?: "—",
+                unit = "%",
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        // Näytetään käyttäjälle, miten tehot laskettiin.
+        val methods = listOfNotNull(
+            state.evapCapacityMethod?.let { "Höyrystin: $it" },
+            state.condCapacityMethod?.let { "Lauhdutin: $it" },
+        )
+        if (methods.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                methods.joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = R1Colors.TextSubtle,
+            )
+        }
+
         Spacer(modifier = Modifier.height(14.dp))
 
         Row(
@@ -664,6 +766,17 @@ private fun copAccent(cop: Double?): Color = when {
     cop < 3.0 -> R1Colors.Warning
     else -> R1Colors.Success
 }
+
+/**
+ * Ilman suhteellinen kosteus (%) näytettävässä muodossa.
+ *
+ * Käytetään ensin höyrystinpuolen sisään tuloa, sitten yleistä kosteusta ja
+ * lopuksi lauhdutinpuolen sisään tuloa.
+ */
+private fun airHumidity(state: AppState): Double? =
+    state.sensors.evapAirInHumidityPct
+        ?: state.sensors.humidityPct
+        ?: state.sensors.condAirInHumidityPct
 
 /** KPI-tiili. */
 @Composable
@@ -727,6 +840,10 @@ private fun KpiTile(
  * Jokainen Testo Smart -kanava on oma mittauksensa, joten roolit
  * annetaan **kanavakohtaisesti**. Roolivalikko rajataan kanavan tyypin
  * mukaan: paineanturiin ei voi valita lämpötilaroolia.
+ *
+ * Rivit ovat oletukseltaan kompakteja: roolivalitsin ja ilmanvirtauksen
+ * mittauskohta näkyvät vain avatussa rivissä, ja vain yksi rivi kerrallaan
+ * saa olla auki.
  */
 @Composable
 private fun ProbePanel(
@@ -734,7 +851,17 @@ private fun ProbePanel(
     onChannelRoleChange: (String, ProbeRole) -> Unit,
     onAirDuctChange: (String, AirDuct) -> Unit,
 ) {
+    // Vain yksi rivi kerrallaan auki - muuten mittausnäkymä täyttyy.
+    var openKey by remember { mutableStateOf<String?>(null) }
+
     PanelCard(title = "Anturit") {
+        Text(
+            "Avaa rivi (▼), niin saat valita roolin ja määrittää ilmanvirtauksen mittauskohtan.",
+            style = MaterialTheme.typography.bodySmall,
+            color = R1Colors.TextMuted,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+
         if (state.testoProbes.isEmpty()) {
             Text(
                 "Testo Smart -sovellus ei ole yhteydessä. " +
@@ -753,6 +880,8 @@ private fun ProbePanel(
                     channel = channel,
                     role = state.channelRoles[key],
                     duct = state.airDucts[key],
+                    expanded = openKey == key,
+                    onToggle = { openKey = if (openKey == key) null else key },
                     onRoleChange = { onChannelRoleChange(key, it) },
                     onDuctChange = { onAirDuctChange(key, it) },
                 )
@@ -761,7 +890,12 @@ private fun ProbePanel(
     }
 }
 
-/** Yksi anturikanava roolivalitsimineen. */
+/**
+ * Yksi anturikanava: kompakti rivi, joka avautuu tarvittaessa.
+ *
+ * Live-arvo tulee suoraan viimeisestä Testo-lukemasta, joten arvo päivittyy
+ * ilman että listaa rakennetaan uudelleen.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChannelRow(
@@ -769,11 +903,13 @@ private fun ChannelRow(
     channel: MeasuredChannel,
     role: ProbeRole?,
     duct: AirDuct?,
+    expanded: Boolean,
+    onToggle: () -> Unit,
     onRoleChange: (ProbeRole) -> Unit,
     onDuctChange: (AirDuct) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
     var ductOpen by remember { mutableStateOf(false) }
+    var roleOpen by remember { mutableStateOf(false) }
 
     // Roolit rajataan kanavan tyypin mukaan.
     val options = ProbeRole.entries.filter { it == ProbeRole.None || it.kind == channel.kind }
@@ -785,9 +921,14 @@ private fun ChannelRow(
             .clip(RoundedCornerShape(12.dp))
             .background(R1Colors.BgMuted)
             .border(1.dp, R1Colors.Border, RoundedCornerShape(12.dp))
-            .padding(12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -802,49 +943,62 @@ private fun ChannelRow(
                         color = R1Colors.TextSecondary,
                     )
                 }
-                if (role != null && role != ProbeRole.None) {
-                    Text(
-                        "Rooli: ${role.label}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = R1Colors.TextSubtle,
-                    )
-                }
+                Text(
+                    if (role != null && role != ProbeRole.None) {
+                        "Rooli: ${role.label}"
+                    } else {
+                        "Rooli: ei valittu"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.TextSubtle,
+                )
             }
 
-            ExposedDropdownMenuBox(
-                expanded = expanded,
-                onExpandedChange = { expanded = it },
+            Text(
+                if (expanded) "▲" else "▼",
+                style = MaterialTheme.typography.bodyMedium,
+                color = R1Colors.TextMuted,
+            )
+        }
+
+        if (!expanded) return@Column
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        ExposedDropdownMenuBox(
+            expanded = roleOpen,
+            onExpandedChange = { roleOpen = it },
+        ) {
+            OutlinedTextField(
+                value = role?.label ?: "Valitse rooli",
+                onValueChange = {},
+                readOnly = true,
+                singleLine = true,
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roleOpen) },
+                modifier = Modifier
+                    .width(280.dp)
+                    .menuAnchor(),
+            )
+            ExposedDropdownMenu(
+                expanded = roleOpen,
+                onDismissRequest = { roleOpen = false },
             ) {
-                OutlinedTextField(
-                    value = role?.label ?: "Valitse rooli",
-                    onValueChange = {},
-                    readOnly = true,
-                    singleLine = true,
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                    modifier = Modifier
-                        .width(230.dp)
-                        .menuAnchor(),
-                )
-                ExposedDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false },
-                ) {
-                    options.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.label) },
-                            onClick = {
-                                onRoleChange(option)
-                                expanded = false
-                            },
-                        )
-                    }
+                options.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option.label) },
+                        onClick = {
+                            onRoleChange(option)
+                            roleOpen = false
+                        },
+                    )
                 }
             }
         }
 
+        Spacer(modifier = Modifier.height(8.dp))
+
         // Ilmanvirtauksen mittauskohta: suunta, muoto ja aukon mitat.
         if (channel.kind == ChannelKind.Velocity) {
-            Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
                 onClick = { ductOpen = !ductOpen },
                 shape = RoundedCornerShape(6.dp),

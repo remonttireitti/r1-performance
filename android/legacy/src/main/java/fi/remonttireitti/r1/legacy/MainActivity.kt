@@ -102,6 +102,18 @@ class MainActivity : Activity() {
     /** Viimeksi piirrettyjen anturikanavien tunniste. */
     private var probeSignature: String = ""
 
+    /** Anturikanavien rivit (avain: `sarja#kanava`). */
+    private val probeRows = mutableMapOf<String, ProbeRowViews>()
+
+    /** Auki oleva anturirivi (avain: `sarja#kanava`). */
+    private var openProbeKey: String? = null
+
+    /** Estää roolivalitsimen alustavan valinnan tallentumisen. */
+    private var bindingRole = false
+
+    /** Testo Smart -osoitekenttä on auki käyttäjän pyynnöstä. */
+    private var testoFormOpen = false
+
     /** Asiakkaat, joille käyttäjä voi kirjoittaa raportteja. */
     private val syncedCustomers = mutableListOf<fi.remonttireitti.r1.data.R1Customer>()
 
@@ -121,6 +133,8 @@ class MainActivity : Activity() {
     private lateinit var passwordInput: EditText
     private lateinit var loginStatus: TextView
     private lateinit var testoHostInput: EditText
+    private lateinit var testoSourceForm: LinearLayout
+    private lateinit var testoSourceToggle: Button
     private lateinit var testoStatus: TextView
     private lateinit var powerStatus: TextView
     private lateinit var syncStatus: TextView
@@ -129,6 +143,10 @@ class MainActivity : Activity() {
     private lateinit var coolingValue: TextView
     private lateinit var electricalValue: TextView
     private lateinit var airCapacityValue: TextView
+    private lateinit var condCapacityValue: TextView
+    private lateinit var humidityValue: TextView
+    private lateinit var sideCopValue: TextView
+    private lateinit var capacityMethod: TextView
     private lateinit var superheatValue: TextView
     private lateinit var refrigerantValue: TextView
     private lateinit var warnings: TextView
@@ -188,6 +206,8 @@ class MainActivity : Activity() {
         passwordInput = findViewById(R.id.passwordInput)
         loginStatus = findViewById(R.id.loginStatus)
         testoHostInput = findViewById(R.id.testoHostInput)
+        testoSourceForm = findViewById(R.id.testoSourceForm)
+        testoSourceToggle = findViewById(R.id.testoSourceToggle)
         testoStatus = findViewById(R.id.testoStatus)
         powerStatus = findViewById(R.id.powerStatus)
         syncStatus = findViewById(R.id.syncStatus)
@@ -196,6 +216,10 @@ class MainActivity : Activity() {
         coolingValue = findViewById(R.id.coolingValue)
         electricalValue = findViewById(R.id.electricalValue)
         airCapacityValue = findViewById(R.id.airCapacityValue)
+        condCapacityValue = findViewById(R.id.condCapacityValue)
+        humidityValue = findViewById(R.id.humidityValue)
+        sideCopValue = findViewById(R.id.sideCopValue)
+        capacityMethod = findViewById(R.id.capacityMethod)
         superheatValue = findViewById(R.id.superheatValue)
         refrigerantValue = findViewById(R.id.refrigerantValue)
         warnings = findViewById(R.id.warnings)
@@ -240,12 +264,19 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.testoConnectButton).setOnClickListener {
             prefs.testoHost = testoHostInput.text.toString().trim()
             testo.setManualHost(prefs.testoHost)
+            testoFormOpen = false
             refreshStatus()
         }
         findViewById<Button>(R.id.testoAutoButton).setOnClickListener {
             prefs.testoHost = null
             testoHostInput.setText("")
             testo.setManualHost(null)
+            testoFormOpen = false
+            refreshStatus()
+        }
+        // Yhdistettynä osoitekenttä on piilossa; tällä se avataan uudelleen.
+        testoSourceToggle.setOnClickListener {
+            testoFormOpen = true
             refreshStatus()
         }
         startButton.setOnClickListener {
@@ -718,6 +749,8 @@ class MainActivity : Activity() {
                 ),
                 supplyPhaseUsesThreeMeters = state.supplyPhase.usesThreeMeters,
                 charge = state.scale,
+                evapCapacityKw = state.evapCapacityKw,
+                condCapacityKw = state.condCapacityKw,
             ),
             calculated = R1PayloadMapper.buildCalculated(state.cop),
         )
@@ -765,17 +798,28 @@ class MainActivity : Activity() {
      * Jokainen Testo Smart -kanava on oma mittauksensa, joten roolit
      * annetaan kanavakohtaisesti. Roolivalikko rajataan kanavan tyypin
      * mukaan: paineanturiin ei voi valita lämpötilaroolia.
+     *
+     * Rivit ovat kompakteja: roolivalitsin ja ilmanvirtauksen mittauskohta
+     * näkyvät vain avatussa rivissä, ja vain yksi rivi kerrallaan on auki.
+     * Arvot päivittyvät ilman että listaa rakennetaan uudelleen.
      */
     private fun renderProbes(probes: List<TestoLiveParser.ProbeChannel>) {
-        // Anturilista rakennetaan vain kanavien muuttuessa, muuten
-        // kirjoitettavat kentät (aukon mitat) hyppäisivät käsityön alla.
         val signature = probes.joinToString("|") { probe ->
             probe.serial + ":" + probe.channels.joinToString(",") { it.name }
         }
-        if (signature == probeSignature) return
-        probeSignature = signature
+        if (signature != probeSignature) {
+            probeSignature = signature
+            buildProbeRows(probes)
+        }
+        updateProbeValues(probes)
+    }
 
+    /** Rakentaa anturirivit ja niiden asetukset. */
+    private fun buildProbeRows(probes: List<TestoLiveParser.ProbeChannel>) {
         probeContainer.removeAllViews()
+        probeRows.clear()
+        openProbeKey = null
+
         if (probes.isEmpty()) {
             probeHint.visibility = View.VISIBLE
             return
@@ -792,16 +836,54 @@ class MainActivity : Activity() {
                     setPadding(12, 8, 8, 8)
                 }
 
-                val label = TextView(this).apply {
-                    text = "${probe.deviceId} · ${channel.name}\n${channel.format(2)}"
+                val texts = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setOnClickListener { toggleProbeRow(key) }
+                }
+                val title = TextView(this).apply {
+                    text = "${probe.deviceId} · ${channel.name}"
                     textSize = 13f
                     setTextColor(color(R.color.r1_text))
+                }
+                val value = TextView(this).apply {
+                    text = channel.format(2)
+                    textSize = 15f
+                    setTextColor(color(R.color.r1_primary))
+                }
+                val roleText = TextView(this).apply {
+                    textSize = 11f
+                    setTextColor(color(R.color.r1_text_muted))
+                }
+                texts.addView(title)
+                texts.addView(value)
+                texts.addView(roleText)
+                row.addView(
+                    texts,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+                )
+
+                val chevron = TextView(this).apply {
+                    text = "▼"
+                    textSize = 14f
+                    setTextColor(color(R.color.r1_text_muted))
                     gravity = android.view.Gravity.CENTER_VERTICAL
+                    setOnClickListener { toggleProbeRow(key) }
                 }
                 row.addView(
-                    label,
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f),
+                    chevron,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ),
                 )
+
+                // Rooli ja mittauskohta näkyvät vain avatussa rivissä.
+                val details = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundResource(R.drawable.r1_probe_row)
+                    setPadding(12, 6, 8, 8)
+                    visibility = View.GONE
+                }
 
                 val spinner = Spinner(this).apply {
                     setBackgroundResource(R.drawable.r1_input)
@@ -813,7 +895,9 @@ class MainActivity : Activity() {
 
                 val current = probeRoles[key]
                 val index = options.indexOfFirst { it == current }
+                bindingRole = true
                 spinner.setSelection(if (index >= 0) index else 0)
+                bindingRole = false
 
                 spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                     override fun onItemSelected(
@@ -822,17 +906,27 @@ class MainActivity : Activity() {
                         position: Int,
                         id: Long,
                     ) {
+                        if (bindingRole) return
                         val role = options[position]
+                        // Ohitetaan valinnat, jotka eivät muuta roolia
+                        // (spinneri ilmoittaa myös alustavan valinnan).
+                        val current = probeRoles[key]
+                        if (current == role) return
+                        if (current == null && role == ProbeRole.None) return
                         probeRoles[key] = role
                         prefs.saveChannelRole(key, role.name)
+                        roleText.text = roleLabel(role)
                         applyLiveData()
                     }
 
                     override fun onNothingSelected(parent: AdapterView<*>?) = Unit
                 }
-                row.addView(
+                details.addView(
                     spinner,
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ),
                 )
 
                 probeContainer.addView(
@@ -842,14 +936,60 @@ class MainActivity : Activity() {
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                     ),
                 )
+                probeContainer.addView(
+                    details,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
 
                 // Ilmanvirtauksen mittauskohta: suunta, muoto ja aukon mitat.
                 if (channel.kind == ChannelKind.Velocity) {
-                    probeContainer.addView(buildDuctRow(key))
+                    details.addView(buildDuctRow(key))
                 }
+
+                probeRows[key] = ProbeRowViews(value, roleText, chevron, details)
+                roleText.text = roleLabel(current)
             }
         }
     }
+
+    /** Päivittää rivien live-arvot ja roolit ilman listan uudelleenrakennusta. */
+    private fun updateProbeValues(probes: List<TestoLiveParser.ProbeChannel>) {
+        for (probe in probes) {
+            for (channel in probe.channels) {
+                val key = TestoChannelKeys.key(probe.serial, channel.name)
+                val views = probeRows[key] ?: continue
+                views.value.text = channel.format(2)
+                views.role.text = roleLabel(probeRoles[key])
+            }
+        }
+    }
+
+    /** Avaa tai sulkee rivin; vain yksi rivi kerrallaan on auki. */
+    private fun toggleProbeRow(key: String) {
+        openProbeKey = if (openProbeKey == key) null else key
+        probeRows.forEach { (rowKey, views) ->
+            val open = rowKey == openProbeKey
+            views.details.visibility = if (open) View.VISIBLE else View.GONE
+            views.chevron.text = if (open) "▲" else "▼"
+        }
+    }
+
+    /** Roolin teksti rivin näkymässä. */
+    private fun roleLabel(role: ProbeRole?): String = when {
+        role == null || role == ProbeRole.None -> "Rooli: ei valittu"
+        else -> "Rooli: ${role.label}"
+    }
+
+    /** Yksi anturikanavan rivi ja sen avattavat asetukset. */
+    private class ProbeRowViews(
+        val value: TextView,
+        val role: TextView,
+        val chevron: TextView,
+        val details: LinearLayout,
+    )
 
     /** Ilmanvirtauksen mittauskohtan rivi (suunta, muoto, mitat). */
     private fun buildDuctRow(key: String): LinearLayout {
@@ -1122,6 +1262,12 @@ class MainActivity : Activity() {
             },
         )
 
+        // Yhdistettynä näytetään vain tila ja "Vaihda lähde" -nappi.
+        val showSourceForm = !testoOk || testoFormOpen
+        testoSourceForm.visibility = if (showSourceForm) View.VISIBLE else View.GONE
+        testoSourceToggle.visibility =
+            if (testoOk && !testoFormOpen) View.VISIBLE else View.GONE
+
         val powerState = powerMeter.state.value
         powerStatus.text = if (powerState is PowerMeterUdpClient.State.Connected) {
             val reading = powerState.reading
@@ -1154,6 +1300,20 @@ class MainActivity : Activity() {
         coolingValue.text = cop?.coolingCapacityKw?.let { format(it, 2) } ?: "-"
         electricalValue.text = cop?.electricalPowerKw?.let { format(it, 3) } ?: "-"
         airCapacityValue.text = engineState?.evapCapacityKw?.let { format(it, 2) } ?: "-"
+        condCapacityValue.text = engineState?.condCapacityKw?.let { format(it, 2) } ?: "-"
+        sideCopValue.text = engineState?.sideCop?.let { format(it, 2) } ?: "-"
+        humidityValue.text = engineState?.let { state ->
+            val humidity = state.sensors.evapAirInHumidityPct
+                ?: state.sensors.humidityPct
+                ?: state.sensors.condAirInHumidityPct
+            humidity?.let { format(it, 0) }
+        } ?: "-"
+
+        // Näytetään käyttäjälle, miten ilmapuolen tehot laskettiin.
+        capacityMethod.text = listOfNotNull(
+            engineState?.evapCapacityMethod?.let { "Höyrystin: $it" },
+            engineState?.condCapacityMethod?.let { "Lauhdutin: $it" },
+        ).joinToString(" · ")
         superheatValue.text = cop?.let {
             val sh = it.superheatK?.let { v -> format(v, 1) } ?: "-"
             val sc = it.subcoolingK?.let { v -> format(v, 1) } ?: "-"
@@ -1176,6 +1336,7 @@ class MainActivity : Activity() {
             append("Lähde: ${engineState?.electricalSource?.label ?: "-"}")
             append(" · Sähköteho: ${format(engineState?.electrical?.effectivePowerKw(false) ?: 0.0, 3)} kW")
             engineState?.evapCapacityKw?.let { append(" · Ilmapuolen teho: ${format(it, 2)} kW") }
+            engineState?.condCapacityKw?.let { append(" · Lauhdutin: ${format(it, 2)} kW") }
             engineState?.sideCop?.let { append(" · Ilmapuolen COP: ${format(it, 2)}") }
         }
 

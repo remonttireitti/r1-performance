@@ -140,8 +140,17 @@ data class AppState(
     /** Lauhdutinpuolen lämpöteho, kW. */
     val condCapacityKw: Double? = null,
 
+    /** Höyrystinpuolen tehon laskentamenetelmä (esim. "märä ilma (entalpia)"). */
+    val evapCapacityMethod: String? = null,
+
+    /** Lauhdutinpuolen tehon laskentamenetelmä. */
+    val condCapacityMethod: String? = null,
+
     /** COP ilma-/vesipuolen lämpötehosta. */
     val sideCop: Double? = null,
+
+    /** Lauhdutinpuolen lämmönluovutus sähkötehoa kohden. */
+    val condSideCop: Double? = null,
 
     val pendingUpload: Int = 0,
     val lastSyncAt: Instant? = null,
@@ -544,6 +553,8 @@ class MeasurementViewModel(
                 },
                 supplyPhaseUsesThreeMeters = engine.state.value.supplyPhase.usesThreeMeters,
                 charge = engine.state.value.scale,
+                evapCapacityKw = engine.state.value.evapCapacityKw,
+                condCapacityKw = engine.state.value.condCapacityKw,
             ),
             calculated = R1PayloadMapper.buildCalculated(engine.state.value.cop),
         )
@@ -675,7 +686,10 @@ class MeasurementViewModel(
             cop = engineState.cop,
             evapCapacityKw = engineState.evapCapacityKw,
             condCapacityKw = engineState.condCapacityKw,
+            evapCapacityMethod = engineState.evapCapacityMethod,
+            condCapacityMethod = engineState.condCapacityMethod,
             sideCop = engineState.sideCop,
+            condSideCop = engineState.condSideCop,
             scale = engineState.scale,
         )
     }

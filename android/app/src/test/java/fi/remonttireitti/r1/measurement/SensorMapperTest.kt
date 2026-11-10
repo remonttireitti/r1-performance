@@ -112,4 +112,77 @@ class SensorMapperTest {
         val capacity = AirflowCapacity.waterCapacityKw(10.0, 5.0)
         assertEquals(3.48, capacity, 0.02)
     }
+
+    @Test
+    fun `air side humidity roles are mapped to their own fields`() {
+        val humidityProbes = TestoLiveParser.parse(
+            """
+            {
+              "4": {"DeviceId":"T605i","Serial":"4","Humidity":"55%"},
+              "5": {"DeviceId":"T605i","Serial":"5","Humidity":"42%"},
+              "6": {"DeviceId":"T605i","Serial":"6","Humidity":"60%"},
+              "7": {"DeviceId":"T605i","Serial":"7","Humidity":"48%"}
+            }
+            """.trimIndent(),
+        ).probes
+
+        val roles = mapOf(
+            TestoChannelKeys.key("4", "Humidity") to ProbeRole.EvapAirInHumidity,
+            TestoChannelKeys.key("5", "Humidity") to ProbeRole.EvapAirOutHumidity,
+            TestoChannelKeys.key("6", "Humidity") to ProbeRole.CondAirInHumidity,
+            TestoChannelKeys.key("7", "Humidity") to ProbeRole.CondAirOutHumidity,
+        )
+
+        val snapshot = SensorMapper.map(humidityProbes, roles)
+
+        assertEquals(55.0, snapshot.evapAirInHumidityPct!!, 1e-9)
+        assertEquals(42.0, snapshot.evapAirOutHumidityPct!!, 1e-9)
+        assertEquals(60.0, snapshot.condAirInHumidityPct!!, 1e-9)
+        assertEquals(48.0, snapshot.condAirOutHumidityPct!!, 1e-9)
+        // Yleinen kosteusrooli täyttää vain yleisen kentän.
+        assertNull(snapshot.humidityPct)
+    }
+
+    @Test
+    fun `air side dew point roles are mapped to their own fields`() {
+        val dewPointProbes = TestoLiveParser.parse(
+            """
+            {
+              "4": {"DeviceId":"T605i","Serial":"4","DewPoint":"9,5°C"},
+              "5": {"DeviceId":"T605i","Serial":"5","DewPoint":"3,2°C"},
+              "6": {"DeviceId":"T605i","Serial":"6","DewPoint":"12,0°C"},
+              "7": {"DeviceId":"T605i","Serial":"7","DewPoint":"18,4°C"}
+            }
+            """.trimIndent(),
+        ).probes
+
+        val roles = mapOf(
+            TestoChannelKeys.key("4", "DewPoint") to ProbeRole.EvapAirInDewPoint,
+            TestoChannelKeys.key("5", "DewPoint") to ProbeRole.EvapAirOutDewPoint,
+            TestoChannelKeys.key("6", "DewPoint") to ProbeRole.CondAirInDewPoint,
+            TestoChannelKeys.key("7", "DewPoint") to ProbeRole.CondAirOutDewPoint,
+        )
+
+        val snapshot = SensorMapper.map(dewPointProbes, roles)
+
+        assertEquals(9.5, snapshot.evapAirInDewPointC!!, 1e-9)
+        assertEquals(3.2, snapshot.evapAirOutDewPointC!!, 1e-9)
+        assertEquals(12.0, snapshot.condAirInDewPointC!!, 1e-9)
+        assertEquals(18.4, snapshot.condAirOutDewPointC!!, 1e-9)
+        assertNull(snapshot.dewPointC)
+    }
+
+    @Test
+    fun `general humidity role still fills the common field`() {
+        val humidityProbes = TestoLiveParser.parse(
+            """
+            {"4": {"DeviceId":"T605i","Serial":"4","Humidity":"55%"}}
+            """.trimIndent(),
+        ).probes
+
+        val snapshot = SensorMapper.map(humidityProbes, emptyMap())
+
+        assertEquals(55.0, snapshot.humidityPct!!, 1e-9)
+        assertNull(snapshot.evapAirInHumidityPct)
+    }
 }
