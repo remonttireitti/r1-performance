@@ -385,18 +385,8 @@ class SupabaseClient(
                 firmwareVersion = deviceIdentity.firmwareVersion,
                 readings = readings,
             )
-            val body = supabaseJson.encodeToString(IngestRequest.serializer(), payload)
 
-            val response = request(
-                method = "POST",
-                path = "/functions/v1/r1-monitor-ingest",
-                headers = mapOf(
-                    "apikey" to anonKey,
-                    "x-device-key" to deviceKey,
-                    "Content-Type" to jsonMediaType,
-                ),
-                body = body,
-            )
+            val response = postIngest(deviceKey, payload)
 
             if (response.code !in 200..299) {
                 throw SupabaseException(
@@ -406,6 +396,50 @@ class SupabaseClient(
             }
             supabaseJson.decodeFromString(IngestResponse.serializer(), response.body)
         }
+    }
+
+    /**
+     * Lähettää sydämentyksen: laite on käynnissä, mutta ei mittaa.
+     *
+     * Sydäntyksessä päivittyy vain laitteen "viimeisin yhteys" - mittauksia ei
+     * tallenneta lainkaan. Näin laite näkyy verkko-UI:ssa yhdistettynä myös
+     * silloin, kun mittausta ei ole käynnissä, ja käyttäjä näkee trendit
+     * suoraan live-antureista.
+     *
+     * @param deviceKey laitteen rekisteröinnissä saatu avain
+     */
+    suspend fun sendHeartbeat(deviceKey: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = IngestRequest(
+                hardwareId = deviceIdentity.hardwareId,
+                firmwareVersion = deviceIdentity.firmwareVersion,
+                readings = emptyList(),
+            )
+
+            val response = postIngest(deviceKey, payload)
+
+            if (response.code !in 200..299) {
+                throw SupabaseException(
+                    translateIngestError(response.body, response.code),
+                    response.code,
+                )
+            }
+        }
+    }
+
+    /** Lähettää ingest-pyynnön bc-smartapin reunatoimintoon. */
+    private fun postIngest(deviceKey: String, payload: IngestRequest): HttpResult {
+        val body = supabaseJson.encodeToString(IngestRequest.serializer(), payload)
+        return request(
+            method = "POST",
+            path = "/functions/v1/r1-monitor-ingest",
+            headers = mapOf(
+                "apikey" to anonKey,
+                "x-device-key" to deviceKey,
+                "Content-Type" to jsonMediaType,
+            ),
+            body = body,
+        )
     }
 
     /** Kääntää Supabase-virheen suomalaiseksi. */

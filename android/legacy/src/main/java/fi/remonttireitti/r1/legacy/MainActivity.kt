@@ -39,6 +39,7 @@ import fi.remonttireitti.r1.measurement.MeasurementEngine
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.SensorMapper
 import fi.remonttireitti.r1.measurement.SensorSnapshot
+import fi.remonttireitti.r1.measurement.SensorStatus
 import fi.remonttireitti.r1.measurement.SupplyPhase
 import fi.remonttireitti.r1.measurement.TrendChartCopy
 import fi.remonttireitti.r1.measurement.TrendMetric
@@ -116,6 +117,15 @@ class MainActivity : Activity() {
 
     private var syncJob: Job? = null
     private var measuring = false
+
+    /** Sydänmentys: pitää laitteen yhteydessä myös ilman mittausta. */
+    private var heartbeatJob: Job? = null
+
+    /** Onko ESP32-mittasalkku yhteydessä. */
+    private var powerConnected = false
+
+    /** Milloin laite viimeksi ilmoitti olevansa käynnissä (sydänmentys). */
+    private var lastHeartbeatAt = 0L
 
     /** Anturikanavien roolit (avain: `sarja#kanava`). */
     private val probeRoles = mutableMapOf<String, ProbeRole>()
@@ -674,6 +684,11 @@ class MainActivity : Activity() {
      */
     private fun switchUser() {
         prefs.clearAuth()
+        // Sydänmentys ja live-lähetys loppuvat, jotta laite ei jää
+        // lähettämään edellisen käyttäjän lukuja.
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+        stopMeasurement()
         loginPanel.visibility = View.VISIBLE
         loginStatus.text = "Kirjaudu bc-smartappiin"
         pill(loginStatus, Tone.NEUTRAL)
@@ -749,7 +764,10 @@ class MainActivity : Activity() {
         scope.launch {
             powerMeter.state.collect { state ->
                 if (state is PowerMeterUdpClient.State.Connected) {
+                    powerConnected = true
                     engine?.updateElectrical(state.reading)
+                } else {
+                    powerConnected = false
                 }
                 refreshStatus()
             }
@@ -851,7 +869,23 @@ class MainActivity : Activity() {
             syncCustomers(accessToken)
             refreshUserCard()
             refreshStatus()
+            // Laite alkaa lähettää live-arvoja ja pitää yhteyttä yllä.
+            startHeartbeatLoop()
+            autoStartLiveTracking()
         }
+    }
+
+    /**
+     * Käynnistää live-seurannan, jos laite on rekisteröity.
+     *
+     * Trendit verkkosivulla tulevat suoraan laitteesta, joten lähetys ei
+     * riippu siitä, onko käyttäjä ehtinyt painaa "Aloita mittaus".
+     */
+    private fun autoStartLiveTracking() {
+        if (!hasSession()) return
+        if (prefs.deviceKey.isNullOrBlank()) return
+        if (measuring) return
+        startMeasurement()
     }
 
     // ------------------------------------------------------------ mittaus
@@ -906,6 +940,9 @@ class MainActivity : Activity() {
 
     /** Muodostaa näytteen ja lähettää sen pilveen. */
     private fun flushSample() {
+        // Kirjautumattoman laitteen dataa ei lähetetä.
+        if (!hasSession()) return
+
         // Ilman laitteen avainta näytettä ei voi lähettää. Syy näytetään
         // käyttäjälle, jotta ongelma ei jää arvailuun.
         val deviceKey = prefs.deviceKey
@@ -929,6 +966,13 @@ class MainActivity : Activity() {
                 charge = state.scale,
                 evapCapacityKw = state.evapCapacityKw,
                 condCapacityKw = state.condCapacityKw,
+                statusFields = SensorStatus.buildStatusFields(
+                    channelRoles = probeRoles,
+                    sensors = state.sensors,
+                    electricalConnected = powerConnected,
+                    electricalEnabled = powerConnected ||
+                        state.electricalSource == ElectricalSource.Esp32,
+                ),
             ),
             calculated = R1PayloadMapper.buildCalculated(state.cop),
         )
@@ -977,6 +1021,46 @@ class MainActivity : Activity() {
             refreshUserCard()
         }
         return true
+    }
+
+    // ---------------------------------------------------------- sydänmentys
+
+    /**
+     * Lähettää sydämentyksen 45 sekunnin välein.
+     *
+     * Sydäntyksessä laite vain ilmoittaa olevansa käynnissä: mittauksia ei
+     * tallenneta. Näin laitteen "viimeisin yhteys" pysyy tuoreena ja
+     * verkko-UI näyttää laitteen yhdistettynä myös ilman mittausta.
+     */
+    private fun startHeartbeatLoop() {
+        heartbeatJob?.cancel()
+        heartbeatJob = scope.launch {
+            while (isActive) {
+                sendHeartbeat()
+                delay(HEARTBEAT_INTERVAL_MS)
+            }
+        }
+    }
+
+    /**
+     * Lähettää yhden sydämentyksen.
+     *
+     * @return true, jos yhteys onnistui
+     */
+    private suspend fun sendHeartbeat(): Boolean {
+        if (!hasSession()) return false
+        val deviceKey = prefs.deviceKey
+        if (deviceKey.isNullOrBlank()) return false
+
+        var result = supabase.sendHeartbeat(deviceKey)
+        if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
+            result = supabase.sendHeartbeat(prefs.deviceKey ?: deviceKey)
+        }
+        return result.isSuccess.also { ok ->
+            if (ok) {
+                lastHeartbeatAt = System.currentTimeMillis()
+            }
+        }
     }
 
     // ------------------------------------------------------------ anturit
@@ -1498,7 +1582,11 @@ class MainActivity : Activity() {
         )
 
         if (!measuring && syncStatus.text.isNullOrBlank()) {
-            syncStatus.text = "Ei mittausta käynnissä"
+            syncStatus.text = if (lastHeartbeatAt > 0L) {
+                "Yhteys bc-smartappiin: ${formatClock(lastHeartbeatAt)}"
+            } else {
+                "Ei mittausta käynnissä"
+            }
         }
         pill(syncStatus, if (syncStatus.text.startsWith("Synkki epäonnistui")) Tone.BAD else Tone.NEUTRAL)
 
@@ -1608,8 +1696,15 @@ class MainActivity : Activity() {
     private fun format(value: Double, decimals: Int): String =
         String.format(Locale.US, "%.${decimals}f", value)
 
+    /** Muotoilee kellonajan muotoon HH:mm:ss. */
+    private fun formatClock(millis: Long): String =
+        java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date(millis))
+
     private companion object {
         /** Synkkitävyys millisekunteina. */
         const val SYNC_INTERVAL_MS = 10_000L
+
+        /** Sydämentyksen väli millisekunteina. */
+        const val HEARTBEAT_INTERVAL_MS = 45_000L
     }
 }

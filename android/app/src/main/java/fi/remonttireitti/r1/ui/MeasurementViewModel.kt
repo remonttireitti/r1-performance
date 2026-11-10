@@ -27,6 +27,7 @@ import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ScaleState
 import fi.remonttireitti.r1.measurement.SensorMapper
 import fi.remonttireitti.r1.measurement.SensorSnapshot
+import fi.remonttireitti.r1.measurement.SensorStatus
 import fi.remonttireitti.r1.measurement.SupplyPhase
 import fi.remonttireitti.r1.measurement.hasData
 import fi.remonttireitti.r1.power.PowerMeterUdpClient
@@ -45,6 +46,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.util.UUID
@@ -190,6 +192,12 @@ data class AppState(
     /** Onko yhteys bc-smartappiin (pilvipalvelu tavoitettavissa). */
     val cloudConnected: Boolean = false,
 
+    /** Milloin laite viimeksi ilmoitti olevansa käynnissä (sydänmentys). */
+    val lastHeartbeatAt: Instant? = null,
+
+    /** Sydämentyksen virhe (näytetään käyttäjälle). */
+    val heartbeatError: String? = null,
+
     /** Laitteen tunnukset (näytetään käyttöliittymässä). */
     val hardwareId: String = "",
     val deviceName: String = "",
@@ -269,6 +277,9 @@ class MeasurementViewModel(
     private var sensorJob: Job? = null
     private var historyJob: Job? = null
     private var statusJob: Job? = null
+
+    /** Sydänmentys: pitää laitteen yhteydessä myös ilman mittausta. */
+    private var heartbeatJob: Job? = null
 
     /** Testo Smart -yhteyden tila (viimeisin data ja katkokset). */
     private val testoConnection = TestoConnectionState()
@@ -350,6 +361,24 @@ class MeasurementViewModel(
                 )
             }
         }
+
+        // Sydänmentys pitää laitteen näkyvissä verkko-UI:ssa, ja live-lähetys
+        // tuo verkkosivun trendit suoraan antureista.
+        startHeartbeatLoop()
+        autoStartLiveTracking()
+    }
+
+    /**
+     * Käynnistää live-seurannan, jos laite on rekisteröity.
+     *
+     * Trendit verkkosivulla tulevat suoraan laitteesta, joten lähetys ei
+     * riippu siitä, onko käyttäjä ehtinyt painaa "Aloita mittaus".
+     */
+    private suspend fun autoStartLiveTracking() {
+        if (!_state.value.loggedIn) return
+        if (deviceStore.deviceKey().isNullOrBlank()) return
+        if (_state.value.measuring) return
+        startMeasurement()
     }
 
     /**
@@ -377,6 +406,10 @@ class MeasurementViewModel(
                         companyId = profile?.companyId,
                         force = true,
                     )
+                    // Kirjautumisen jälkeen laite alkaa lähettää live-arvoja
+                    // ja pitää yhteyttä yllä sydäntyksellä.
+                    startHeartbeatLoop()
+                    autoStartLiveTracking()
                 }
                 .onFailure { error ->
                     _state.value = _state.value.copy(
@@ -396,12 +429,21 @@ class MeasurementViewModel(
     fun logout() {
         viewModelScope.launch {
             deviceStore.clearAuth()
+            // Sydänmentys ja live-lähetys loppuvat, jotta laite ei jää
+            // lähettämään edellisen käyttäjän lukuja.
+            heartbeatJob?.cancel()
+            heartbeatJob = null
+            stopMeasurement()
             _state.value = _state.value.copy(
                 loggedIn = false,
                 userEmail = null,
                 customers = emptyList(),
                 deviceScope = "",
                 sessionMessage = null,
+                syncError = null,
+                cloudConnected = false,
+                lastHeartbeatAt = null,
+                heartbeatError = null,
             )
         }
     }
@@ -727,6 +769,9 @@ class MeasurementViewModel(
 
     /** Lähettää jonossa olevat näytteet. */
     private suspend fun flushPending() {
+        // Kirjautumattoman laitteen dataa ei lähetetä.
+        if (!_state.value.loggedIn) return
+
         // Ilman laitteen avainta näytteitä ei voi lähettää. Tämä näytetään
         // käyttäjälle, jotta syy ei jää arvailuun.
         val deviceKey = deviceStore.deviceKey()
@@ -752,20 +797,28 @@ class MeasurementViewModel(
         }
 
         val sample = engine.buildSample() ?: return
+        val engineState = engine.state.value
         val reading = R1Reading(
             sampleId = "${deviceIdentity.hardwareId}-${sample.recordedAt}",
             recordedAt = sample.recordedAt,
             payload = R1PayloadMapper.buildPayload(
-                sensors = engine.state.value.sensors,
-                electricalPowerKw = engine.state.value.electrical?.let {
-                    it.effectivePowerKw(engine.state.value.supplyPhase.usesThreeMeters)
+                sensors = engineState.sensors,
+                electricalPowerKw = engineState.electrical?.let {
+                    it.effectivePowerKw(engineState.supplyPhase.usesThreeMeters)
                 },
-                supplyPhaseUsesThreeMeters = engine.state.value.supplyPhase.usesThreeMeters,
-                charge = engine.state.value.scale,
-                evapCapacityKw = engine.state.value.evapCapacityKw,
-                condCapacityKw = engine.state.value.condCapacityKw,
+                supplyPhaseUsesThreeMeters = engineState.supplyPhase.usesThreeMeters,
+                charge = engineState.scale,
+                evapCapacityKw = engineState.evapCapacityKw,
+                condCapacityKw = engineState.condCapacityKw,
+                statusFields = SensorStatus.buildStatusFields(
+                    channelRoles = _state.value.channelRoles,
+                    sensors = engineState.sensors,
+                    electricalConnected = _state.value.powerConnected,
+                    electricalEnabled = _state.value.powerConnected ||
+                        engineState.electricalSource == ElectricalSource.Esp32,
+                ),
             ),
-            calculated = R1PayloadMapper.buildCalculated(engine.state.value.cop),
+            calculated = R1PayloadMapper.buildCalculated(engineState.cop),
         )
 
         var result = supabase.ingest(deviceKey, listOf(reading))
@@ -829,6 +882,69 @@ class MeasurementViewModel(
      */
     private fun isDeviceKeyRejected(error: Throwable?): Boolean =
         (error as? SupabaseException)?.code == 401
+
+    // ------------------------------------------------------------ sydänmentys
+
+    /**
+     * Lähettää sydämentyksen 45 sekunnin välein.
+     *
+     * Sydäntyksessä laite vain ilmoittaa olevansa käynnissä: mittauksia ei
+     * tallenneta. Näin laitteen "viimeisin yhteys" pysyy tuoreena ja
+     * verkko-UI näyttää laitteen yhdistettynä myös ilman mittausta.
+     */
+    private fun startHeartbeatLoop() {
+        heartbeatJob?.cancel()
+        heartbeatJob = viewModelScope.launch {
+            while (isActive) {
+                sendHeartbeat()
+                delay(HEARTBEAT_INTERVAL_MS)
+            }
+        }
+    }
+
+    /**
+     * Lähettää yhden sydämentyksen.
+     *
+     * Virhe näytetään vain, jos viesti muuttuu, jottei käyttäjän näytöllä
+     * vilkkuvat ilmoitukset ärsytä.
+     */
+    private suspend fun sendHeartbeat() {
+        if (!_state.value.loggedIn) return
+
+        val deviceKey = deviceStore.deviceKey()
+        if (deviceKey.isNullOrBlank()) {
+            setHeartbeatError("Laite ei ole rekisteröity bc-smartappiin - kirjaudu uudelleen")
+            return
+        }
+
+        var result = supabase.sendHeartbeat(deviceKey)
+        if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
+            // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
+            result = supabase.sendHeartbeat(deviceStore.deviceKey() ?: deviceKey)
+        }
+
+        result
+            .onSuccess {
+                _state.value = _state.value.copy(
+                    cloudConnected = true,
+                    lastHeartbeatAt = Instant.now(),
+                    heartbeatError = null,
+                )
+            }
+            .onFailure { error ->
+                setHeartbeatError(error.message ?: "Yhteys bc-smartappiin epäonnistui")
+            }
+    }
+
+    /** Asettaa sydämentyksen virheen, jos viesti muuttui. */
+    private fun setHeartbeatError(message: String) {
+        val current = _state.value
+        if (current.heartbeatError == message) return
+        _state.value = current.copy(
+            cloudConnected = false,
+            heartbeatError = message,
+        )
+    }
 
     // --------------------------------------------------------- tietolähteet
 
@@ -1070,5 +1186,8 @@ class MeasurementViewModel(
 
         /** Yhteyden tilan päivitysväli millisekunteina. */
         private const val STATUS_INTERVAL_MS = 1_000L
+
+        /** Sydämentyksen väli millisekunteina. */
+        private const val HEARTBEAT_INTERVAL_MS = 45_000L
     }
 }

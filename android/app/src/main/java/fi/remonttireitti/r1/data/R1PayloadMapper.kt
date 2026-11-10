@@ -38,6 +38,7 @@ object R1PayloadMapper {
         charge: fi.remonttireitti.r1.measurement.ScaleState? = null,
         evapCapacityKw: Double? = null,
         condCapacityKw: Double? = null,
+        statusFields: Map<String, Double?> = emptyMap(),
     ): Map<String, Double?> = buildMap {
         put("p_low_barg", sensors.pLowBarG)
         put("p_high_barg", sensors.pHighBarG)
@@ -78,6 +79,9 @@ object R1PayloadMapper {
         put("scale_kg", charge?.weightKg)
         put("refrigerant_added_kg", charge?.addedKg)
         put("refrigerant_recovered_kg", charge?.recoveredKg)
+        // Anturien tila (_status_*): verkko-UI näyttää näistä, mitkä anturit
+        // ovat yhteydessä.
+        putAll(statusFields)
     }
 
     /**

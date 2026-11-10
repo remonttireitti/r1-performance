@@ -377,7 +377,10 @@ private fun DeviceInfoCard(
                 label = "bc-smartappi",
                 ok = state.cloudConnected,
                 detail = if (state.cloudConnected) {
-                    "Yhdistetty bc-smartappiin"
+                    buildString {
+                        append("Yhdistetty")
+                        state.lastHeartbeatAt?.let { append(" · ${formatTime(it)}") }
+                    }
                 } else {
                     "Ei yhdistetty bc-smartappiin"
                 },
@@ -386,6 +389,14 @@ private fun DeviceInfoCard(
             state.deviceError?.let { deviceError ->
                 Text(
                     deviceError,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.Danger,
+                )
+            }
+            // Sydämentyksen virhe: laite ei tavoita pilveä.
+            state.heartbeatError?.let { heartbeatError ->
+                Text(
+                    heartbeatError,
                     style = MaterialTheme.typography.labelSmall,
                     color = R1Colors.Danger,
                 )
@@ -503,10 +514,19 @@ private fun ConnectionPanel(
             )
             ConnectionTile(
                 title = "Synkki bc-smartappiin",
-                value = if (state.syncError != null) "Virhe" else "Kunnossa",
-                detail = state.lastSyncAt?.let { "Viimeisin ${formatTime(it)}" }
-                    ?: "Ei vielä lähetty",
-                ok = state.syncError == null && state.lastSyncAt != null,
+                value = if (state.cloudConnected) "Yhdistetty" else "Ei yhteyttä",
+                detail = buildString {
+                    val heartbeat = state.lastHeartbeatAt
+                    val sync = state.lastSyncAt
+                    when {
+                        heartbeat != null && sync != null ->
+                            append("Yhteys ${formatTime(heartbeat)} · mittaus ${formatTime(sync)}")
+                        heartbeat != null -> append("Yhteys ${formatTime(heartbeat)}")
+                        sync != null -> append("Mittaus ${formatTime(sync)}")
+                        else -> append("Odottaa yhteyttä")
+                    }
+                },
+                ok = state.cloudConnected,
                 modifier = Modifier.weight(1f),
             )
         }
