@@ -129,9 +129,34 @@ Supabase-parametrit ohitetaan buildissä:
 Ks. [`firmware/power_meter/README.md`](firmware/power_meter/README.md).
 
 - ESP32 Mini + 3 × PZEM-004T v3.0 (Modbus RTU, RS485-ketjutus)
-- Lähetys BLE:llä ja/tai UDP:lla
-- Asetukset `firmware/power_meter/config.h`:tiedostossa
-  (`PHASE_MODE` 1 tai 3 vaihe)
+- Lähetys **BLE:llä** (NimBLE) ja/tai **UDP:lla** WiFi-verkossa
+- Asetukset `firmware/power_meter/src/config.h`:tiedostossa
+  (`PHASE_MODE` 1 tai 3 vaihe, WiFi-verkkotiedot, UDP-osoite ja -portti)
+- Käännös: `cd firmware/power_meter; pio run -e esp32dev`
+
+## Tabletille asentaminen
+
+Release-APK allekirjoitetaan ja se voidaan asentaa suoraan:
+
+```bash
+cd android
+.\gradlew.bat assembleRelease
+# -> app/build/outputs/apk/release/app-release.apk
+```
+
+**Asennus USB:n kautta (Windows):**
+
+```bash
+adb devices                      # tabletin on oltava USB-debug-tilassa
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+**Asennus ilman USB:ta:** kopioi APK esimerkiksi USB-muistiin, avaa se
+tabletilla ja salli "asenna tuntemattomista lähteistä" -asetus.
+
+Tabletin on oltava **vaakanäytöllä** ja Testo Smart -sovelluksen on oltava
+käynnissä etualanalla, jotta anturitiedot ovat luettavissa.
+
 
 ## Työkalut
 

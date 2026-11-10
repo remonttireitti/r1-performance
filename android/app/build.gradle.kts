@@ -20,10 +20,23 @@ android {
         // Ohitettavissa: -PAPI_BASE_URL=https://api.example.com
         buildConfigField("String", "API_BASE_URL", "\"${project.findProperty("API_BASE_URL") ?: "http://10.0.2.2:8787"}\"")
 
-        // Supabase-projektin URL ja julkinen avain. Sama projekti kuin verkkosovelluksessa.
-        // Ohitettavissa: -PSUPABASE_URL=... -PSUPABASE_ANON_KEY=...
+        // Supabase-projektin URL ja julkinen avain. Sama projekti kuin
+        // bc-smartappin verkko-UI:ssa. Ohitettavissa:
+        // -PSUPABASE_URL=... -PSUPABASE_ANON_KEY=...
         buildConfigField("String", "SUPABASE_URL", "\"${project.findProperty("SUPABASE_URL") ?: "https://qvqmemeexberatbqxivw.supabase.co"}\"")
-        buildConfigField("String", "SUPABASE_ANON_KEY", "\"${project.findProperty("SUPABASE_ANON_KEY") ?: "sb_publishable_qvqmemeexberatbqxivw"}\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"${project.findProperty("SUPABASE_ANON_KEY") ?: "sb_publishable_Ljypp6-QPEgUWYpgeTEt_g_VeMh_HlD"}\"")
+    }
+
+    signingConfigs {
+        create("release") {
+            // Polku suhteessa projektin juuriin (android/), ei app/-kansioon.
+            storeFile = rootProject.file(
+                project.findProperty("RELEASE_STORE_FILE") as String? ?: "r1-release.keystore",
+            )
+            storePassword = project.findProperty("RELEASE_STORE_PASSWORD") as String? ?: "r1mittari2026"
+            keyAlias = (project.findProperty("RELEASE_KEY_ALIAS") as String?) ?: "r1"
+            keyPassword = project.findProperty("RELEASE_KEY_PASSWORD") as String? ?: "r1mittari2026"
+        }
     }
 
     buildTypes {
@@ -31,6 +44,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Allekirjoitusavain, jotta release-APK voidaan asentaa
+            // suoraan tabletille. Salasana ja alias ohitetaan
+            // -PRELEASE_STORE_PASSWORD / -PRELEASE_KEY_PASSWORD -parametreilla.
+            signingConfig = signingConfigs.getByName("release")
         }
         debug {
             applicationIdSuffix = ".debug"
