@@ -170,14 +170,24 @@ class TrendChartView @JvmOverloads constructor(
 
         val path = Path()
         series.forEachIndexed { index, (time, value) ->
-            val x = plotLeft + plotWidth * ((time - timeStart) / timeSpan).toFloat()
+            // Yksittäinen piste sijoitetaan keskelle, jotta kaavio ei näytä
+            // tyhjältä (sama kuin verkko-UI:ssa).
+            val x = if (series.size == 1) {
+                plotLeft + plotWidth / 2f
+            } else {
+                plotLeft + plotWidth * ((time - timeStart) / timeSpan).toFloat()
+            }
             val y = plotBottom - plotHeight * ((value - scale.min) / scale.span).toFloat()
             if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         canvas.drawPath(path, linePaint)
 
         series.forEach { (time, value) ->
-            val x = plotLeft + plotWidth * ((time - timeStart) / timeSpan).toFloat()
+            val x = if (series.size == 1) {
+                plotLeft + plotWidth / 2f
+            } else {
+                plotLeft + plotWidth * ((time - timeStart) / timeSpan).toFloat()
+            }
             val y = plotBottom - plotHeight * ((value - scale.min) / scale.span).toFloat()
             canvas.drawCircle(x, y, 4f * resources.displayMetrics.density, pointPaint)
         }
