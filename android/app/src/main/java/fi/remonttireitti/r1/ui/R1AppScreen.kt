@@ -147,6 +147,9 @@ fun R1AppScreen(
                             onStart = onStartMeasurement,
                             onStop = onStopMeasurement,
                         )
+                        // Käyrä heti mittaripaneelin alle - sama näkymä kuin
+                        // bc-smartappin verkko-UI:ssa (mittarit + kaavio).
+                        TrendChartCard(history = state.history)
                     }
                     AppTab.Sensors -> ProbePanel(
                         state = state,
@@ -228,7 +231,7 @@ private fun TopBar(state: AppState, tab: AppTab) {
         )
         Spacer(modifier = Modifier.width(8.dp))
         StatusChip(
-            label = if (state.testoConnected) "Testo yhdetetty" else "Testo ei yhteydessä",
+            label = "Testo · ${state.testoStatusText}",
             ok = state.testoConnected,
         )
     }
@@ -379,7 +382,8 @@ private fun DeviceInfoCard(state: AppState) {
                 label = "Testo Smart",
                 ok = state.testoConnected,
                 detail = buildString {
-                    append(state.testoHost ?: "ei yhteyttä")
+                    append(state.testoStatusText)
+                    state.testoHost?.let { append(" · $it") }
                     state.testoTransport?.let { append(" · $it") }
                 },
             )
@@ -439,12 +443,14 @@ private fun ConnectionPanel(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ConnectionTile(
                 title = "Testo Smart",
-                value = if (state.testoConnected) {
-                    "${state.testoProbes.size} anturia"
-                } else {
-                    "Ei yhteyttä"
-                },
-                detail = state.testoHost ?: "Odottaa yhteyttä",
+                value = state.testoStatusText,
+                detail = state.testoHost?.let { host ->
+                    if (state.testoProbes.isEmpty()) {
+                        host
+                    } else {
+                        "$host · ${state.testoProbes.size} anturia"
+                    }
+                } ?: "Odottaa yhteyttä",
                 ok = state.testoConnected,
                 modifier = Modifier.weight(1f),
             )
@@ -526,9 +532,9 @@ private fun TestoSourceBlock(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Yhdetetty",
+                        state.testoStatusText,
                         style = MaterialTheme.typography.titleSmall,
-                        color = R1Colors.Success,
+                        color = if (state.testoConnected) R1Colors.Success else R1Colors.Warning,
                     )
                     Text(
                         sourceLine,
@@ -727,6 +733,18 @@ private fun MeasurementPanel(
         }
 
         Spacer(modifier = Modifier.height(14.dp))
+
+        // Mittaus käynnistyy myös ilman anturidataa - käyttäjälle kerrotaan,
+        // ettei arvot päivity.
+        if (state.measuring && !state.hasSensorData) {
+            Text(
+                "Ei anturidataa - Testo Smart -yhteyttä ei ole. Mittaus käynnissä, " +
+                    "mutta arvot eivät päivity.",
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.Warning,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,

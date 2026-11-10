@@ -493,6 +493,98 @@
                     android:textColor="@color/r1_warn"
                     android:textSize="12sp" />
 
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="Käyrä"
+                    android:textColor="@color/r1_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/trendCoolingButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginRight="6dp"
+                            android:background="@drawable/r1_btn_secondary"
+                            android:minWidth="0dp"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:text="Jäähdytys"
+                            android:textColor="@color/r1_primary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/trendCopButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginRight="6dp"
+                            android:background="@drawable/r1_btn_secondary"
+                            android:minWidth="0dp"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:text="COP"
+                            android:textColor="@color/r1_primary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/trendEvapButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginRight="6dp"
+                            android:background="@drawable/r1_btn_secondary"
+                            android:minWidth="0dp"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:text="Höyrystin"
+                            android:textColor="@color/r1_primary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/trendCondButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginRight="6dp"
+                            android:background="@drawable/r1_btn_secondary"
+                            android:minWidth="0dp"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:text="Lauhdutin"
+                            android:textColor="@color/r1_primary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/trendElectricalButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/r1_btn_secondary"
+                            android:minWidth="0dp"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:text="Sähkö"
+                            android:textColor="@color/r1_primary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </HorizontalScrollView>
+
+                <fi.remonttireitti.r1.legacy.TrendChartView
+                    android:id="@+id/trendChart"
+                    android:layout_width="match_parent"
+                    android:layout_height="190dp"
+                    android:layout_marginTop="8dp" />
+
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"

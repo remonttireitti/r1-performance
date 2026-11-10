@@ -63,6 +63,9 @@ vaalealla sisällöllä ja selkeillä luvuilla**.
 - mittausnäkymän yläreunassa KPI-pillerit: COP, kylmäteho, sähköteho,
   ilmapuolen teho, ylikuuma/alijäähdytys ja kylmäaineen määrä sekä
   lauhdutinpuolen teho, ilman kosteus ja ilmapuolen COP
+- KPI-pillereiden alla **trendikaavio**: napit valitsevat mittarin
+  (Jäähdytys, COP, Höyrystin, Lauhdutin, Sähkö) ja käyrä täyttyy mittauksen
+  aikana
 - tilatekstit (yhteys, mittaus, synkki, raportin tulos) väreillä korostetuissa
   "pilleissä": vihreä = kunnossa, keltainen = varoitus, punainen = virhe
 - **Tallenna lukema** -nappi lähettää hetkellisen lukeman bc-smartappiin
@@ -74,7 +77,21 @@ vaalealla sisällöllä ja selkeillä luvuilla**.
   tilachipit (mittaus käynnissä / Testo yhdetetty)
 - paneelikortit, joissa sininen korostusviiva, ja KPI-tiilit, joissa
   lukeman väri kertoo COP:n tason
+- mittausnäkymässä KPI-tiilit ja niiden alla **trendikaavio** (Canvas),
+  jossa mittarin valinta omilla napeilla
 - kirjautumisnäkymä tumman taustan päällä
+
+**Yhteyden tila (molemmat versiot):**
+
+- tila perustuu viimeisimmän datan ikään, ei yksittäiseen virheeseen:
+  yhteys on voimassa, kunnes dataa ei ole saatu 15 sekuntiin
+- tilanäytössä kerrotaan myös datan ikä: "Yhdetetty · data 3 s sitten" tai
+  "Ei yhteyttä · viimeisin data 40 s sitten"
+- yksittäinen lukuvirhe ei kytke yhteyttä pois eikä poista antureita
+  listasta – käyttäjä näkee viimeisimmät kanavat ja arvot myös katkoksen
+  jälkeen
+- mittauksen voi käynnistää myös ilman Testo-yhteyttä: näytöllä kerrotaan
+  "ei anturidataa" -varoitus
 
 **Anturit eivät "heilu" päänäytöllä (molemmat versiot):**
 

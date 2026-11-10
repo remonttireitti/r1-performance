@@ -76,3 +76,19 @@ data class SensorSnapshot(
     /** akun taso, %. */
     val batteryPct: Double? = null,
 )
+
+/**
+ * Onko antureista saatu yhtään lukemaa.
+ *
+ * Käytetään mm. mittauksen aloituksessa: mittaus käynnistyy myös ilman
+ * anturidataa, mutta käyttäjälle kerrotaan, ettei arvoja ole.
+ */
+val SensorSnapshot.hasData: Boolean
+    get() = pLowBarG != null || pHighBarG != null || vacuumBarG != null ||
+        tSuctionC != null || tDischargeC != null || tLiquidC != null ||
+        evapAirInC != null || evapAirOutC != null ||
+        condAirInC != null || condAirOutC != null ||
+        evapInC != null || evapOutC != null || condInC != null || condOutC != null ||
+        evapAirFlowM3h != null || condAirFlowM3h != null ||
+        evapWaterFlowLpm != null || condWaterFlowLpm != null ||
+        humidityPct != null || electricalPowerKw != null

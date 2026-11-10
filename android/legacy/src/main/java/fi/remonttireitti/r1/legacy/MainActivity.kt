@@ -36,6 +36,8 @@ import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.SensorMapper
 import fi.remonttireitti.r1.measurement.SensorSnapshot
 import fi.remonttireitti.r1.measurement.SupplyPhase
+import fi.remonttireitti.r1.measurement.TrendMetric
+import fi.remonttireitti.r1.measurement.hasData
 import fi.remonttireitti.r1.power.PowerMeterUdpClient
 import fi.remonttireitti.r1.report.ReportCalculator
 import fi.remonttireitti.r1.report.ReportConfig
@@ -47,6 +49,7 @@ import fi.remonttireitti.r1.report.ServiceReport
 import fi.remonttireitti.r1.report.Verdict
 import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.testo.TestoChannelKeys
+import fi.remonttireitti.r1.testo.TestoConnectionState
 import fi.remonttireitti.r1.testo.TestoHttpClient
 import fi.remonttireitti.r1.testo.TestoLiveParser
 import kotlinx.coroutines.CoroutineScope
@@ -89,6 +92,15 @@ class MainActivity : Activity() {
 
     private val testo = TestoHttpClient(this) { host -> prefs.lastTestoHost = host }
     private val powerMeter = PowerMeterUdpClient()
+
+    /** Testo Smart -yhteyden tila (viimeisin data ja katkokset). */
+    private val testoConnection = TestoConnectionState()
+
+    /** Kaaviossa näytettävä mittari. */
+    private var trendMetric: TrendMetric = TrendMetric.CoolingCapacity
+
+    /** Viimeisin tiedonsiirtotapa (HTTP tai broadcast). */
+    private var testoTransportLabel: String? = null
 
     private var syncJob: Job? = null
     private var measuring = false
@@ -169,6 +181,7 @@ class MainActivity : Activity() {
     private lateinit var reportThreshold2: EditText
     private lateinit var reportStatus: TextView
     private lateinit var savedReports: TextView
+    private lateinit var trendChart: TrendChartView
 
     // Näkymät (navigointipalkki).
     private lateinit var connectionSection: LinearLayout
@@ -242,6 +255,7 @@ class MainActivity : Activity() {
         reportThreshold2 = findViewById(R.id.reportThreshold2)
         reportStatus = findViewById(R.id.reportStatus)
         savedReports = findViewById(R.id.savedReports)
+        trendChart = findViewById(R.id.trendChart)
 
         connectionSection = findViewById(R.id.connectionSection)
         measurementSection = findViewById(R.id.measurementSection)
@@ -283,6 +297,24 @@ class MainActivity : Activity() {
             if (measuring) stopMeasurement() else startMeasurement()
         }
         saveReadingButton.setOnClickListener { saveReading() }
+
+        // Kaavion mittarin valinta.
+        findViewById<Button>(R.id.trendCoolingButton).setOnClickListener {
+            selectMetric(TrendMetric.CoolingCapacity)
+        }
+        findViewById<Button>(R.id.trendCopButton).setOnClickListener {
+            selectMetric(TrendMetric.Cop)
+        }
+        findViewById<Button>(R.id.trendEvapButton).setOnClickListener {
+            selectMetric(TrendMetric.EvapAir)
+        }
+        findViewById<Button>(R.id.trendCondButton).setOnClickListener {
+            selectMetric(TrendMetric.CondAir)
+        }
+        findViewById<Button>(R.id.trendElectricalButton).setOnClickListener {
+            selectMetric(TrendMetric.Electrical)
+        }
+        updateMetricButtons()
 
         // Sähkötehon lähde.
         electricalSourceSpinner.adapter = spinnerAdapter(ElectricalSource.entries.map { it.label })
@@ -435,6 +467,34 @@ class MainActivity : Activity() {
 
     /** Tilavärit pilleritaustaa varten. */
     private enum class Tone { OK, WARN, BAD, NEUTRAL }
+
+    /** Vaihdetaan kaaviossa näytettävä mittari. */
+    private fun selectMetric(metric: TrendMetric) {
+        trendMetric = metric
+        trendChart.setMetric(metric)
+        updateMetricButtons()
+    }
+
+    /** Korostetaan valitun mittarin nappi. */
+    private fun updateMetricButtons() {
+        val buttons = listOf(
+            TrendMetric.CoolingCapacity to R.id.trendCoolingButton,
+            TrendMetric.Cop to R.id.trendCopButton,
+            TrendMetric.EvapAir to R.id.trendEvapButton,
+            TrendMetric.CondAir to R.id.trendCondButton,
+            TrendMetric.Electrical to R.id.trendElectricalButton,
+        )
+        for ((metric, id) in buttons) {
+            val button = findViewById<Button>(id)
+            val active = metric == trendMetric
+            button.setBackgroundResource(
+                if (active) R.drawable.r1_btn_primary else R.drawable.r1_btn_secondary,
+            )
+            button.setTextColor(
+                color(if (active) R.color.r1_text_on_dark else R.color.r1_primary),
+            )
+        }
+    }
 
     /** Luo yksinkertaisen spinner-adapterin. */
     private fun spinnerAdapter(labels: List<String>): ArrayAdapter<String> {
@@ -593,8 +653,18 @@ class MainActivity : Activity() {
             testo.state.collect { state ->
                 when (state) {
                     is TestoHttpClient.State.Streaming -> {
+                        // Onnistunut dataluku: yhteys on voimassa.
+                        testoConnection.markDataReceived()
+                        testoTransportLabel = state.transport.label
                         renderProbes(state.data.probes)
                         applyLiveData()
+                    }
+                    is TestoHttpClient.State.Failed -> {
+                        // Yksittäinen virhe ei katkaise yhteyttä: tila ratkeaa
+                        // viimeisimmän datan iän perusteella.
+                        testoConnection.markFailure(
+                            definitive = TestoConnectionState.isDefinitiveFailure(state.message),
+                        )
                     }
                     else -> Unit
                 }
@@ -688,6 +758,8 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ mittaus
 
     private fun startMeasurement() {
+        // Mittaus käynnistyy myös ilman Testo-yhteyttä: käyttäjälle näytetään
+        // "ei anturidataa" -varoitus, eikä mittaus kaadu.
         measuring = true
         engine?.setRunning(true)
         startButton.text = "Pysäytä mittaus"
@@ -1237,11 +1309,12 @@ class MainActivity : Activity() {
     /** Päivittää käyttöliittymän mittausarvot. */
     private fun refreshStatus() {
         val testoState = testo.state.value
-        val testoOk = testoState is TestoHttpClient.State.Streaming
+        val status = testoConnection.status()
+        val testoOk = status.connected
         val host = (testoState as? TestoHttpClient.State.Streaming)?.host ?: testo.resolvedHost
 
         testoStatus.text = buildString {
-            append(if (testoOk) "Yhdetty" else "Ei yhteyttä")
+            append(status.text)
             host?.let { append(" · $it") }
             append(" · ${testo.hostSource.label}")
             when (testoState) {
@@ -1249,14 +1322,21 @@ class MainActivity : Activity() {
                     append(" · ${testoState.transport.label}")
                     testoState.data.appVersion?.let { append(" · Testo $it") }
                 }
-                is TestoHttpClient.State.Failed -> append(" · ${testoState.message}")
-                else -> Unit
+                is TestoHttpClient.State.Failed -> {
+                    append(" · ${testoState.message}")
+                    // Viimeisin tiedonsiirtotapa säilytetään näkyvissä.
+                    testoTransportLabel?.let { append(" · $it") }
+                }
+                else -> testoTransportLabel?.let { append(" · $it") }
             }
         }
         pill(
             testoStatus,
             when {
                 testoOk -> Tone.OK
+                // Viimeisin data on vielä näkyvissä: yhteys on katkennut, mutta
+                // käyttäjä näkee arvot.
+                status.secondsSinceData != null -> Tone.WARN
                 testoState is TestoHttpClient.State.Failed -> Tone.BAD
                 else -> Tone.NEUTRAL
             },
@@ -1321,9 +1401,15 @@ class MainActivity : Activity() {
         } ?: "-"
         refrigerantValue.text = engineState?.scale?.netKg?.let { format(it, 2) } ?: "-"
 
-        val warningText = cop?.warnings?.filter { it.isNotBlank() }
-            ?.joinToString("\n") { "• $it" }
-            .orEmpty()
+        val warningLines = mutableListOf<String>()
+        if (measuring && engineState?.let { it.sensors.hasData } != true) {
+            // Mittaus käynnistyy myös ilman anturidataa - käyttäjälle
+            // kerrotaan, ettei arvot päivity.
+            warningLines += "• Ei anturidataa - Testo Smart -yhteyttä ei ole. " +
+                "Mittaus käynnissä, mutta arvot eivät päivity."
+        }
+        cop?.warnings?.filter { it.isNotBlank() }?.forEach { warningLines += "• $it" }
+        val warningText = warningLines.joinToString("\n")
         warnings.text = warningText
         if (warningText.isEmpty()) {
             warnings.visibility = View.GONE
@@ -1362,6 +1448,11 @@ class MainActivity : Activity() {
         // Mittauskortin tila.
         measurementBadge.text = if (measuring) "Mittaus käynnissä" else "Ei mittausta"
         pill(measurementBadge, if (measuring) Tone.OK else Tone.NEUTRAL)
+
+        // Kaavio: uusi piste kerran sekunnin välein, piirros päivittyy heti.
+        engine?.recordHistoryPoint()
+        val historyPoints = engine?.let { it.history.points() } ?: emptyList()
+        trendChart.setPoints(historyPoints, trendMetric)
 
         refreshChargeStatus()
         if (reportRecording || reportPoints.isNotEmpty()) refreshReportStatus()

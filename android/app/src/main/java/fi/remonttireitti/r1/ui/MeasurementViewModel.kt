@@ -17,12 +17,14 @@ import fi.remonttireitti.r1.measurement.AirDuct
 import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
+import fi.remonttireitti.r1.measurement.HistoryPoint
 import fi.remonttireitti.r1.measurement.MeasurementEngine
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ScaleState
 import fi.remonttireitti.r1.measurement.SensorMapper
 import fi.remonttireitti.r1.measurement.SensorSnapshot
 import fi.remonttireitti.r1.measurement.SupplyPhase
+import fi.remonttireitti.r1.measurement.hasData
 import fi.remonttireitti.r1.power.PowerMeterUdpClient
 import fi.remonttireitti.r1.report.ReportCalculator
 import fi.remonttireitti.r1.report.ReportConfig
@@ -32,6 +34,7 @@ import fi.remonttireitti.r1.report.ReportResult
 import fi.remonttireitti.r1.report.ReportStore
 import fi.remonttireitti.r1.report.ServiceReport
 import fi.remonttireitti.r1.testo.TestoHttpClient
+import fi.remonttireitti.r1.testo.TestoConnectionState
 import fi.remonttireitti.r1.testo.TestoLiveParser
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -77,6 +80,14 @@ data class AppState(
     val testoConnected: Boolean = false,
     val testoHost: String? = null,
     val testoProbes: List<TestoLiveParser.ProbeChannel> = emptyList(),
+
+    /**
+     * Testo Smart -yhteyden tilan kuvaus.
+     *
+     * Esimerkiksi "Yhdetetty · data 3 s sitten" tai
+     * "Ei yhteyttä · viimeisin data 40 s sitten".
+     */
+    val testoStatusText: String = "Ei yhteyttä",
 
     /** Mistä kanavasta data tuli (HTTP / broadcast). */
     val testoTransport: String? = null,
@@ -134,6 +145,9 @@ data class AppState(
     val sensors: SensorSnapshot = SensorSnapshot(),
     val cop: CopCalculator.Result? = null,
 
+    /** Mittauksen historia (kaavio). */
+    val history: List<HistoryPoint> = emptyList(),
+
     /** Höyrystinpuolen lämpöteho (ilma- tai vesipuoli), kW. */
     val evapCapacityKw: Double? = null,
 
@@ -162,7 +176,10 @@ data class AppState(
 
     /** Palveluraportin tila. */
     val report: ReportUiState = ReportUiState(),
-)
+) {
+    /** Onko antureista saatu lukemia. */
+    val hasSensorData: Boolean get() = sensors.hasData
+}
 
 /** Oletusarvot, joita sekä ViewModel että käyttöliittymä käyttävät. */
 object MeasurementStateDefaults {
@@ -230,6 +247,11 @@ class MeasurementViewModel(
 
     private var syncJob: Job? = null
     private var sensorJob: Job? = null
+    private var historyJob: Job? = null
+    private var statusJob: Job? = null
+
+    /** Testo Smart -yhteyden tila (viimeisin data ja katkokset). */
+    private val testoConnection = TestoConnectionState()
 
     init {
         viewModelScope.launch {
@@ -238,6 +260,7 @@ class MeasurementViewModel(
             restoreTestoSource()
             restoreChannelRoles()
             observeSources()
+            startStatusLoop()
             refreshReports()
             _state.value = _state.value.copy(loading = false)
         }
@@ -505,9 +528,12 @@ class MeasurementViewModel(
 
     /** Käynnistää mittauksen. */
     fun startMeasurement() {
+        // Mittaus käynnistyy myös ilman Testo-yhteyttä: käyttöliittymä
+        // kertoo, ettei anturidataa ole.
         _state.value = _state.value.copy(measuring = true)
         engine.setRunning(true)
         startSyncLoop()
+        startHistoryLoop()
     }
 
     /** Pysäyttää mittauksen. */
@@ -516,7 +542,63 @@ class MeasurementViewModel(
         engine.setRunning(false)
         syncJob?.cancel()
         syncJob = null
+        historyJob?.cancel()
+        historyJob = null
         viewModelScope.launch { flushPending() }
+    }
+
+    /**
+     * Lisää mittauspisteen historiaan kahden sekunnin välein.
+     *
+     * Historia ei nollaudu mittauksen lopetettua, jotta käyttäjä näkee
+     * käyrän myös jälkikäteen.
+     */
+    private fun startHistoryLoop() {
+        historyJob?.cancel()
+        historyJob = viewModelScope.launch {
+            while (true) {
+                engine.recordHistoryPoint()
+                publishHistory()
+                delay(HISTORY_INTERVAL_MS)
+            }
+        }
+    }
+
+    /** Kopioi historian käyttöliittymän tilaan. */
+    private fun publishHistory() {
+        val points = engine.history.points()
+        if (_state.value.history != points) {
+            _state.value = _state.value.copy(history = points)
+        }
+    }
+
+    /**
+     * Päivittää Testo Smart -yhteyden tilan kuvausta kerran sekunnissa.
+     *
+     * Näin käyttäjä näkee, milloin viimeisin data saapui, vaikka yhteys olisi
+     * jo katkennut.
+     */
+    private fun startStatusLoop() {
+        statusJob?.cancel()
+        statusJob = viewModelScope.launch {
+            while (true) {
+                refreshTestoStatus()
+                delay(STATUS_INTERVAL_MS)
+            }
+        }
+    }
+
+    /** Päivittää yhteyden tilan tekstin. */
+    private fun refreshTestoStatus() {
+        val status = testoConnection.status()
+        val current = _state.value
+        if (current.testoStatusText == status.text && current.testoConnected == status.connected) {
+            return
+        }
+        _state.value = current.copy(
+            testoStatusText = status.text,
+            testoConnected = status.connected,
+        )
     }
 
     // ------------------------------------------------------------- synkki
@@ -617,6 +699,8 @@ class MeasurementViewModel(
             testo.state.collect { testoState ->
                 when (testoState) {
                     is TestoHttpClient.State.Streaming -> {
+                        // Onnistunut dataluku: yhteys on voimassa.
+                        testoConnection.markDataReceived()
                         _state.value = _state.value.copy(
                             testoConnected = true,
                             testoHost = testoState.host,
@@ -626,14 +710,22 @@ class MeasurementViewModel(
                             testoSource = testo.hostSource.label,
                             testoError = null,
                             error = null,
+                            testoStatusText = testoConnection.status().text,
                         )
                         applyLiveData()
                     }
                     is TestoHttpClient.State.Failed -> {
+                        // Yksittäinen virhe ei katkaise yhteyttä: tila ratkeaa
+                        // viimeisimmän datan iän perusteella. Anturit pysyvät
+                        // listassa, jotta käyttäjä näkee viimeisimmät arvot.
+                        testoConnection.markFailure(
+                            definitive = TestoConnectionState.isDefinitiveFailure(testoState.message),
+                        )
                         _state.value = _state.value.copy(
-                            testoConnected = false,
                             testoError = testoState.message,
                             testoSource = testo.hostSource.label,
+                            testoConnected = testoConnection.isConnected(),
+                            testoStatusText = testoConnection.status().text,
                         )
                     }
                     else -> Unit
@@ -691,6 +783,7 @@ class MeasurementViewModel(
             sideCop = engineState.sideCop,
             condSideCop = engineState.condSideCop,
             scale = engineState.scale,
+            history = engine.history.points(),
         )
     }
 
@@ -831,5 +924,11 @@ class MeasurementViewModel(
 
         /** Raporttipisteiden minimiväli millisekunteina. */
         private const val REPORT_POINT_INTERVAL_MS = 1_000L
+
+        /** Historiapisteiden väli millisekunteina. */
+        private const val HISTORY_INTERVAL_MS = 2_000L
+
+        /** Yhteyden tilan päivitysväli millisekunteina. */
+        private const val STATUS_INTERVAL_MS = 1_000L
     }
 }

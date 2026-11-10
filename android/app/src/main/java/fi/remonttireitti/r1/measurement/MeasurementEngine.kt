@@ -72,6 +72,8 @@ data class MeasurementState(
  */
 class MeasurementEngine(
     private val calculator: CopCalculator,
+    /** Ajanlähde (testit voivat antaa oman kellon). */
+    private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     companion object {
         /** Ilmapuolen teho laskettu märän ilman entalpiasta. */
@@ -82,10 +84,22 @@ class MeasurementEngine(
 
         /** Vesipuolen teho laskettu nestevirtauksesta ja lämpötilaerosta. */
         const val METHOD_WATER = "vesi"
+
+        /** Historian pisteiden minimiväli (ms). */
+        const val HISTORY_INTERVAL_MS = 2_000L
+
+        /** Jos arvot eivät muutu, uusi piste lisätään tämän välein. */
+        const val HISTORY_IDLE_MAX_MS = 60_000L
     }
 
     private val _state = MutableStateFlow(MeasurementState())
     val state: StateFlow<MeasurementState> = _state.asStateFlow()
+
+    /** Mittauksen historia (kaavio). */
+    val history = SampleHistory()
+
+    /** Milloin viimeisin historiapiste lisättiin. */
+    private var lastHistoryAtMillis = 0L
 
     /**
      * Päivittää anturilukemat ja laskee COP:n.
@@ -107,6 +121,7 @@ class MeasurementEngine(
             sideCop = AirflowCapacity.cop(sides.evapCapacityKw, powerKw),
             condSideCop = condSideCop(sides.condCapacityKw, powerKw),
         )
+        recordHistoryPoint()
         return result
     }
 
@@ -118,6 +133,7 @@ class MeasurementEngine(
             cop = calculateRefrigerantCop(current, current.sensors),
         )
         refreshSideCop(current)
+        recordHistoryPoint()
     }
 
     fun setRefrigerant(value: String) {
@@ -420,6 +436,45 @@ class MeasurementEngine(
 
     fun setRunning(running: Boolean) {
         _state.value = _state.value.copy(running = running)
+    }
+
+    /**
+     * Lisää mittauksen historiaan pisteen nykyisestä tilasta.
+     *
+     * Piste lisätään vain mittauksen ollessa käynnissä ja enintään kerran
+     * [HISTORY_INTERVAL_MS] välein. Turhia pisteitä ei synny: jos mitään arvoa
+     * ei ole muuttunut, uusi piste lisätään vasta [HISTORY_IDLE_MAX_MS]
+     * kuluttua.
+     *
+     * @param nowMillis pisteen ajankohta
+     */
+    fun recordHistoryPoint(nowMillis: Long = clock()) {
+        if (!_state.value.running) return
+        if (nowMillis - lastHistoryAtMillis < HISTORY_INTERVAL_MS) return
+
+        val state = _state.value
+        val point = HistoryPoint(
+            tMillis = nowMillis,
+            cop = state.cop?.cop,
+            coolingKw = state.evapCapacityKw ?: state.cop?.coolingCapacityKw,
+            heatingKw = state.condCapacityKw,
+            electricalKw = state.cop?.electricalPowerKw
+                ?: state.electrical?.effectivePowerKw(state.supplyPhase.usesThreeMeters),
+            evapAirInC = state.sensors.evapAirInC,
+            evapAirOutC = state.sensors.evapAirOutC,
+            condAirInC = state.sensors.condAirInC,
+            condAirOutC = state.sensors.condAirOutC,
+        )
+
+        val previous = history.latest
+        val unchanged = previous != null && previous.sameValues(point)
+        if (unchanged && nowMillis - (previous?.tMillis ?: 0L) < HISTORY_IDLE_MAX_MS) {
+            lastHistoryAtMillis = nowMillis
+            return
+        }
+
+        history.add(point)
+        lastHistoryAtMillis = nowMillis
     }
 
     fun setError(message: String?) {
