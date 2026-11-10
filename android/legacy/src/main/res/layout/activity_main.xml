@@ -539,6 +539,19 @@
                         android:textSize="19sp"
                         android:textStyle="bold" />
 
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Asiakas"
+                        android:textColor="#1e293b"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <Spinner
+                        android:id="@+id/reportCustomerSpinner"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
                     <Spinner
                         android:id="@+id/reportKindSpinner"
                         android:layout_width="match_parent"

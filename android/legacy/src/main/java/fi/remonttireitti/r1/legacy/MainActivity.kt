@@ -101,6 +101,9 @@ class MainActivity : Activity() {
     /** Viimeksi piirrettyjen anturikanavien tunniste. */
     private var probeSignature: String = ""
 
+    /** Asiakkaat, joille käyttäjä voi kirjoittaa raportteja. */
+    private val syncedCustomers = mutableListOf<fi.remonttireitti.r1.data.R1Customer>()
+
     // ------------------------------------------------------------ raportti
 
     private var reportKind = ReportKind.Evacuation
@@ -138,6 +141,7 @@ class MainActivity : Activity() {
     private lateinit var chargeAmountInput: EditText
     private lateinit var chargeStatus: TextView
     private lateinit var reportKindSpinner: Spinner
+    private lateinit var reportCustomerSpinner: Spinner
     private lateinit var reportThreshold1: EditText
     private lateinit var reportThreshold2: EditText
     private lateinit var reportStatus: TextView
@@ -198,6 +202,7 @@ class MainActivity : Activity() {
         chargeAmountInput = findViewById(R.id.chargeAmountInput)
         chargeStatus = findViewById(R.id.chargeStatus)
         reportKindSpinner = findViewById(R.id.reportKindSpinner)
+        reportCustomerSpinner = findViewById(R.id.reportCustomerSpinner)
         reportThreshold1 = findViewById(R.id.reportThreshold1)
         reportThreshold2 = findViewById(R.id.reportThreshold2)
         reportStatus = findViewById(R.id.reportStatus)
@@ -275,6 +280,15 @@ class MainActivity : Activity() {
         }
 
         // Raportit.
+        reportCustomerSpinner.adapter = spinnerAdapter(listOf("Ei asiakasta"))
+        reportCustomerSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val name = syncedCustomers.getOrNull(position - 1)?.name
+                reportConfig = reportConfig.copy(customer = name)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
         reportKindSpinner.adapter = spinnerAdapter(ReportKind.entries.map { it.label })
         reportKindSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -400,11 +414,13 @@ class MainActivity : Activity() {
         scope.launch {
             if (supabase.fetchProfile(token).isSuccess) {
                 loginPanel.visibility = View.GONE
+                syncCustomers(token)
                 return@launch
             }
             if (refreshDeviceKey()) {
                 loginPanel.visibility = View.GONE
                 loginStatus.text = "Kirjautuneena: ${prefs.email}"
+                syncCustomers(token)
             } else {
                 prefs.clearAuth()
                 loginPanel.visibility = View.VISIBLE
@@ -434,6 +450,24 @@ class MainActivity : Activity() {
         prefs.deviceKey = registration.deviceKey
         prefs.deviceId = registration.deviceId
         return true
+    }
+
+    /**
+     * Synkronoi asiakkaat, joille käyttäjä voi kirjoittaa raportteja.
+     *
+     * Näytössä ovat vain ne asiakkaat, joille käyttäjän oikeudet sallivat
+     * raportin kirjoittamisen.
+     */
+    private fun syncCustomers(accessToken: String) {
+        scope.launch {
+            supabase.fetchReportableCustomers(accessToken).onSuccess { customers ->
+                syncedCustomers.clear()
+                syncedCustomers.addAll(customers)
+                reportCustomerSpinner.adapter = spinnerAdapter(
+                    listOf("Ei asiakasta") + customers.map { it.name },
+                )
+            }
+        }
     }
 
     /** Luo mittausmoottorin (taulukot ladataan assetsista). */
@@ -540,6 +574,7 @@ class MainActivity : Activity() {
                     prefs.deviceId = registration.deviceId
                     loginPanel.visibility = View.GONE
                     loginStatus.text = "Kirjautuneena: ${prefs.email}"
+                    syncCustomers(accessToken)
                     refreshStatus()
                 }
                 .onFailure { error ->
