@@ -194,20 +194,59 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 tabletilla ja salli "asenna tuntemattomista lähteistä" -asetus.
 
 Tabletin on oltava **vaakanäytöllä**. Mittauksen ajaksi **Testo Smart on
-pidettävä etualanalla iPhone 16:ssa**, jotta anturitiedot ovat luettavissa.
+pidettävä etualanalla**, jotta anturitiedot ovat luettavissa.
 
 ### Laitteen vaatimukset
 
-| Vaatimus | Arvo |
-| --- | --- |
-| Android | **8.0 (API 26)** tai uudempi |
-| Näyttö | vaakanäyttö |
-| WiFi | sama verkko kuin iPhone 16 ja ESP32-mittasalkku |
+| Vaatimus | `app/` (moderni) | `legacy/` (Galaxy Tab 3) |
+| --- | --- | --- |
+| Android | **8.0 (API 26)**+ | **4.4 (API 19)** |
+| Näyttö | vaakanäyttö | vaakanäyttö |
+| WiFi | sama verkko kuin Testo Smart ja ESP32 | sama verkko kuin ESP32 |
 
-Android 4.x -laitteet (esim. Galaxy Tab 3) **eivät sovi** sovelluksen
-laitteeksi: Jetpack Compose vaatii vähintään API 21 ja sovellus on
-rakennettu API 26 -tasolle. Tabletti ei myöskään tarvitse BLE:tä, koska
-anturit luetaan iPhonen Testo Smart -sovelluksesta WiFin yli.
+Molemmat versiot lukevat Testo Smart -dataa lähiverkosta
+(`http://<ip>:54000/api/data/live`). Jos Testo Smart pyörii **samalla
+laitteella**, riittää `127.0.0.1` -osoite.
+
+### Asennus
+
+```powershell
+# Moderni versio (Android 8+)
+cd android
+.\gradlew.bat :app:assembleRelease
+# -> app/build/outputs/apk/release/app-release.apk
+
+# Legacy-versio (Galaxy Tab 3, Android 4.4)
+.\gradlew.bat :legacy:assembleRelease
+# -> legacy/build/outputs/apk/release/legacy-release.apk
+```
+
+**Asennus USB:n kautta (Windows):**
+
+```powershell
+# Odottaa tabletin valtuutusta ja asentaa oikean APK:n automaattisesti
+.\tools\install-tablet.ps1
+```
+
+Tabletilla pitää hyväksyä "Salli USB-vianmääritys" -ikkuna. Jos sitä ei
+tule näkyviin, vaihda Asetukset → Sovellukset → Kehittajasetukset →
+USB-vianmääritys pois ja takaisin päälle.
+
+**Asennus ilman USB:ta:** kopioi APK esimerkiksi USB-muistiin, avaa se
+tabletilla ja salli "asenna tuntemattomista lähteistä" -asetus.
+Vaihtoehtona ladataan APK selaimella:
+
+```powershell
+cd android/legacy/build/outputs/apk/release
+python -m http.server 8000
+# tabletilla: http://<tietokoneen-IP>:8000/legacy-release.apk
+```
+
+### Mittauksen ajaksi
+
+Testo Smart on pidettävä **etualanalla**, jotta sen HTTP-palvelin on
+käytettävissä. Android 4.4:lla kannattaa kytkeä akun optimointi pois
+päältä, ettei järjestelmä sulje sovellusta taustalla.
 
 
 ## Työkalut
