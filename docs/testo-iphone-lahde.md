@@ -105,10 +105,40 @@ nc -ulp 53957
 ## Mittausarvot
 
 Arvot ovat **merkkijonoja** ja desimaalierotin noudattaa Testo Smart
--sovelluksen kieltä (`21.4°C` englanniksi, `21,4°C` saksaksi). Siksi
+-sovelluksen kieltä (`21.4°C` englanniksi, `21,4°C` suomeksi). Siksi
 jäsentäjä on omassa tiedostossa `testo/TestoLiveParser.kt`.
 
-**549i-paine** näkyy differentiaalipaineena (`DifferentialPressure`,
-hPa). Kylmäaineen absoluuttipaineen laskentaan tarvitaan absoluuttipaine –
-varmista asennus tai käytä painelukemaa, joka on mitattu oikeasta
-liitäntäkohdasta.
+### 549i-paine: bar(g)
+
+549i ilmoittaa kanavan **`PressureT549i`** yksiköllä **bar**. Anturin
+mittausalue on −1…+60 bar, joten luku on **suhteellinen paine ilmanpaineeseen
+nähden** (bar g) – juuri se mitä bc-smartappi odottaa kentissä `p_low_barg`
+ja `p_high_barg`. Negatiivinen arvo on normaali (tyhjiö/low line).
+
+Esimerkki oikeasta lähiverkon Testo Smart -asennuksesta (versio 32.1.8):
+
+```json
+{"47025034":{"DeviceId":"T549i","PressureT549i":"−0,13bar","Serial":"47025034"},
+ "AppVersion":"32.1.8.108231"}
+```
+
+Kaksi huomiota tähän:
+
+- miinus on **Unicode U+2212**, ei ASCII-hyphen (`−0,13bar`). Jäsentäjä
+  normalisoi kaikki miinus- ja viivatyypit.
+- 510i (ilmavirtaus) ilmoittaa eri kanavan: `DifferentialPressure` yksiköllä
+  **hPa**. Se on paine-ero, ei absoluuttipaine, eikä sitä voi käyttää
+  kylmäaineen paineena.
+
+### Vianetsintä ilman tablettia
+
+```powershell
+# Kuuntele discovery-broadcastia ja hae data automaattisesti
+.\tools\testo-diagnose.ps1
+
+# Hae suoraan osoitteesta
+.\tools\testo-diagnose.ps1 -Ip 192.168.50.61
+
+# Ellisimoi Testo Smart (tabletilla anna IP 127.0.0.1)
+.\tools\testo-diagnose.ps1 -Serve
+```

@@ -21,8 +21,13 @@ import kotlinx.serialization.json.jsonObject
  * }
  * ```
  *
- * HUOM: "DifferentialPressure" on differentiaalipaine (hPa), ei absoluuttipaine.
- * Testo Smart -sovellus näyttää 549i-anturin paineen hPa-muodossa.
+ * HUOM: kanavan nimi riippuu anturista. 549i (kylmäpiirin paine) ilmoittaa
+ * kanavan `PressureT549i` yksiköllä **bar** - se on suhteellinen paine
+ * ilmanpaineeseen nähden (mittausalue −1…+60 bar). 510i (ilmavirtaus)
+ * ilmoittaa kanavan `DifferentialPressure` yksiköllä hPa, joka on paine-ero.
+ *
+ * HUOM: suomalaisessa kielessä Testo käyttää pilkkua desimaalierottimena ja
+ * **Unicode-miinusta** (U+2212) negatiivisissa arvoissa: "−0,13bar".
  */
 object TestoLiveParser {
 
@@ -152,28 +157,43 @@ object TestoLiveParser {
     }
 
     /**
-     * Onko painelukema absoluuttipaine vai differentiaalipaine.
+     * Onko painelukema absoluuttipaine, suhteellinen paine vai differentiaalipaine.
      *
-     * Testo Smart näyttää paineantureiden arvon differentiaalipaineena
-     * (hPa). Kylmäaineen absoluuttipaineen laskemiseksi tarvitaan
-     * paine-ero, joten käyttäjän on huomioitava tämä mittauksen
-     * asennuksessa.
+     * Testo Smart näyttää kukin anturi omalla kanavallaan:
+     *
+     *  - **549i** (korkea/matalapaine) → `PressureT549i`, yksikkö **bar**.
+     *    Anturin mittausalue on −1…+60 bar, joten luku on **suhteellinen
+     *    paine ilmanpaineeseen nähden** (bar g) – juuri se mitä kylmäpiirin
+     *    laskenta tarvitsee. Negatiivinen arvo on mahdollinen (tyhjiö).
+     *  - **510i / 405i** (ilmavirtaus) → `DifferentialPressure`, yksikkö **hPa**.
+     *    Tämä on paine-ero, ei absoluuttipaine.
+     *  - `AbsolutePressure` → absoluuttipaine.
      */
     enum class PressureKind {
         /** Differentiaalipaine (hPa) - paine-ero, ei absoluuttipaine. */
         Differential,
 
-        /** Absoluuttipaine. */
+        /** Suhteellinen paine (bar g) - ilmanpaineeseen nähden. */
+        Gauge,
+
+        /** Absoluuttipaine (bar abs). */
         Absolute,
     }
 
     /** Painelukeman tyyppi. */
     fun pressureKind(channel: ProbeChannel): PressureKind {
-        val raw = channel.values.entries
-            .firstOrNull { it.key.contains("Pressure", ignoreCase = true) }
-            ?.value ?: return PressureKind.Differential
-        val unit = parseNumeric(raw)?.third?.lowercase() ?: return PressureKind.Differential
-        return if (unit == "bar" || unit == "mbar") PressureKind.Absolute else PressureKind.Differential
+        val entry = channel.values.entries
+            .firstOrNull { it.key.contains("Pressure", ignoreCase = true) } ?: return PressureKind.Differential
+        val parsed = parseNumeric(entry.value) ?: return PressureKind.Differential
+        val unit = parsed.third.lowercase()
+
+        return when {
+            entry.key.contains("Diff", ignoreCase = true) -> PressureKind.Differential
+            entry.key.contains("Absolute", ignoreCase = true) -> PressureKind.Absolute
+            // 549i ja muut bar-mittarit: suhteellinen paine ilmanpaineeseen.
+            unit == "bar" || unit == "mbar" -> PressureKind.Gauge
+            else -> PressureKind.Differential
+        }
     }
 
     /**
@@ -189,11 +209,15 @@ object TestoLiveParser {
     /**
      * Jäsentää merkkijonoarvon muotoon "21.4°C" tai "21,4°C".
      *
+     * HUOM: Testo Smart käyttää suomalaisessa kielessä **Unicode-miinusta**
+     * (U+2212) eikä ASCII-hypheniä, joten "−0,13bar" on normaali arvo.
+     * Kaikki miinus- ja viivatyypit normalisoidaan ennen lukemista.
+     *
      * @return arvo, määrä ja yksikkö; null jos arvo ei ole luku (esim. "---",
      *         "+++", "xxx" tai "-")
      */
     fun parseNumeric(raw: String): Triple<Double, Double, String>? {
-        val trimmed = raw.trim()
+        val trimmed = normalize(raw)
         if (trimmed.isEmpty()) return null
 
         // Etsi numero-osan loppu: ensimmäinen merkki, joka ei ole numero
@@ -236,5 +260,26 @@ object TestoLiveParser {
 
         val value = normalized.toDoubleOrNull() ?: return null
         return Triple(value, value, unit)
+    }
+
+    /**
+     * Normalisoi Teston arvomerkinnän.
+     *
+     * Testo Smart kirjoittaa suomalaisessa kielessä miinuksena **U+2212**
+     * (matemaattinen miinusmerkki), ei ASCII-hypheninä. Lisäksi mittari
+     * voi käyttää ei-breakattavaa välilyöntiä yksikön edessä.
+     */
+    private fun normalize(raw: String): String {
+        val sb = StringBuilder(raw.length)
+        for (ch in raw) {
+            sb.append(
+                when (ch) {
+                    '\u2212', '\u2013', '\u2014', '\uFF0D' -> '-'  // miinusmerkit
+                    '\u00A0', '\u202F' -> ' '                   // ei-breakattavat välit
+                    else -> ch
+                },
+            )
+        }
+        return sb.toString().trim()
     }
 }

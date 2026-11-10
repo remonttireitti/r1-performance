@@ -125,4 +125,70 @@ class TestoLiveParserTest {
         assertEquals(1, data.temperatureProbes.size)
         assertEquals(2, data.pressureProbes.size)
     }
+
+    // ------------------------------------------------------- oikea laite-data
+
+    @Test
+    fun `parses real 549i payload from testo smart`() {
+        // Oikea Testo Smart -asennus lähiverkossa, versio 32.1.8.
+        // Kanavan nimi on "PressureT549i" ja yksikkö bar (suhteellinen
+        // paine ilmanpaineeseen nähden). Miinus on Unicode U+2212 ja
+        // desimaalierotin on pilkku.
+        val body = "{\"47025034\":{\"DeviceId\":\"T549i\"," +
+            "\"PressureT549i\":\"\u22120,13bar\",\"Serial\":\"47025034\"}," +
+            "\"AppVersion\":\"32.1.8.108231\"}"
+
+        val data = TestoLiveParser.parse(body)
+
+        assertEquals(1, data.probes.size)
+        assertEquals("32.1.8.108231", data.appVersion)
+
+        val probe = data.bySerial("47025034")!!
+        assertEquals("T549i", probe.model)
+        assertTrue(probe.isPressureProbe)
+        assertEquals(-0.13, TestoLiveParser.pressureBarG(probe)!!, 1e-9)
+        assertEquals(
+            TestoLiveParser.PressureKind.Gauge,
+            TestoLiveParser.pressureKind(probe),
+        )
+    }
+
+    @Test
+    fun `parses unicode minus sign`() {
+        // U+2212 (matemaattinen miinus) kuten Testo Smart kirjoittaa
+        // suomalaisessa kielessä.
+        assertEquals(-0.13, TestoLiveParser.parseNumeric("\u22120,13bar")!!.first, 1e-9)
+        assertEquals(-5.4, TestoLiveParser.parseNumeric("\u22125,4\u00B0C")!!.first, 1e-9)
+        assertEquals("bar", TestoLiveParser.parseNumeric("\u22120,13bar")!!.third)
+    }
+
+    @Test
+    fun `parses en dash and non breaking space`() {
+        assertEquals(-1.5, TestoLiveParser.parseNumeric("\u20131,5bar")!!.first, 1e-9)
+        assertEquals(21.4, TestoLiveParser.parseNumeric("21,4\u00A0\u00B0C")!!.first, 1e-9)
+    }
+
+    @Test
+    fun `bar readings are gauge pressure`() {
+        val body = """{"1":{"DeviceId":"T549i","Serial":"1","PressureT549i":"12,45bar"}}"""
+        val probe = TestoLiveParser.parse(body).bySerial("1")!!
+
+        assertEquals(12.45, TestoLiveParser.pressureBarG(probe)!!, 1e-9)
+        assertEquals(
+            TestoLiveParser.PressureKind.Gauge,
+            TestoLiveParser.pressureKind(probe),
+        )
+    }
+
+    @Test
+    fun `differential pressure channel stays differential`() {
+        val body = """{"1":{"DeviceId":"T510i","Serial":"1","DifferentialPressure":"12,35hPa"}}"""
+        val probe = TestoLiveParser.parse(body).bySerial("1")!!
+
+        assertEquals(
+            TestoLiveParser.PressureKind.Differential,
+            TestoLiveParser.pressureKind(probe),
+        )
+        assertEquals(0.01235, TestoLiveParser.pressureBarG(probe)!!, 1e-9)
+    }
 }

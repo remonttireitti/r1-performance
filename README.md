@@ -61,6 +61,20 @@ tarvitse BLE-yhteyksiä lainkaan.
 koska discovery-broadcastia ei lähetetä mittauksen aikana. Käsin syötetty
 IP-osoite onnistuu myös. Ks. [`docs/testo-iphone-lahde.md`](docs/testo-iphone-lahde.md).
 
+**549i-paine** tulee kanavasta `PressureT549i` yksiköllä **bar**. Anturin
+mittausalue −1…+60 bar tarkoittaa, että luku on suhteellinen paine
+ilmanpaineeseen nähden (**bar g**) – suoraan bc-smartappin `p_low_barg` /
+`p_high_barg`-kenttiin. Huomioi myös, että Testo kirjoittaa negatiiviset
+arvot **Unicode-miinuksella** (U+2212) ja suomeksi pilkkudesimaalilla.
+
+**Vianetsintä ilman tablettia:**
+
+```powershell
+.\tools\testo-diagnose.ps1                 # kuuntele broadcast + hae data
+.\tools\testo-diagnose.ps1 -Ip 192.168.1.5 # hakee suoraan
+.\tools\testo-diagnose.ps1 -Serve          # ellisimoi Testo Smart
+```
+
 **ESP32 → UDP.** Mittasalkku (ESP32 Mini + 3 × PZEM-004T v3.0 Modbus
 RTU -ketjutus) liittyy 4G-modeemin WiFi-verkkoon ja lähettää
 mittausarvot UDP-datagrammeina porttiin `47811`.
@@ -123,7 +137,7 @@ cd android
 $env:JAVA_HOME="C:\Users\Administrator\tools\jdk-17.0.21+9"
 $env:ANDROID_HOME="C:\Users\Administrator\tools\android-sdk"
 .\gradlew.bat assembleDebug        # APK
-.\gradlew.bat testDebugUnitTest    # 37 testiä
+.\gradlew.bat testDebugUnitTest    # 42 testiä
 ```
 
 Tarvitaan JDK 17 ja Android SDK (compileSdk 35, build-tools 35.0.0).
