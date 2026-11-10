@@ -18,6 +18,7 @@ private val Context.deviceDataStore by preferencesDataStore(name = "r1_device")
  *  - Supabase-kirjautumisen access- ja refresh-tokenin
  *  - bc-smartappiin rekisteröidyn laitteen `device_key`:n
  *  - aktiivisen mittausprojektin tunnuksen bc-smartappissa
+ *  - Testo Smart -sovelluksen osoitteen (käsin annettu ja viimeisin löydetty)
  */
 class DeviceStore(private val context: Context) {
 
@@ -27,6 +28,8 @@ class DeviceStore(private val context: Context) {
     private val deviceIdKey = stringPreferencesKey("device_id")
     private val projectIdKey = stringPreferencesKey("project_id")
     private val emailKey = stringPreferencesKey("email")
+    private val testoHostKey = stringPreferencesKey("testo_host")
+    private val lastTestoHostKey = stringPreferencesKey("last_testo_host")
 
     /** Onko käyttäjä kirjautunut. */
     val isLoggedIn: Flow<Boolean> = context.deviceDataStore.data
@@ -70,6 +73,39 @@ class DeviceStore(private val context: Context) {
 
     /** Hakee rekisteröidyn laitteen id:n. */
     suspend fun deviceId(): String? = context.deviceDataStore.data.first()[deviceIdKey]
+
+    // ------------------------------------------------------------ Testo Smart
+
+    /**
+     * Tallentaa käsin annetun Testo Smart -palvelimen osoitteen.
+     *
+     * Tyhjä arvo poistaa käsin annetun osoitteen ja palauttaa sovelluksen
+     * automaattiseen hakuun.
+     */
+    suspend fun setTestoHost(host: String?) {
+        context.deviceDataStore.edit { prefs ->
+            val cleaned = host?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleaned == null) prefs.remove(testoHostKey) else prefs[testoHostKey] = cleaned
+        }
+    }
+
+    /** Hakee käsin annetun Testo Smart -palvelimen osoitteen. */
+    suspend fun testoHost(): String? = context.deviceDataStore.data.first()[testoHostKey]
+
+    /**
+     * Tallentaa viimeisimmän löydetyn Testo Smart -osoitteen.
+     *
+     * Tarvitaan, koska Testo Smart ei lähetä discovery-broadcastia mittauksen
+     * aikana - tallennettu osoite mahdollistaa yhteyden myös silloin.
+     */
+    suspend fun saveLastTestoHost(host: String) {
+        context.deviceDataStore.edit { prefs ->
+            prefs[lastTestoHostKey] = host
+        }
+    }
+
+    /** Hakee viimeisimmän löydetyn Testo Smart -osoitteen. */
+    suspend fun lastTestoHost(): String? = context.deviceDataStore.data.first()[lastTestoHostKey]
 
     /** Poistaa kirjautumisen (mutta säilyttää laitteen rekisteröinnin). */
     suspend fun clearAuth() {

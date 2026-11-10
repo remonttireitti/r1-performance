@@ -54,6 +54,21 @@ data class AppState(
     val testoHost: String? = null,
     val testoProbes: List<TestoLiveParser.ProbeChannel> = emptyList(),
 
+    /** Mistä kanavasta data tuli (HTTP / broadcast). */
+    val testoTransport: String? = null,
+
+    /** Testo Smart -sovelluksen versio. */
+    val testoAppVersion: String? = null,
+
+    /** Miten palvelimen osoite on saatu. */
+    val testoSource: String = "Ei yhteyttä",
+
+    /** Käsin annettu IP-osoite. */
+    val testoManualHost: String? = null,
+
+    /** Testo Smart -yhteyden virhe. */
+    val testoError: String? = null,
+
     /** ESP32-mittasalkun yhteyden tila. */
     val powerConnected: Boolean = false,
 
@@ -88,13 +103,15 @@ data class AppState(
  * ## Tietovirrat
  *
  * ```
- * Testo Smart (HTTP :54000) ──┐
- *                             ├──> COP-laskenta ──> bc-smartapp (Supabase)
- * ESP32-mittasalkku (UDP) ────┘
+ * iPhone 16: Testo Smart ──┐
+ *   (WiFi, HTTP :54000)    ├──> COP-laskenta ──> bc-smartapp (Supabase)
+ * ESP32-mittasalkku (UDP) ─┘
  * ```
  *
- * Testo Smart pyörii samalla tabletilla ja tarjoaa anturien arvot
- * HTTP-rajapinnan kautta. Sähkömittaus tulee ESP32:lta UDP:lla 4G-modeemin
+ * Testo Smart -sovellus pyörii **iPhone 16:ssa** ja jakaa antureiden
+ * arvot lähiverkossa. Tabletti lukee ne HTTP-rajapinnasta (tai
+ * broadcastista) - tabletti ei tarvitse Bluetoothia eikä Testo Smart
+ * -sovellusta. Sähkömittaus tulee ESP32:lta UDP:lla 4G-modeemin
  * WiFi-verkosta. Laskettu COP synkronoidaan bc-smartappiin, jossa yritys
  * näkee mittaukset laitekohtaisesti.
  */
@@ -113,8 +130,15 @@ class MeasurementViewModel(
     )
     val state: StateFlow<AppState> = _state.asStateFlow()
 
-    /** Testo Smart -sovelluksen HTTP-asiakas. */
-    val testo = TestoHttpClient(context)
+    /**
+     * Testo Smart -sovelluksen HTTP-asiakas.
+     *
+     * Osoite tallennetaan heti löydettäessä, koska Testo Smart ei lähetä
+     * discovery-broadcastia mittauksen aikana.
+     */
+    val testo = TestoHttpClient(context) { host ->
+        viewModelScope.launch { deviceStore.saveLastTestoHost(host) }
+    }
 
     /** ESP32-mittasalkun UDP-asiakas. */
     val powerMeter = PowerMeterUdpClient()
@@ -133,6 +157,7 @@ class MeasurementViewModel(
         viewModelScope.launch {
             properties
             restoreSession()
+            restoreTestoSource()
             observeSources()
             _state.value = _state.value.copy(loading = false)
         }
@@ -224,6 +249,47 @@ class MeasurementViewModel(
     }
 
     // ------------------------------------------------------------- anturit
+
+    /**
+     * Palauttaa tallennetun Testo Smart -osoitteen.
+     *
+     * Käsin annettu osoite on etusijalla. Muuten käytetään viimeisimmän
+     * löydetyn osoitetta, jotta yhteys toimii myös silloin, kun mittaus on
+     * jo käynnissä (silloin Testo Smart ei lähetä discovery-broadcastia).
+     */
+    private suspend fun restoreTestoSource() {
+        val manual = deviceStore.testoHost()
+        val restored = deviceStore.lastTestoHost()
+
+        testo.setManualHost(manual)
+        testo.setRestoredHost(restored)
+
+        _state.value = _state.value.copy(
+            testoManualHost = manual,
+            testoSource = testo.hostSource.label,
+            testoHost = testo.resolvedHost,
+        )
+    }
+
+    /**
+     * Asettaa Testo Smart -palvelimen osoitteen käsin.
+     *
+     * Tyhjä arvo palauttaa automaattisen haun (discovery-broadcast).
+     */
+    fun setTestoHost(host: String?) {
+        val cleaned = host?.trim()?.takeIf { it.isNotEmpty() }
+        viewModelScope.launch {
+            deviceStore.setTestoHost(cleaned)
+            testo.setManualHost(cleaned)
+            _state.value = _state.value.copy(
+                testoManualHost = cleaned,
+                testoSource = testo.hostSource.label,
+            )
+        }
+    }
+
+    /** Palauttaa Testo Smart -osoitteen automaattiseen hakuun. */
+    fun clearTestoHost() = setTestoHost(null)
 
     /** Asettaa anturin roolin. */
     fun setProbeRole(serial: String, role: ProbeRole) {
@@ -348,12 +414,20 @@ class MeasurementViewModel(
                             testoConnected = true,
                             testoHost = testoState.host,
                             testoProbes = testoState.data.probes,
+                            testoTransport = testoState.transport.label,
+                            testoAppVersion = testoState.data.appVersion,
+                            testoSource = testo.hostSource.label,
+                            testoError = null,
                             error = null,
                         )
                         applyLiveData()
                     }
                     is TestoHttpClient.State.Failed -> {
-                        _state.value = _state.value.copy(testoConnected = false)
+                        _state.value = _state.value.copy(
+                            testoConnected = false,
+                            testoError = testoState.message,
+                            testoSource = testo.hostSource.label,
+                        )
                     }
                     else -> Unit
                 }

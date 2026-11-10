@@ -67,6 +67,7 @@ fun R1AppScreen(
     onRefrigerantChange: (String) -> Unit,
     onDeviceTypeChange: (DeviceType) -> Unit,
     onSupplyPhaseChange: (SupplyPhase) -> Unit,
+    onTestoHostChange: (String?) -> Unit,
 ) {
     if (!state.loggedIn) {
         LoginScreen(state = state, onLogin = onLogin)
@@ -83,7 +84,7 @@ fun R1AppScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            ConnectionPanel(state)
+            ConnectionPanel(state = state, onTestoHostChange = onTestoHostChange)
             MeasurementPanel(
                 state = state,
                 onStart = onStartMeasurement,
@@ -187,7 +188,10 @@ private fun DeviceInfoCard(state: AppState) {
             StatusLine(
                 label = "Testo Smart",
                 ok = state.testoConnected,
-                detail = state.testoHost ?: "ei yhteyttä",
+                detail = buildString {
+                    append(state.testoHost ?: "ei yhteyttä")
+                    state.testoTransport?.let { append(" · $it") }
+                },
             )
             StatusLine(
                 label = "Sähkömittaus",
@@ -226,7 +230,10 @@ private fun StatusLine(label: String, ok: Boolean, detail: String) {
 
 /** Yhteyksien ja synkin tilan paneeli. */
 @Composable
-private fun ConnectionPanel(state: AppState) {
+private fun ConnectionPanel(
+    state: AppState,
+    onTestoHostChange: (String?) -> Unit,
+) {
     PanelCard(title = "Yhteydet") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ConnectionTile(
@@ -266,6 +273,89 @@ private fun ConnectionPanel(state: AppState) {
                 state.syncError,
                 style = MaterialTheme.typography.bodySmall,
                 color = R1Colors.Danger,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        TestoSourceBlock(state = state, onTestoHostChange = onTestoHostChange)
+    }
+}
+
+/**
+ * Testo Smart -lähteen valinta.
+ *
+ * Anturidata tulee iPhone 16:n Testo Smart -sovelluksesta WiFin yli.
+ * Osoite löytyy yleensä automaattisesti (discovery-broadcast), mutta
+ * käsin syötetty IP toimii varmana varavaihtoehtona.
+ */
+@Composable
+private fun TestoSourceBlock(
+    state: AppState,
+    onTestoHostChange: (String?) -> Unit,
+) {
+    var draft by remember { mutableStateOf(state.testoManualHost.orEmpty()) }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text("Testo Smart -lähde", style = MaterialTheme.typography.titleSmall)
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            "Anturit luetaan iPhone 16:n Testo Smart -sovelluksesta lähiverkossa. " +
+                "Sovellus on pidettävä etualanalla koko mittauksen ajan.",
+            style = MaterialTheme.typography.bodySmall,
+            color = R1Colors.TextMuted,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                label = { Text("iPhonen IP-osoite") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = { onTestoHostChange(draft) },
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.height(52.dp),
+            ) {
+                Text("Yhdistä")
+            }
+            OutlinedButton(
+                onClick = {
+                    draft = ""
+                    onTestoHostChange(null)
+                },
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.height(52.dp),
+            ) {
+                Text("Hae autom.")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            buildString {
+                append("Lähde: ${state.testoSource}")
+                state.testoHost?.let { append(" · $it") }
+                state.testoTransport?.let { append(" · $it") }
+                state.testoAppVersion?.let { append(" · Testo $it") }
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = R1Colors.TextSubtle,
+        )
+
+        state.testoError?.let { error ->
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                error,
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.Warning,
             )
         }
     }
@@ -441,7 +531,8 @@ private fun ProbePanel(
         if (state.testoProbes.isEmpty()) {
             Text(
                 "Testo Smart -sovellus ei ole yhteydessä. " +
-                    "Avaa Testo Smart tabletilla ja pidä se auki.",
+                    "Avaa Testo Smart iPhone 16:lla, salli paikallisen verkon " +
+                    "käyttöoikeus ja pidä sovellus auki.",
                 style = MaterialTheme.typography.bodySmall,
                 color = R1Colors.TextMuted,
             )

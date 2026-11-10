@@ -8,7 +8,12 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
-    <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
+    <!--
+        Anturit luetaan iPhonen Testo Smart -sovelluksesta WiFin yli, joten
+        oma sovellus ei tarvitse BLE:tä. BLE ei saa olla asennusvaatimus,
+        muuten sovellus ei asentuisi tablettiin, jossa ei ole BLE-tukea.
+    -->
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <application
         android:name=".R1Application"

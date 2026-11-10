@@ -5,51 +5,70 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.DatagramPacket
 import java.net.DatagramSocket
-import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 /**
- * Testo Smart -sovelluksen HTTP-asiakas.
+ * Testo Smart -sovelluksen datapolku **toiselta laitteelta**.
  *
- * Testo ei tarjoa Bluetooth-asiakasrajapintaa, mutta **Testo Smart
- * -sovellus itse** avaa verkkorajapinnan, jota oma sovellus voi lukea.
- * Rajapinta on Teston virallinen ja dokumentoitu:
+ * ## Arkitehtuuri
  *
- *   https://developers.testo.dev/smart/device-to-device/
+ * Testo Smart -sovellus itse yhdistää Testo Smart Probe -anturit
+ * Bluetoothilla ja **jakaa** saadut arvot lähiverkossa. Tämä luokka lukee
+ * ne verkon yli - se ei tarvitse Bluetoothia lainkaan.
  *
- * ## Toimintaperiaate
+ * ```
+ *  iPhone 16                    tablet (R1 Mittari)
+ *  ┌──────────────────┐         ┌────────────────────────┐
+ *  │ Testo Smart app  │         │ TestoHttpClient        │
+ *  │  ├ BLE → anturit │         │  ├ discovery :53955    │
+ *  │  ├ HTTP :54000   │◄────────┤  ├ live-bcast :53957   │
+ *  │  └ UDP-bcast     │────────►│  └ HTTP-poll :54000    │
+ *  └──────────────────┘  WiFi   └────────────────────────┘
+ * ```
  *
- * 1. **Löytäminen (UDP).** Testo Smart lähettää joka sekunti UDP-broadcastin
- *    porttiin `53955`. Viestissä on sovelluksen IP-osoite verkkossa.
- *    Käytämme tätä tabletin oman IP:n selvittämiseen.
+ * ## Kolme kanavaa
  *
- * 2. **Lukeminen (HTTP).** Testo Smart pyörittää HTTP-palvelinta portissa
- *    `54000`. `GET /api/data/live` palauttaa kaikkien kytkettyjen
- *    antureiden reaaliaikaiset arvot JSON-muodossa.
+ * 1. **Discovery (UDP :53955)** - Testo Smart lähettää kerran sekunnissa
+ *    broadcastin, jossa on sovelluksen IP-osoite. Tällä tabletti löytää
+ *    iPhonen automaattisesti.
+ *
+ * 2. **Live values -broadcast (UDP :53957, beta)** - Testo Smart lähettää
+ *    reaaliaikaiset arvot push-muodossa **myös mittauksen ollessa käynnissä**.
+ *    Vaatii Testo Smart -sovelluksessa asetuksen
+ *    *Asetukset → Lisäasetukset → Test beta features → Live values UDP broadcast*
+ *    (sovellus käynnistettävä uudelleen).
+ *
+ * 3. **HTTP (TCP :54000)** - `GET /api/data/live` palauttaa arvot JSONina.
+ *    Toimii myös mittauksen aikana, mutta vaatii tunnetun IP-osoitteen.
  *
  * ## Tärkeä rajoite
  *
- * Rajapinta on käytettävissä vain, kun Testo Smart on **etualanalla**
- * (foreground). Tällöin myös Testo Smart itse yhdistää anturit
- * Bluetoothilla, joten oma sovellus ei tarvitse BLE-yhteyksiä lainkaan.
+ * Testo Smart **ei lähetä discovery-broadcastia mittauksen ollessa käynnissä**.
+ * Siksi tabletti tallentaa viimeisimmän löydetyn IP-osoitteen pysyvästi
+ * ja käyttää sitä fallbackina. Sama koskee sovelluksen uudelleenkäynnistystä:
+ * tallennettu osoite pelastaa tilanteen, jossa mittaus on jo käynnissä.
  *
- * Lisäksi: discovery-broadcastia ei lähetetä mittauksen ollessa käynnissä,
- * mutta HTTP-rajapinta pysyy käytettävissä. Siksi tallennamme viimeisimmän
- * löydetyn IP-osoitteen ja käytämme sitä fallbackina.
+ * Rajapinta on virallinen ja dokumentoitu:
+ * https://developers.testo.dev/smart/device-to-device/
  */
-class TestoHttpClient(private val context: Context) {
+class TestoHttpClient(
+    private val context: Context,
+    /** Kutsutaan kun löydetään uusi Testo Smart -palvelimen osoite. */
+    private val onHostDiscovered: (String) -> Unit = {},
+) {
 
     sealed interface State {
         data object Idle : State
@@ -61,10 +80,32 @@ class TestoHttpClient(private val context: Context) {
         data class Streaming(
             val host: String,
             val data: TestoLiveParser.LiveData,
+            val transport: Transport,
         ) : State
 
         /** Yhteys ei onnistunut tai on katkennut. */
         data class Failed(val message: String) : State
+    }
+
+    /** Mistä kanavasta data tuli. */
+    enum class Transport(val label: String) {
+        /** HTTP-poll Testo Smart -palvelimelta (:54000). */
+        Http("HTTP :54000"),
+
+        /** Push-broadcast lähiverkkossa (:53957). */
+        Broadcast("UDP-broadcast :53957"),
+    }
+
+    /** Miten nykyinen palvelimen osoite on saatu. */
+    enum class HostSource(val label: String) {
+        /** Käyttäjä on syöttänyt IP-osoitteen käsin. */
+        Manual("Käsin annettu IP"),
+
+        /** Löydetty discovery-broadcastista. */
+        Auto("Löydetty lähiverkosta"),
+
+        /** Testo Smart pyörii tällä laitteella itsessään. */
+        Local("Tämä laite"),
     }
 
     private val _state = MutableStateFlow<State>(State.Idle)
@@ -75,15 +116,64 @@ class TestoHttpClient(private val context: Context) {
         .readTimeout(3, TimeUnit.SECONDS)
         .build()
 
-    /** Viimeisin löydetty Testo Smart -palvelimen osoite. */
+    /** Käsin annettu osoite (jos sellainen on asetettu). */
     @Volatile
-    private var lastKnownHost: String? = null
+    private var manualHost: String? = null
 
-    private var discoveryJob: kotlinx.coroutines.Job? = null
-    private var pollJob: kotlinx.coroutines.Job? = null
+    /** Viimeisin löydetty osoite (discovery- tai broadcastista). */
+    @Volatile
+    private var discoveredHost: String? = null
+
+    /** Viimeisin broadcastilla saatu data. */
+    @Volatile
+    private var broadcastData: BroadcastData? = null
+
+    private var discoveryJob: Job? = null
+    private var broadcastJob: Job? = null
+    private var pollJob: Job? = null
+
+    /** Broadcastilla saatu data ja sen ajankohta. */
+    private data class BroadcastData(
+        val host: String,
+        val data: TestoLiveParser.LiveData,
+        val at: Long,
+    )
 
     /** Onko Testo Smart -palvelin löytynyt. */
     val isConnected: Boolean get() = _state.value is State.Streaming
+
+    /** Nykyisen yhteyden lähde. */
+    val hostSource: HostSource
+        get() = when {
+            manualHost != null -> HostSource.Manual
+            discoveredHost != null -> HostSource.Auto
+            else -> HostSource.Local
+        }
+
+    /** Palvelimen osoite, jota tällä hetkellä käytetään. */
+    val resolvedHost: String?
+        get() = manualHost ?: discoveredHost
+
+    /**
+     * Asettaa käsin annetun IP-osoitteen.
+     *
+     * Tyhjä arvo palauttaa automaattiseen hakuun.
+     */
+    fun setManualHost(host: String?) {
+        val cleaned = host?.trim()?.takeIf { it.isNotEmpty() }
+        manualHost = cleaned
+    }
+
+    /**
+     * Asettaa tallennetun (aiemmin löydetyn) osoitteen käyttöön.
+     *
+     * Kutsutaan käynnistyksessä, jotta mittaus voidaan jatkaa vaikka
+     * discovery-broadcastia ei lähetettäisi.
+     */
+    fun setRestoredHost(host: String?) {
+        val cleaned = host?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleaned != null && discoveredHost == null) discoveredHost = cleaned
+    }
 
     /**
      * Käynnistää etsimisen ja lukemisen.
@@ -95,36 +185,18 @@ class TestoHttpClient(private val context: Context) {
         stop()
         _state.value = State.Discovering
 
-        discoveryJob = scope.launch(Dispatchers.IO) {
-            listenForDiscovery()
-        }
-        pollJob = scope.launch(Dispatchers.IO) {
-            while (isActive) {
-                val host = lastKnownHost ?: LOCALHOST
-                val result = fetchLive(host)
-                if (result != null) {
-                    lastKnownHost = host
-                    _state.value = State.Streaming(host, result)
-                } else {
-                    // Yhteys katkesi: yritä ensin paikallista osoitetta.
-                    val fallback = if (host != LOCALHOST) fetchLive(LOCALHOST) else null
-                    if (fallback != null) {
-                        lastKnownHost = LOCALHOST
-                        _state.value = State.Streaming(LOCALHOST, fallback)
-                    } else {
-                        _state.value = State.Failed("Testo Smart -sovellukseen ei saada yhteyttä")
-                    }
-                }
-                delay(pollIntervalMs)
-            }
-        }
+        discoveryJob = scope.launch(Dispatchers.IO) { listenForDiscovery() }
+        broadcastJob = scope.launch(Dispatchers.IO) { listenForLiveBroadcast() }
+        pollJob = scope.launch(Dispatchers.IO) { pollLoop(pollIntervalMs) }
     }
 
     /** Lopettaa etsimisen ja lukemisen. */
     fun stop() {
         discoveryJob?.cancel()
+        broadcastJob?.cancel()
         pollJob?.cancel()
         discoveryJob = null
+        broadcastJob = null
         pollJob = null
         _state.value = State.Idle
     }
@@ -150,32 +222,60 @@ class TestoHttpClient(private val context: Context) {
         }.getOrNull()
     }
 
+    // -------------------------------------------------------------- silmukat
+
     /**
-     * Kuuntelee Testo Smart -sovelluksen discovery-broadcastia.
+     * Pollaa HTTP-rajapintaa osoitteeseen, joka on käytössä.
      *
-     * Broadcast tulee osoitteeseen 255.255.255.255:53955 kerran sekunnissa
-     * jokaisella verkolla, johon sovellus on yhteydessä.
+     * Osoite valitaan näin:
+     *  1. käsin annettu IP
+     *  2. viimeisin löydetty IP (discovery / broadcast)
+     *  3. localhost (Testo Smart samalla laitteella)
+     */
+    private suspend fun pollLoop(pollIntervalMs: Long) {
+        while (pollJob?.isActive == true) {
+            val host = manualHost ?: discoveredHost ?: LOCALHOST
+            val result = fetchLive(host)
+
+            if (result != null) {
+                publish(host, result, Transport.Http)
+            } else {
+                val fallback = if (host != LOCALHOST) fetchLive(LOCALHOST) else null
+                if (fallback != null) {
+                    publish(LOCALHOST, fallback, Transport.Http)
+                } else {
+                    publishFailure(host)
+                }
+            }
+            delay(pollIntervalMs)
+        }
+    }
+
+    /**
+     * Kuuntelee Testo Smart -sovelluksen discovery-broadcastia (:53955).
+     *
+     * Testo Smart lähettää broadcastin kerran sekunnissa jokaisella
+     * verkolla, johon se on yhteydessä. Broadcastia ei lähetetä mittauksen
+     * ollessa käynnissä.
      */
     private suspend fun listenForDiscovery() {
-        // Android vaatii multicast-lukon, jotta saa broadcast-viestit.
         val multicastLock = acquireMulticastLock()
 
         try {
-            DatagramSocket().use { socket ->
-                socket.broadcast = true
-                socket.soTimeout = DISCOVERY_SOCKET_TIMEOUT_MS
-                val buffer = ByteArray(1024)
-                val packet = DatagramPacket(buffer, buffer.size)
-
-                while (currentScopeActive()) {
+            val socket = openBroadcastSocket(DISCOVERY_PORT) ?: return
+            socket.use {
+                val buffer = ByteArray(2048)
+                while (discoveryJob?.isActive == true) {
+                    val packet = DatagramPacket(buffer, buffer.size)
                     try {
                         socket.receive(packet)
-                        val json = String(packet.data, 0, packet.length, Charsets.UTF_8)
-                        val host = extractHost(json)
-                        if (host != null && host != lastKnownHost) {
-                            lastKnownHost = host
+                        val raw = String(packet.data, 0, packet.length, Charsets.UTF_8)
+                        val info = TestoDiscovery.parse(raw) ?: continue
+                        if (info.host != discoveredHost) {
+                            discoveredHost = info.host
+                            onHostDiscovered(info.host)
                         }
-                    } catch (e: java.net.SocketTimeoutException) {
+                    } catch (e: SocketTimeoutException) {
                         // Ei viestejä tällä hetkellä - jatka kuuntelua.
                     } catch (e: Exception) {
                         // Verkkovirhe: yritä uudelleen seuraavalla kierroksella.
@@ -187,19 +287,104 @@ class TestoHttpClient(private val context: Context) {
         }
     }
 
-    /** Purkaa hostin discovery-viestistä. */
-    private fun extractHost(json: String): String? {
-        val marker = "\"HttpServerIPv4\""
-        val start = json.indexOf(marker)
-        if (start < 0) return null
-        val colon = json.indexOf(':', start + marker.length)
-        if (colon < 0) return null
-        val quoteStart = json.indexOf('"', colon)
-        if (quoteStart < 0) return null
-        val quoteEnd = json.indexOf('"', quoteStart + 1)
-        if (quoteEnd < 0) return null
-        val host = json.substring(quoteStart + 1, quoteEnd)
-        return host.ifBlank { null }
+    /**
+     * Kuuntelee Testo Smart -sovelluksen live values -broadcastia (:53957).
+     *
+     * Tämä on Teston beta-ominaisuus, joka lähettää arvot **myös mittauksen
+     * aikana** - siinä missä discovery-broadcasti hiljenee. Viestin muoto on
+     * sama kuin `GET /api/data/live`.
+     */
+    private suspend fun listenForLiveBroadcast() {
+        val multicastLock = acquireMulticastLock()
+
+        try {
+            val socket = openBroadcastSocket(LIVE_BROADCAST_PORT) ?: return
+            socket.use {
+                val buffer = ByteArray(8192)
+                while (broadcastJob?.isActive == true) {
+                    val packet = DatagramPacket(buffer, buffer.size)
+                    try {
+                        socket.receive(packet)
+                        val raw = String(packet.data, 0, packet.length, Charsets.UTF_8)
+                        val parsed = TestoLiveParser.parse(raw)
+                        if (parsed.probes.isEmpty()) continue
+
+                        // Lähettäjän IP-osoite on Testo Smart -sovelluksen osoite.
+                        val host = packet.address?.hostAddress ?: continue
+                        broadcastData = BroadcastData(host, parsed, System.currentTimeMillis())
+                        if (host != discoveredHost) {
+                            discoveredHost = host
+                            onHostDiscovered(host)
+                        }
+                        publish(host, parsed, Transport.Broadcast)
+                    } catch (e: SocketTimeoutException) {
+                        // Ei viestejä tällä hetkellä - jatka kuuntelua.
+                    } catch (e: Exception) {
+                        // Verkkovirhe: yritä uudelleen seuraavalla kierroksella.
+                    }
+                }
+            }
+        } finally {
+            multicastLock?.release()
+        }
+    }
+
+    // ------------------------------------------------------------ apurit
+
+    /**
+     * Avaa UDP-socketin broadcast-porttiin.
+     *
+     * @return socket tai null, jos porttiin ei voitu sitoutua
+     */
+    private fun openBroadcastSocket(port: Int): DatagramSocket? = runCatching {
+        DatagramSocket(null).apply {
+            reuseAddress = true
+            broadcast = true
+            soTimeout = BROADCAST_SOCKET_TIMEOUT_MS
+            bind(InetSocketAddress(port))
+        }
+    }.getOrNull()
+
+    /**
+     * Julkaisee datan tilana.
+     *
+     * Tuore broadcast-data on etusijalla, koska se toimii myös mittauksen
+     * aikana, jolloin discovery-broadcast hiljenee.
+     */
+    private fun publish(
+        host: String,
+        data: TestoLiveParser.LiveData,
+        transport: Transport,
+    ) {
+        val fresh = freshBroadcast()
+        if (fresh != null && transport == Transport.Http) {
+            _state.value = State.Streaming(fresh.host, fresh.data, Transport.Broadcast)
+        } else {
+            _state.value = State.Streaming(host, data, transport)
+        }
+    }
+
+    /** Julkaisee virhetilan, jos broadcast-data ei ole tuoretta. */
+    private fun publishFailure(host: String) {
+        val fresh = freshBroadcast()
+        if (fresh != null) {
+            _state.value = State.Streaming(fresh.host, fresh.data, Transport.Broadcast)
+        } else {
+            _state.value = State.Failed(
+                if (manualHost != null) {
+                    "Testo Smart -palvelimeen ($host) ei saada yhteyttä"
+                } else {
+                    "Testo Smart -sovellusta ei löydy lähiverkosta"
+                },
+            )
+        }
+    }
+
+    /** Palauttaa broadcast-datan, jos se on vielä tuoretta. */
+    private fun freshBroadcast(): BroadcastData? {
+        val data = broadcastData ?: return null
+        val age = System.currentTimeMillis() - data.at
+        return if (age <= BROADCAST_FRESHNESS_MS) data else null
     }
 
     /** Ottaa multicast-lukon (Android estää broadcastit ilman sitä). */
@@ -217,10 +402,6 @@ class TestoHttpClient(private val context: Context) {
         }
     }
 
-    /** Onko taustatyö vielä käynnissä (discovery-silmukka). */
-    private fun currentScopeActive(): Boolean =
-        discoveryJob?.isActive ?: false
-
     companion object {
         /** Testo Smart -sovelluksen HTTP-portti. */
         const val HTTP_PORT = 54000
@@ -228,17 +409,23 @@ class TestoHttpClient(private val context: Context) {
         /** Testo Smart -sovelluksen discovery-portti. */
         const val DISCOVERY_PORT = 53955
 
+        /** Testo Smart -sovelluksen live values -broadcast-portti (beta). */
+        const val LIVE_BROADCAST_PORT = 53957
+
         /** Oletuslukutiheys. */
         const val DEFAULT_POLL_INTERVAL_MS = 1000L
 
-        /** Discovery-paketin odotusaika. */
-        private const val DISCOVERY_SOCKET_TIMEOUT_MS = 2000
+        /** Broadcast-paketin odotusaika. */
+        private const val BROADCAST_SOCKET_TIMEOUT_MS = 2000
+
+        /** Kuinka vanha broadcast-data kelpataanan tuoreeksi. */
+        private const val BROADCAST_FRESHNESS_MS = 5000L
 
         /**
          * Paikallinen osoite.
          *
-         * Testo Smart pyörii samalla tabletilla kuin oma sovellus, joten
-         * palvelin on tavoitettavissa myös localhostilla.
+         * Käytetään, jos Testo Smart pyörii samalla laitteella kuin oma
+         * sovellus. iPhone-asetuksessa osoite tulee discovery-broadcastista.
          */
         const val LOCALHOST = "127.0.0.1"
     }

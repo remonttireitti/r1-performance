@@ -6,12 +6,12 @@ bc-smartappiin. Tavoitetasona on Climacheck-kaltainen tarkkuus.
 ```
 ┌──────────────────┐   HTTP :54000   ┌────────────────────┐
 │  Testo Smart     │ ───────────────► │                    │
-│  (samalla tabletilla)               │   R1 Mittari       │
-└──────────────────┘                   │   (Android)        │
-                                       │                    │
-┌──────────────────┐   UDP :47811     │                    │
+│  (iPhone 16)     │   WiFi-verkko   │   R1 Mittari       │
+└──────────────────┘                 │   (Android)        │
+                                     │                    │
+┌──────────────────┐   UDP :47811   │                    │
 │  ESP32 + 3x      │ ───────────────► │                    │
-│  PZEM-004T v3.0  │                   └─────────┬──────────┘
+│  PZEM-004T v3.0  │                 └─────────┬──────────┘
 └──────────────────┘                             │
                                     Supabase  │  r1-monitor-ingest
                                     (bc-       ▼
@@ -33,14 +33,18 @@ bc-smartappiin. Tavoitetasona on Climacheck-kaltainen tarkkuus.
 
 ### Tietolähteet
 
-**Testo Smart → HTTP.** Testo Smart -sovellus tarjoaa virallisen
+**Testo Smart → HTTP (iPhonesta).** Anturit lukee **iPhone 16**, jossa
+Testo Smart -sovellus on käynnissä. Testo Smart tarjoaa virallisen
 verkkorajapinnan (<https://developers.testo.dev/smart/device-to-device/>),
-jota oma sovellus lukee:
+jota tabletti lukee:
 
 1. **Löytäminen.** Testo Smart lähettää UDP-broadcastin porttiin `53955`,
    jossa on sen IP-osoite verkkossa.
 2. **Lukeminen.** `GET http://<ip>:54000/api/data/live` palauttaa kaikkien
    kytkettyjen antureiden arvot JSON-muodossa.
+3. **Push (beta).** Testo Smart voi lähettää arvot suoraan broadcastina
+   porttiin `53957` – tämä toimii myös mittauksen aikana, jolloin
+   discovery-broadcast hiljenee.
 
 Arvot ovat **merkkijonoja** (`"21.4°C"`, `"12.35hPa"`) ja desimaalierotin
 noudattaa Testo Smart -sovelluksen kieltä. Siksi tiedostossa
@@ -48,8 +52,12 @@ noudattaa Testo Smart -sovelluksen kieltä. Siksi tiedostossa
 kielikohtaiset erottimet.
 
 **Rajoite:** rajapinta on käytettävissä vain, kun Testo Smart on
-etualanalla. Testo Smart yhdistää anturit Bluetoothilla, joten oma
-sovellus ei tarvitse BLE-yhteyksiä lainkaan.
+etualanalla. Testo Smart yhdistää anturit Bluetoothilla, joten tabletti ei
+tarvitse BLE-yhteyksiä lainkaan.
+
+**R1 Mittari** tallentaa viimeisimmän löydetyn IP-osoitteen pysyvästi,
+koska discovery-broadcastia ei lähetetä mittauksen aikana. Käsin syötetty
+IP-osoite onnistuu myös. Ks. [`docs/testo-iphone-lahde.md`](docs/testo-iphone-lahde.md).
 
 **ESP32 → UDP.** Mittasalkku (ESP32 Mini + 3 × PZEM-004T v3.0 Modbus
 RTU -ketjutus) liittyy 4G-modeemin WiFi-verkkoon ja lähettää
@@ -113,7 +121,7 @@ cd android
 $env:JAVA_HOME="C:\Users\Administrator\tools\jdk-17.0.21+9"
 $env:ANDROID_HOME="C:\Users\Administrator\tools\android-sdk"
 .\gradlew.bat assembleDebug        # APK
-.\gradlew.bat testDebugUnitTest    # 28 testiä
+.\gradlew.bat testDebugUnitTest    # 34 testiä
 ```
 
 Tarvitaan JDK 17 ja Android SDK (compileSdk 35, build-tools 35.0.0).
@@ -154,8 +162,21 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 **Asennus ilman USB:ta:** kopioi APK esimerkiksi USB-muistiin, avaa se
 tabletilla ja salli "asenna tuntemattomista lähteistä" -asetus.
 
-Tabletin on oltava **vaakanäytöllä** ja Testo Smart -sovelluksen on oltava
-käynnissä etualanalla, jotta anturitiedot ovat luettavissa.
+Tabletin on oltava **vaakanäytöllä**. Mittauksen ajaksi **Testo Smart on
+pidettävä etualanalla iPhone 16:ssa**, jotta anturitiedot ovat luettavissa.
+
+### Laitteen vaatimukset
+
+| Vaatimus | Arvo |
+| --- | --- |
+| Android | **8.0 (API 26)** tai uudempi |
+| Näyttö | vaakanäyttö |
+| WiFi | sama verkko kuin iPhone 16 ja ESP32-mittasalkku |
+
+Android 4.x -laitteet (esim. Galaxy Tab 3) **eivät sovi** sovelluksen
+laitteeksi: Jetpack Compose vaatii vähintään API 21 ja sovellus on
+rakennettu API 26 -tasolle. Tabletti ei myöskään tarvitse BLE:tä, koska
+anturit luetaan iPhonen Testo Smart -sovelluksesta WiFin yli.
 
 
 ## Työkalut

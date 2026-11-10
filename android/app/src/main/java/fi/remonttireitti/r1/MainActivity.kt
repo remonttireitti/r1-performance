@@ -16,7 +16,7 @@ import fi.remonttireitti.r1.ui.theme.R1Theme
  * Sovelluksen ainoa Activity.
  *
  * Tabletilla sovellus on vaakanäytöllä, ja sen tehtävänä on:
- *  1. lukea Testo Smart -sovelluksen anturitiedot (HTTP),
+ *  1. lukea iPhone 16:n Testo Smart -sovelluksen anturitiedot (WiFi/HTTP),
  *  2. lukea ESP32-mittasalkun sähkömittaus (UDP),
  *  3. laskea COP ja synkronoida tulokset bc-smartappiin.
  */
@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
                     onRefrigerantChange = viewModel::setRefrigerant,
                     onDeviceTypeChange = viewModel::setDeviceType,
                     onSupplyPhaseChange = viewModel::setSupplyPhase,
+                    onTestoHostChange = viewModel::setTestoHost,
                 )
             }
         }
