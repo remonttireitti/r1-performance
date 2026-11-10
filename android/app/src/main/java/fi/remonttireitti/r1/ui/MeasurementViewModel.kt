@@ -621,8 +621,24 @@ class MeasurementViewModel(
 
     /** Lähettää jonossa olevat näytteet. */
     private suspend fun flushPending() {
-        val deviceKey = deviceStore.deviceKey() ?: return
-        val token = deviceStore.accessToken() ?: return
+        // Ilman laitteen avainta näytteitä ei voi lähettää. Tämä näytetään
+        // käyttäjälle, jotta syy ei jää arvailuun.
+        val deviceKey = deviceStore.deviceKey()
+        if (deviceKey.isNullOrBlank()) {
+            _state.value = _state.value.copy(
+                syncError = "Laite ei ole rekisteröity bc-smartappiin - kirjaudu uudelleen (Yhteydet-välilehti)",
+                pendingUpload = 1,
+            )
+            return
+        }
+        val token = deviceStore.accessToken()
+        if (token.isNullOrBlank()) {
+            _state.value = _state.value.copy(
+                syncError = "Kirjaautuminen on vanhentunut - kirjaudu uudelleen (Yhteydet-välilehti)",
+                pendingUpload = 1,
+            )
+            return
+        }
 
         val sample = engine.buildSample() ?: return
         val reading = R1Reading(

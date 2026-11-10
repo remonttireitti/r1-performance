@@ -807,7 +807,14 @@ class MainActivity : Activity() {
 
     /** Muodostaa näytteen ja lähettää sen pilveen. */
     private fun flushSample() {
-        val deviceKey = prefs.deviceKey ?: return
+        // Ilman laitteen avainta näytettä ei voi lähettää. Syy näytetään
+        // käyttäjälle, jotta ongelma ei jää arvailuun.
+        val deviceKey = prefs.deviceKey
+        if (deviceKey.isNullOrBlank()) {
+            syncStatus.text = "Laite ei ole rekisteröity bc-smartappiin - kirjaudu uudelleen (Yhteydet)"
+            pill(syncStatus, Tone.BAD)
+            return
+        }
         val sample = engine?.buildSample() ?: return
         val state = engine?.state?.value ?: return
 
