@@ -300,7 +300,8 @@ private fun TestoSourceBlock(
         Text("Testo Smart -lähde", style = MaterialTheme.typography.titleSmall)
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            "Anturit luetaan iPhone 16:n Testo Smart -sovelluksesta lähiverkossa. " +
+            "Anturit luetaan Testo Smart -sovelluksesta lähiverkossa. " +
+                "Jos Testo Smart pyörii samalla laitteella, riittää 127.0.0.1. " +
                 "Sovellus on pidettävä etualanalla koko mittauksen ajan.",
             style = MaterialTheme.typography.bodySmall,
             color = R1Colors.TextMuted,
@@ -314,7 +315,7 @@ private fun TestoSourceBlock(
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it },
-                label = { Text("iPhonen IP-osoite") },
+                label = { Text("Testo Smart -osoite") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
@@ -531,8 +532,7 @@ private fun ProbePanel(
         if (state.testoProbes.isEmpty()) {
             Text(
                 "Testo Smart -sovellus ei ole yhteydessä. " +
-                    "Avaa Testo Smart iPhone 16:lla, salli paikallisen verkon " +
-                    "käyttöoikeus ja pidä sovellus auki.",
+                    "Avaa Testo Smart tällä laitteella ja pidä se auki.",
                 style = MaterialTheme.typography.bodySmall,
                 color = R1Colors.TextMuted,
             )

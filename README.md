@@ -4,19 +4,26 @@ Järjestelmä mittaa kylmäpiirin suorituskykyä (COP) ja raportoi tulokset
 bc-smartappiin. Tavoitetasona on Climacheck-kaltainen tarkkuus.
 
 ```
-┌──────────────────┐   HTTP :54000   ┌────────────────────┐
-│  Testo Smart     │ ───────────────► │                    │
-│  (iPhone 16)     │   WiFi-verkko   │   R1 Mittari       │
-└──────────────────┘                 │   (Android)        │
-                                     │                    │
-┌──────────────────┐   UDP :47811   │                    │
-│  ESP32 + 3x      │ ───────────────► │                    │
-│  PZEM-004T v3.0  │                 └─────────┬──────────┘
+┌──────────────────┐  HTTP :54000  ┌────────────────────┐
+│  Testo Smart     │ ─────────────► │                    │
+│  (samalla        │  127.0.0.1    │   R1 Mittari       │
+│   tabletilla)    │               │   (Android)        │
+└──────────────────┘               │                    │
+                                   │                    │
+┌──────────────────┐   UDP :47811  │                    │
+│  ESP32 + 3x      │ ─────────────► │                    │
+│  PZEM-004T v3.0  │               └─────────┬──────────┘
 └──────────────────┘                             │
-                                    Supabase  │  r1-monitor-ingest
-                                    (bc-       ▼
-                                smartapp)  r1_device_readings
+                                   Supabase  │  r1-monitor-ingest
+                                   (bc-       ▼
+                               smartapp)  r1_device_readings
 ```
+
+**Testo Smart pyörii samalla tabletilla kuin R1 Mittari**, joten anturit
+luetaan tabletin sisäisestä osoitteesta `http://127.0.0.1:54000`. iPhone ei
+ole välittäjänä eikä sitä tarvita lainkaan. Jos Testo Smart joskus pyörii
+toisella laitteella (esim. iPhonella), R1 Mittari löytää sen
+discovery-broadcastista tai käsin annetulla IP-osoitteella.
 
 ## Osat
 
@@ -48,15 +55,17 @@ molemmat laskevat täsmälleen samat luvut.
 
 ### Tietolähteet
 
-**Testo Smart → HTTP (iPhonesta).** Anturit lukee **iPhone 16**, jossa
-Testo Smart -sovellus on käynnissä. Testo Smart tarjoaa virallisen
-verkkorajapinnan (<https://developers.testo.dev/smart/device-to-device/>),
-jota tabletti lukee:
+**Testo Smart → HTTP (samalta tabletilta).** Testo Smart -sovellus on
+asennettu **samalle tabletille**, jolla R1 Mittari pyörii. Se yhdistää
+anturit Bluetoothilla ja avaa verkkorajapinnan, jota R1 Mittari lukee
+(<https://developers.testo.dev/smart/device-to-device/>):
 
-1. **Löytäminen.** Testo Smart lähettää UDP-broadcastin porttiin `53955`,
-   jossa on sen IP-osoite verkkossa.
-2. **Lukeminen.** `GET http://<ip>:54000/api/data/live` palauttaa kaikkien
-   kytkettyjen antureiden arvot JSON-muodossa.
+1. **Lukeminen.** `GET http://127.0.0.1:54000/api/data/live` palauttaa
+   kaikkien kytkettyjen antureiden arvot JSON-muodossa. Tämä on
+   perustapa.
+2. **Löytäminen (jos Testo Smart on toisella laitteella).** Testo Smart
+   lähettää UDP-broadcastin porttiin `53955`, jossa on sen IP-osoite
+   verkkossa. R1 Mittari käyttää tätä automaattisesti ja muistaa osoitteen.
 3. **Push (beta).** Testo Smart voi lähettää arvot suoraan broadcastina
    porttiin `53957` – tämä toimii myös mittauksen aikana, jolloin
    discovery-broadcast hiljenee.
@@ -69,12 +78,14 @@ noudattaa Testo Smart -sovelluksen kieltä. Siksi tiedostossa
 kielikohtaiset erottimet.
 
 **Rajoite:** rajapinta on käytettävissä vain, kun Testo Smart on
-etualanalla. Testo Smart yhdistää anturit Bluetoothilla, joten tabletti ei
-tarvitse BLE-yhteyksiä lainkaan.
+etualanalla. Android 4.4:lla kannattaa kytkeä akun optimointi pois päältä,
+ettei järjestelmä sulje Testo Smartia taustalla. Testo Smart yhdistää
+anturit Bluetoothilla, joten R1 Mittari ei tarvitse BLE-yhteyksiä lainkaan.
 
 **R1 Mittari** tallentaa viimeisimmän löydetyn IP-osoitteen pysyvästi,
 koska discovery-broadcastia ei lähetetä mittauksen aikana. Käsin syötetty
-IP-osoite onnistuu myös. Ks. [`docs/testo-iphone-lahde.md`](docs/testo-iphone-lahde.md).
+IP-osoite onnistuu myös. Ks.
+[`docs/testo-lahde.md`](docs/testo-lahde.md).
 
 **549i-paine** tulee kanavasta `PressureT549i` yksiköllä **bar**. Anturin
 mittausalue −1…+60 bar tarkoittaa, että luku on suhteellinen paine

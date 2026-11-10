@@ -103,17 +103,19 @@ data class AppState(
  * ## Tietovirrat
  *
  * ```
- * iPhone 16: Testo Smart ──┐
- *   (WiFi, HTTP :54000)    ├──> COP-laskenta ──> bc-smartapp (Supabase)
- * ESP32-mittasalkku (UDP) ─┘
+ * Testo Smart (HTTP :54000) ──┐
+ *   (samalla laitteella:      ├──> COP-laskenta ──> bc-smartapp (Supabase)
+ *    127.0.0.1 tai löydetty)  │
+ * ESP32-mittasalkku (UDP) ────┘
  * ```
  *
- * Testo Smart -sovellus pyörii **iPhone 16:ssa** ja jakaa antureiden
- * arvot lähiverkossa. Tabletti lukee ne HTTP-rajapinnasta (tai
- * broadcastista) - tabletti ei tarvitse Bluetoothia eikä Testo Smart
- * -sovellusta. Sähkömittaus tulee ESP32:lta UDP:lla 4G-modeemin
- * WiFi-verkosta. Laskettu COP synkronoidaan bc-smartappiin, jossa yritys
- * näkee mittaukset laitekohtaisesti.
+ * Testo Smart -sovellus pyörittää yleensä **samalla tabletilla** kuin R1
+ * Mittari, jolloin anturien arvot luetaan osoitteesta `127.0.0.1:54000`.
+ * Jos Testo Smart pyörii toisella laitteella, sen IP-osoite löytyy
+ * discovery-broadcastista tai käsin annettuna. Tabletti ei tarvitse
+ * BLE-yhteyksiä eikä Testo Smart -sovellusta. Sähkömittaus tulee ESP32:lta
+ * UDP:lla 4G-modeemin WiFi-verkosta. Laskettu COP synkronoidaan
+ * bc-smartappiin, jossa yritys näkee mittaukset laitekohtaisesti.
  */
 class MeasurementViewModel(
     private val context: Context,
