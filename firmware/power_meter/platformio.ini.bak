@@ -1,0 +1,28 @@
+; R1 Mittari - ESP32-mittasalkun firmware (3 x PZEM-004T v3.0)
+;
+; Käännös:
+;   pio run -e esp32dev
+;
+; Flash:
+;   pio run -e esp32dev -t upload
+;
+; HUOM: Aja ensin `pio run -t clean` jos vaihdat PHASE_MODE-arvoa.
+
+[platformio]
+default_envs = esp32dev
+
+[env:esp32dev]
+platform = espressif32
+board = esp32dev
+framework = arduino
+monitor_speed = 115200
+upload_speed = 921600
+
+build_flags =
+    -D PHASE_MODE=3
+
+lib_deps =
+    ble = https://github.com/nkolban/ESP32-BLE.git
+
+; PZEM-moduulit on kytketty RS485-väylään (DE/RE-kortti), ei suoraan
+; ESP32:n TX/RX-pinneihin.

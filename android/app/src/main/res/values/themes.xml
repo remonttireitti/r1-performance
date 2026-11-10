@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.R1Mittari" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#1B6E8C</item>
+        <item name="android:windowBackground">#F4F7F8</item>
+    </style>
+</resources>

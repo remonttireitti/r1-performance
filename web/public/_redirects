@@ -1,0 +1,4 @@
+#  SPA-fallback: kaikki React Router -reitit palautetaan index.html:lle.
+#  /api-pyynnöt lähetetään suoraan Workeriin VITE_API_BASE -muuttujan kautta,
+#  joten niitä ei ohjata tämän tiedoston kautta.
+/*    /index.html   200

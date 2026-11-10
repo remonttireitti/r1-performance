@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R1 Mittari -launcher: kylmäpiirin symboli (lämpötilamittari + jää). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Termometrin putki -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M50,26 a6,6 0 0 1 12,0 v26.5 a13,13 0 1 1 -12,0 z" />
+    <!-- Elävää lämpötilaa -->
+    <path
+        android:fillColor="#FFE2574B"
+        android:pathData="M53.2,46 h5.6 v18 h-5.6 z" />
+    <path
+        android:fillColor="#FFE2574B"
+        android:pathData="M56,58 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+    <!-- Mittakaavat -->
+    <path
+        android:fillColor="#FFB8D4E8"
+        android:pathData="M66,34 h7 v3 h-7 z M66,44 h7 v3 h-7 z M66,54 h7 v3 h-7 z" />
+    <!-- Jääkiteet -->
+    <path
+        android:fillColor="#FF8FD3F4"
+        android:pathData="M30,62 l5,9 l-5,9 l-5,-9 z" />
+    <path
+        android:fillColor="#FF6FC3E8"
+        android:pathData="M42,68 l4,7 l-4,7 l-4,-7 z" />
+</vector>

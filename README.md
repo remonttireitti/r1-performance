@@ -1,0 +1,146 @@
+# R1 Mittari — teollisen kylmäprosessin suorituskykyanalyysi
+
+Järjestelmä mittaa kylmäpiirin suorituskykyä (COP) ja raportoi tulokset
+bc-smartappiin. Tavoitetasona on Climacheck-kaltainen tarkkuus.
+
+```
+┌──────────────────┐   HTTP :54000   ┌────────────────────┐
+│  Testo Smart     │ ───────────────► │                    │
+│  (samalla tabletilla)               │   R1 Mittari       │
+└──────────────────┘                   │   (Android)        │
+                                       │                    │
+┌──────────────────┐   UDP :47811     │                    │
+│  ESP32 + 3x      │ ───────────────► │                    │
+│  PZEM-004T v3.0  │                   └─────────┬──────────┘
+└──────────────────┘                             │
+                                    Supabase  │  r1-monitor-ingest
+                                    (bc-       ▼
+                                smartapp)  r1_device_readings
+```
+
+## Osat
+
+| Hakemisto | Sisältö |
+| --- | --- |
+| `android/` | Tablet-sovellus (Kotlin + Jetpack Compose) |
+| `firmware/power_meter/` | ESP32-mittasalkun firmware (3 × PZEM-004T v3.0) |
+| `worker/` | Cloudflare Worker + D1 -backend (erillinen pilvipalvelin) |
+| `web/` | Cloudflare Pages -web-UI |
+| `docs/` | API-sopimus ja suunnitteludokumentit |
+| `tools/` | CoolProp-taulukkogeneraattori |
+
+## Tablet-sovellus
+
+### Tietolähteet
+
+**Testo Smart → HTTP.** Testo Smart -sovellus tarjoaa virallisen
+verkkorajapinnan (<https://developers.testo.dev/smart/device-to-device/>),
+jota oma sovellus lukee:
+
+1. **Löytäminen.** Testo Smart lähettää UDP-broadcastin porttiin `53955`,
+   jossa on sen IP-osoite verkkossa.
+2. **Lukeminen.** `GET http://<ip>:54000/api/data/live` palauttaa kaikkien
+   kytkettyjen antureiden arvot JSON-muodossa.
+
+Arvot ovat **merkkijonoja** (`"21.4°C"`, `"12.35hPa"`) ja desimaalierotin
+noudattaa Testo Smart -sovelluksen kieltä. Siksi tiedostossa
+`testo/TestoLiveParser.kt` on oma jäsentäjä, joka käsittelee yksiköt ja
+kielikohtaiset erottimet.
+
+**Rajoite:** rajapinta on käytettävissä vain, kun Testo Smart on
+etualanalla. Testo Smart yhdistää anturit Bluetoothilla, joten oma
+sovellus ei tarvitse BLE-yhteyksiä lainkaan.
+
+**ESP32 → UDP.** Mittasalkku (ESP32 Mini + 3 × PZEM-004T v3.0 Modbus
+RTU -ketjutus) liittyy 4G-modeemin WiFi-verkkoon ja lähettää
+mittausarvot UDP-datagrammeina porttiin `47811`.
+
+### COP-laskenta
+
+```
+Q_kylmä = ṁ · (h₁ − h₄)
+COP     = Q_kylmä / P_sähkö
+```
+
+- **h₁, h₄** – kylmäaineen entalpiat, joista saadaan paine- ja
+  lämpötilat CoolPropilla generoiduista taulukoista
+  (`assets/refrigerant-tables.json`).
+- **ṁ** – massavirta. Lähde:
+  - *EN12900-kertoimet* (10 kerrointa) valitulle kompressorille → tarkka,
+  - *pyyhkäisytilavuus + ηv-arvio* → karkea vaihtoehto.
+- **P_sähkö** – ESP32-mittasalkun mitattu pätöteho (1 vaihe tai summa
+  kolmesta vaiheesta riippuen syötöstä).
+
+Massavirtaa **ei** mitata putkesta, vaan se lasketaan kompressorin
+ominaisuuksista. Putken lämpötila- ja painemittaukset riittävät
+kylmätehon laskentaan vain, jos massavirta tunnetaan.
+
+### Laitetunnus
+
+Jokainen tabletti saa vakaan tunnuksen, jolla bc-smartappi erottaa
+laitteet toisistaan:
+
+```
+TAB-<sha256(ANDROID_ID + sovellustunnus)[0:8]>-<[8:16]>
+```
+
+Tunnus on sama kaikilla asennuksilla ja sovelluksen päivityksillä.
+Laitteen rekisteröinti tapahtuu bc-smartappin **olemassa olevaan**
+`r1_devices`-rekisteriin – ei erilliseen tauluun. Avain kierretään
+käyttäjän kirjautumisen yhteydessä olemassa olevalla
+`rotate_r1_device_key`-RPC:llä.
+
+### Synkki bc-smartappiin
+
+Näytteet lähetetään olemassa olevaan `r1-monitor-ingest`-edge-funktioon
+headerilla `x-device-key`. Avaimet vastaavat bc-smartappin odotuksia:
+
+| Avain | Yksikkö | Lähde |
+| --- | --- | --- |
+| `p_low_barg` | bar(g) | Testo matalapaineanturi |
+| `p_high_barg` | bar(g) | Testo korkeapaineanturi |
+| `t_suction_c` | °C | Testo imukaasu |
+| `t_discharge_c` | °C | Testo kuumakaasu |
+| `t_liquid_c` | °C | Testo nestelinja |
+| `electrical_power_w` | **W** | ESP32-mittasalkku |
+
+**Yksiköt ovat kriittisiä** – paineissa baarit (gauge), tehos watit.
+
+### Käännös
+
+```bash
+cd android
+$env:JAVA_HOME="C:\Users\Administrator\tools\jdk-17.0.21+9"
+$env:ANDROID_HOME="C:\Users\Administrator\tools\android-sdk"
+.\gradlew.bat assembleDebug        # APK
+.\gradlew.bat testDebugUnitTest    # 28 testiä
+```
+
+Tarvitaan JDK 17 ja Android SDK (compileSdk 35, build-tools 35.0.0).
+
+Supabase-parametrit ohitetaan buildissä:
+
+```bash
+.\gradlew.bat assembleDebug -PSUPABASE_URL=https://xxx.supabase.co -PSUPABASE_ANON_KEY=sb_publishable_xxx
+```
+
+## Mittasalkun firmware
+
+Ks. [`firmware/power_meter/README.md`](firmware/power_meter/README.md).
+
+- ESP32 Mini + 3 × PZEM-004T v3.0 (Modbus RTU, RS485-ketjutus)
+- Lähetys BLE:llä ja/tai UDP:lla
+- Asetukset `firmware/power_meter/config.h`:tiedostossa
+  (`PHASE_MODE` 1 tai 3 vaihe)
+
+## Työkalut
+
+```bash
+python tools/generate_refrigerant_tables.py
+```
+
+Generoi CoolPropilla kylmäaineiden kylläisyys- ja ylikuumen taulukot
+(R410A, R32, R290, R134a, R407C) tiedostoon
+`android/app/src/main/assets/refrigerant-tables.json` ja
+`web/src/data/refrigerant-tables.json`. Samaa dataa käyttää sekä tabletti
+etti pilvipalvelu, joten molemmat raporttoivat samat luvut.

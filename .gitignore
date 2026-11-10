@@ -1,0 +1,29 @@
+# Build output
+android/build/
+android/app/build/
+android/.gradle/
+android/local.properties
+android/.kotlin/
+
+# Node
+web/node_modules/
+web/dist/
+worker/node_modules/
+worker/.wrangler/
+
+# Editor / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Secrets
+*.env
+*.env.local
+.env.production
+
+# Python
+__pycache__/
+*.pyc
+.venv/

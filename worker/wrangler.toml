@@ -1,0 +1,35 @@
+name = "r1-mittari"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+# D1-tietokanta. Luo tietokanta komennolla:
+#   npx wrangler d1 create r1-mittari
+# ja kopioi takaisin tähän tulostettu database_id.
+[[d1_databases]]
+binding = "DB"
+database_name = "r1-mittari"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# Ympäristömuuttujat (ei salaisuuksia). Oikea JWT_SECRET asetetaan .dev.vars-
+# tiedostoon (dev) tai salaisuutena (deploy, esim. `wrangler secret put JWT_SECRET`).
+[vars]
+JWT_SECRET = "VAIHDA_TAMÄ_ARVO_TODISTUSAVAIMEKSI_ENNEN_KÄYTTÖÄ"
+# Sallittu CORS-origini. Devissä "*" (kaikki), tuotannossa esim.
+# "https://r1-mittari.pages.dev". Useita origeneita erotetaan pilkulla.
+ALLOWED_ORIGIN = "*"
+
+[env.production]
+name = "r1-mittari-production"
+workers_dev = false
+
+[env.production.vars]
+JWT_SECRET = "VAIHDA_TAMÄ_ARVO_TODISTUSAVAIMEKSI_ENNEN_KÄYTTÖÄ"
+ALLOWED_ORIGIN = "https://r1-mittari.pages.dev"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "r1-mittari-production"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"

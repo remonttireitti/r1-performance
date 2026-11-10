@@ -1,0 +1,91 @@
+package fi.remonttireitti.r1.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * bc-smartappin (Supabase) kirjautumisen ja datan muotoilut.
+ *
+ * Tablet-sovellus ei käytä omaa pilvipalvelinta, vaan lähettää datan
+ * suoraan bc-smartappiin, jossa sama yritys näkee mittaukset.
+ */
+
+/** Supabase-kirjautumisen vastaus. */
+@Serializable
+data class SupabaseAuthResponse(
+    @SerialName("access_token") val accessToken: String,
+    @SerialName("refresh_token") val refreshToken: String,
+    @SerialName("expires_in") val expiresIn: Long,
+    @SerialName("token_type") val tokenType: String = "bearer",
+    val user: SupabaseUser? = null,
+)
+
+/** Kirjautuneen käyttäjän perustiedot. */
+@Serializable
+data class SupabaseUser(
+    val id: String,
+    val email: String? = null,
+)
+
+/** Käyttäjän yritys. */
+@Serializable
+data class SupabaseProfile(
+    val id: String,
+    @SerialName("company_id") val companyId: String? = null,
+    val full_name: String? = null,
+    val role: String? = null,
+)
+
+/**
+ * Yksi mittausbc-smartappiin lähetettävä näyte.
+ *
+ * Kentät vastaavat bc-smartappin `r1_device_readings`-taulua:
+ * `sample_id`, `recorded_at`, `payload`, `calculated`.
+ */
+@Serializable
+data class R1Reading(
+    @SerialName("sample_id") val sampleId: String,
+    @SerialName("recorded_at") val recordedAt: String,
+    val payload: Map<String, Double?> = emptyMap(),
+    val calculated: Map<String, Double?> = emptyMap(),
+)
+
+/** Laiterekisterin rivi (bc-smartappin `r1_devices`). */
+@Serializable
+data class DeviceRow(
+    val id: String,
+    val name: String? = null,
+    @SerialName("hardware_id") val hardwareId: String? = null,
+)
+
+/** Laiterekisteröinnin vastaus. */
+@Serializable
+data class DeviceRegistration(
+    @SerialName("device_id") val deviceId: String,
+    @SerialName("hardware_id") val hardwareId: String,
+    @SerialName("device_key") val deviceKey: String,
+    val name: String? = null,
+)
+
+/** Lähetyspyynnön runko. */
+@Serializable
+data class IngestRequest(
+    @SerialName("hardware_id") val hardwareId: String,
+    @SerialName("firmware_version") val firmwareVersion: String? = null,
+    val readings: List<R1Reading> = emptyList(),
+)
+
+/** Ingestin vastaus. */
+@Serializable
+data class IngestResponse(
+    val accepted: Int = 0,
+    @SerialName("hardware_id") val hardwareId: String? = null,
+)
+
+/** Json-instanssi bc-smartapp-yhteyksiin. */
+val supabaseJson: Json = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+    explicitNulls = false
+}
