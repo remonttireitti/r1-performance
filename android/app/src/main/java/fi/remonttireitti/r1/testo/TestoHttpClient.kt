@@ -13,14 +13,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
-import java.util.concurrent.TimeUnit
+import java.net.URL
 
 /**
  * Testo Smart -sovelluksen datapolku **toiselta laitteelta**.
@@ -112,11 +111,6 @@ class TestoHttpClient(
 
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
-
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(3, TimeUnit.SECONDS)
-        .build()
 
     /** Käsin annettu osoite (jos sellainen on asetettu). */
     @Volatile
@@ -214,18 +208,34 @@ class TestoHttpClient(
      */
     suspend fun fetchLive(host: String): TestoLiveParser.LiveData? = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder()
-                .url("http://$host:$HTTP_PORT/api/data/live")
-                .header("Accept", "application/json")
-                .build()
-
-            http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@runCatching null
-                val body = response.body?.string() ?: return@runCatching null
-                val parsed = TestoLiveParser.parse(body)
-                if (parsed.probes.isEmpty()) null else parsed
-            }
+            val body = httpGet("http://$host:$HTTP_PORT/api/data/live") ?: return@runCatching null
+            val parsed = TestoLiveParser.parse(body)
+            if (parsed.probes.isEmpty()) null else parsed
         }.getOrNull()
+    }
+
+    /**
+     * Lukee URL:n sisällön HTTP-syyn avulla.
+     *
+     * Käytetään HttpURLConnectionia OkHttpin sijaan, jotta sama koodi toimii
+     * myös Android 4.4 -laitteilla (OkHttp vaatii API 21).
+     */
+    private fun httpGet(url: String): String? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = HTTP_TIMEOUT_MS
+                readTimeout = HTTP_TIMEOUT_MS
+                setRequestProperty("Accept", "application/json")
+            }
+            if (connection.responseCode !in 200..299) return null
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (e: Exception) {
+            null
+        } finally {
+            connection?.disconnect()
+        }
     }
 
     // -------------------------------------------------------------- silmukat
@@ -455,6 +465,9 @@ class TestoHttpClient(
 
         /** Oletuslukutiheys. */
         const val DEFAULT_POLL_INTERVAL_MS = 1000L
+
+        /** HTTP-pyynnön aikakatkaisu (ms). */
+        private const val HTTP_TIMEOUT_MS = 3000
 
         /** Broadcast-paketin odotusaika. */
         private const val BROADCAST_SOCKET_TIMEOUT_MS = 2000

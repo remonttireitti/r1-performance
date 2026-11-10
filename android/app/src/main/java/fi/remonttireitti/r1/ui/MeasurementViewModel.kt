@@ -7,7 +7,7 @@ import fi.remonttireitti.r1.cop.CopCalculator
 import fi.remonttireitti.r1.cop.RefrigerantProperties
 import fi.remonttireitti.r1.cop.RefrigerantTableLoader
 import fi.remonttireitti.r1.cop.RefrigerantTables
-import fi.remonttireitti.r1.data.DeviceStore
+import fi.remonttireitti.r1.store.DeviceStore
 import fi.remonttireitti.r1.data.R1PayloadMapper
 import fi.remonttireitti.r1.data.R1Reading
 import fi.remonttireitti.r1.data.SupabaseClient

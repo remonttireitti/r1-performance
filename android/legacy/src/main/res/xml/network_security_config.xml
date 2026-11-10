@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+        Testo Smart -sovelluksen HTTP-rajapinta (http://127.0.0.1:54000) on
+        selvää HTTP:tä ilman TLS:tä. Se on sama laite kuin tabletti itse,
+        joten liikenne ei poistu laitteesta. Myös bc-smartappin Supabase
+        kulkee HTTPS:n yli.
+    -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

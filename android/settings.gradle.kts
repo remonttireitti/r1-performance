@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "R1 Mittari"
 include(":app")
+include(":legacy")

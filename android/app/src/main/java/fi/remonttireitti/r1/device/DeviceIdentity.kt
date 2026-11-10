@@ -13,7 +13,7 @@ import java.util.UUID
  * kumpi tabletti mittasi mitäkin kohdetta.
  *
  * Muodostus:
- *   TAB-<sha256(ANDROID_ID + sovellustunnus)>-<8 merkkiä>
+ *   TAB-<sha256(ANDROID_ID + sovellustunnus)[0:8]>-<[8:16]>
  *
  * `ANDROID_ID` on Androidin antama laitteen tunnus, joka säilyy
  * sovelluksen päivitysten ja uudelleenkäynnistysten yli. Yhdistämme siihen
@@ -30,14 +30,16 @@ class DeviceIdentity(private val context: Context) {
      * Johdetaan yksinomaan `ANDROID_ID`:stä ja sovellustunnuksesta, joten
      * tunnus on sama kaikilla asennuksilla ja sovelluksen päivityksillä.
      */
-    val hardwareId: String by lazy { computeHardwareId() }
+    val hardwareId: String by lazy { hardwareIdFor(androidId()) }
 
     /**
      * Lyhyt ihmisluettava tunnus, esim. "3D7E5F10".
      *
-     * Johdetaan samasta digestistä kuin `hardwareId`, joten se on vakaa.
+     * Johdetaan samasta digestistä kuin [hardwareId], joten se on vakaa.
      */
-    val instanceId: String by lazy { computeHardwareId().substringAfter('-').uppercase() }
+    val instanceId: String by lazy {
+        hardwareIdFor(androidId()).substringAfterLast('-').uppercase()
+    }
 
     /** Lyhyt ihmisluettava kuvaus, esim. "R1-tabletti 3D7E5F10". */
     val displayName: String by lazy { "R1-tabletti $instanceId" }
@@ -49,21 +51,32 @@ class DeviceIdentity(private val context: Context) {
         "${android.os.Build.VERSION.RELEASE}-r1"
     }
 
-    private fun computeHardwareId(): String {
-        val androidId = Settings.Secure.getString(
+    /** Laitteen ANDROID_ID. */
+    private fun androidId(): String =
+        Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ANDROID_ID,
         ) ?: UUID.randomUUID().toString()
 
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("$APP_NAMESPACE$androidId".toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-
-        return "TAB-${digest.take(8)}-${instanceId}"
-    }
-
     companion object {
         /** Sovelluksen tunnus, joka erottaa tämän sovelluksen muista. */
         private const val APP_NAMESPACE = "fi.remonttireitti.r1"
+
+        /**
+         * Laskee laitetunnuksen annetusta ANDROID_ID:stä.
+         *
+         * Täytyy olla puhdas funktio: sama ANDROID_ID antaa aina saman
+         * tunnuksen, eikä laskenta riippuudu olioiden alustusjärjestyksestä.
+         */
+        fun hardwareIdFor(androidId: String): String {
+            val digest = sha256("$APP_NAMESPACE$androidId")
+            return "TAB-${digest.take(8)}-${digest.substring(8, 16)}"
+        }
+
+        /** SHA-256 heksamerkkeinä. */
+        private fun sha256(value: String): String =
+            MessageDigest.getInstance("SHA-256")
+                .digest(value.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
     }
 }

@@ -1,0 +1,26 @@
+R_DEF: Internal format may change without notice
+local
+id coolingValue
+id copValue
+id deviceInfo
+id electricalValue
+id emailInput
+id loginButton
+id loginPanel
+id loginStatus
+id massFlowValue
+id passwordInput
+id powerStatus
+id probeContainer
+id probeHint
+id startButton
+id superheatValue
+id syncStatus
+id testoAutoButton
+id testoConnectButton
+id testoHostInput
+id testoStatus
+id warnings
+layout activity_main
+string app_name
+xml network_security_config

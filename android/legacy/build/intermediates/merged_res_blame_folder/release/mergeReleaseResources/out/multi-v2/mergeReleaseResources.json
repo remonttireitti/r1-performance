@@ -1,0 +1,19 @@
+{
+    "logs": [
+        {
+            "outputFile": "fi.remonttireitti.r1.legacy-release-4:/values_values.arsc.flat",
+            "map": [
+                {
+                    "source": "C:\\Users\\Administrator\\projects\\r1-performance\\android\\legacy\\src\\main\\res\\values\\strings.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "47",
+                        "endOffsets": "98"
+                    }
+                }
+            ]
+        }
+    ]
+}

@@ -1,10 +1,12 @@
-package fi.remonttireitti.r1.data
+package fi.remonttireitti.r1.store
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import fi.remonttireitti.r1.data.DeviceRegistration
+import fi.remonttireitti.r1.data.SupabaseAuthResponse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -19,6 +21,10 @@ private val Context.deviceDataStore by preferencesDataStore(name = "r1_device")
  *  - bc-smartappiin rekisteröidyn laitteen `device_key`:n
  *  - aktiivisen mittausprojektin tunnuksen bc-smartappissa
  *  - Testo Smart -sovelluksen osoitteen (käsin annettu ja viimeisin löydetty)
+ *
+ * HUOM: tämä luokka käyttää AndroidX DataStorea, joten sitä ei jaeta
+ * legacy-moduuliin (Android 4.4). Legacyversio tallentaa samat tiedot
+ * SharedPreferencesilla.
  */
 class DeviceStore(private val context: Context) {
 
@@ -65,7 +71,7 @@ class DeviceStore(private val context: Context) {
         }
     }
 
-    /** Hakei kirjautumisen access tokenin. */
+    /** Hakee kirjautumisen access tokenin. */
     suspend fun accessToken(): String? = context.deviceDataStore.data.first()[accessTokenKey]
 
     /** Hakee laitteen `device_key`:n. */

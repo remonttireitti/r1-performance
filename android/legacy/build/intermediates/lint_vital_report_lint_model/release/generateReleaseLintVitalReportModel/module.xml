@@ -1,0 +1,25 @@
+<lint-module
+    format="1"
+    dir="C:\Users\Administrator\projects\r1-performance\android\legacy"
+    name=":legacy"
+    type="APP"
+    maven="R1 Mittari:legacy:unspecified"
+    agpVersion="8.7.3"
+    buildFolder="build"
+    bootClassPath="C:\Users\Administrator\tools\android-sdk\platforms\android-35\android.jar;C:\Users\Administrator\tools\android-sdk\build-tools\34.0.0\core-lambda-stubs.jar"
+    javaSourceLevel="1.8"
+    compileTarget="android-35"
+    neverShrinking="true">
+  <lintOptions
+      disable="ExpiredTargetSdkVersion"
+      absolutePaths="true"
+      checkReleaseBuilds="true"
+      explainIssues="true">
+    <severities>
+      <severity
+        id="ExpiredTargetSdkVersion"
+        severity="IGNORE" />
+    </severities>
+  </lintOptions>
+  <variant name="release"/>
+</lint-module>

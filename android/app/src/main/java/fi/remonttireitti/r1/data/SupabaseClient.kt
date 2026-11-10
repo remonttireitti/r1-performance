@@ -7,11 +7,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.concurrent.TimeUnit
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * Asiakas bc-smartappin Supabase-rajapintaan.
@@ -33,13 +30,50 @@ class SupabaseClient(
     private val deviceIdentity: DeviceIdentity,
 ) {
 
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build()
+    private val jsonMediaType = "application/json; charset=utf-8"
 
-    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    /** Vakio-otsakkeet käyttäjän tunnuksille. */
+    private fun authHeaders(accessToken: String): Map<String, String> = mapOf(
+        "apikey" to anonKey,
+        "Authorization" to "Bearer $accessToken",
+    )
+
+    /** HTTP-vastaus: tilakoodi ja runko. */
+    private class HttpResult(val code: Int, val body: String)
+
+    /**
+     * Tekee HTTP-pyynnön.
+     *
+     * Käytetään HttpURLConnectionia OkHttpin sijaan, jotta sama koodi toimii
+     * myös Android 4.4 -laitteilla (OkHttp vaatii API 21).
+     */
+    private fun request(
+        method: String,
+        path: String,
+        headers: Map<String, String>,
+        body: String? = null,
+    ): HttpResult {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                headers.forEach { (name, value) -> setRequestProperty(name, value) }
+                if (body != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            HttpResult(code, text)
+        } finally {
+            connection?.disconnect()
+        }
+    }
 
     /**
      * Kirjautuu käyttäjänä.
@@ -54,22 +88,20 @@ class SupabaseClient(
                     put("password", password)
                 }.toString()
 
-                val request = Request.Builder()
-                    .url("$baseUrl/auth/v1/token?grant_type=password")
-                    .header("apikey", anonKey)
-                    .header("Content-Type", "application/json")
-                    .post(body.toRequestBody(jsonMediaType))
-                    .build()
+                val response = request(
+                    method = "POST",
+                    path = "/auth/v1/token?grant_type=password",
+                    headers = mapOf(
+                        "apikey" to anonKey,
+                        "Content-Type" to "application/json",
+                    ),
+                    body = body,
+                )
 
-                http.newCall(request).execute().use { response ->
-                    val text = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        throw SupabaseException(translateAuthError(text, response.code))
-                    }
-                    supabaseJson.decodeFromString(SupabaseAuthResponse.serializer(), text)
+                if (response.code !in 200..299) {
+                    throw SupabaseException(translateAuthError(response.body, response.code))
                 }
-            }.recoverCatching { error ->
-                throw error
+                supabaseJson.decodeFromString(SupabaseAuthResponse.serializer(), response.body)
             }
         }
 
@@ -79,24 +111,20 @@ class SupabaseClient(
     suspend fun fetchProfile(accessToken: String): Result<SupabaseProfile> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val request = Request.Builder()
-                    .url("$baseUrl/rest/v1/profiles?select=id,company_id,full_name,role&limit=1")
-                    .header("apikey", anonKey)
-                    .header("Authorization", "Bearer $accessToken")
-                    .get()
-                    .build()
+                val response = request(
+                    method = "GET",
+                    path = "/rest/v1/profiles?select=id,company_id,full_name,role&limit=1",
+                    headers = authHeaders(accessToken),
+                )
 
-                http.newCall(request).execute().use { response ->
-                    val text = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        throw SupabaseException("Profiilin lataus epäonnistui (${response.code})")
-                    }
-                    val array = supabaseJson.decodeFromString(
-                        kotlinx.serialization.builtins.ListSerializer(SupabaseProfile.serializer()),
-                        text,
-                    )
-                    array.firstOrNull() ?: throw SupabaseException("Käyttäjäprofiilia ei löytynyt")
+                if (response.code !in 200..299) {
+                    throw SupabaseException("Profiilin lataus epäonnistui (${response.code})")
                 }
+                val array = supabaseJson.decodeFromString(
+                    kotlinx.serialization.builtins.ListSerializer(SupabaseProfile.serializer()),
+                    response.body,
+                )
+                array.firstOrNull() ?: throw SupabaseException("Käyttäjäprofiilia ei löytynyt")
             }
         }
 
@@ -145,49 +173,43 @@ class SupabaseClient(
                     put("firmware_version", deviceIdentity.firmwareVersion)
                 }.toString()
 
-                val request = Request.Builder()
-                    .url("$baseUrl/rest/v1/r1_devices")
-                    .header("apikey", anonKey)
-                    .header("Authorization", "Bearer $accessToken")
-                    .header("Content-Type", "application/json")
-                    .header("Prefer", "return=representation")
-                    .post(body.toRequestBody(jsonMediaType))
-                    .build()
+                val response = request(
+                    method = "POST",
+                    path = "/rest/v1/r1_devices",
+                    headers = authHeaders(accessToken) + mapOf(
+                        "Content-Type" to jsonMediaType,
+                        "Prefer" to "return=representation",
+                    ),
+                    body = body,
+                )
 
-                http.newCall(request).execute().use { response ->
-                    val text = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        throw SupabaseException(translateRegisterError(text, response.code))
-                    }
-                    DeviceRegistration(
-                        deviceId = extractId(text),
-                        hardwareId = deviceIdentity.hardwareId,
-                        deviceKey = deviceKey,
-                        name = name,
-                    )
+                if (response.code !in 200..299) {
+                    throw SupabaseException(translateRegisterError(response.body, response.code))
                 }
+                DeviceRegistration(
+                    deviceId = extractId(response.body),
+                    hardwareId = deviceIdentity.hardwareId,
+                    deviceKey = deviceKey,
+                    name = name,
+                )
             }
         }
     }
 
     /** Etsii laitteen `hardware_id`:n perusteella. */
     private fun findDevice(accessToken: String, hardwareId: String): DeviceRow? {
-        val request = Request.Builder()
-            .url("$baseUrl/rest/v1/r1_devices?hardware_id=eq.$hardwareId&select=id,name")
-            .header("apikey", anonKey)
-            .header("Authorization", "Bearer $accessToken")
-            .get()
-            .build()
+        val response = request(
+            method = "GET",
+            path = "/rest/v1/r1_devices?hardware_id=eq.$hardwareId&select=id,name",
+            headers = authHeaders(accessToken),
+        )
 
-        return http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return null
-            val text = response.body?.string().orEmpty()
-            val rows = supabaseJson.decodeFromString(
-                kotlinx.serialization.builtins.ListSerializer(DeviceRow.serializer()),
-                text,
-            )
-            rows.firstOrNull()
-        }
+        if (response.code !in 200..299) return null
+        val rows = supabaseJson.decodeFromString(
+            kotlinx.serialization.builtins.ListSerializer(DeviceRow.serializer()),
+            response.body,
+        )
+        return rows.firstOrNull()
     }
 
     /** Kutsuu olemassa olevaa `rotate_r1_device_key`-RPC:ää. */
@@ -196,24 +218,20 @@ class SupabaseClient(
             put("p_device_id", deviceId)
         }.toString()
 
-        val request = Request.Builder()
-            .url("$baseUrl/rest/v1/rpc/rotate_r1_device_key")
-            .header("apikey", anonKey)
-            .header("Authorization", "Bearer $accessToken")
-            .header("Content-Type", "application/json")
-            .post(body.toRequestBody(jsonMediaType))
-            .build()
+        val response = request(
+            method = "POST",
+            path = "/rest/v1/rpc/rotate_r1_device_key",
+            headers = authHeaders(accessToken) + mapOf("Content-Type" to jsonMediaType),
+            body = body,
+        )
 
-        http.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw SupabaseException(
-                    "Laitteen avaimen vaihto epäonnistui (${response.code}). " +
-                        "Tarkista että olet kirjautunut asentajan tunnuksella.",
-                )
-            }
-            return text.trim().trim('"')
+        if (response.code !in 200..299) {
+            throw SupabaseException(
+                "Laitteen avaimen vaihto epäonnistui (${response.code}). " +
+                    "Tarkista että olet kirjautunut asentajan tunnuksella.",
+            )
         }
+        return response.body.trim().trim('"')
     }
 
     /** Generoi laitteen `device_key`:n (64 heksamerkkiä). */
@@ -254,21 +272,21 @@ class SupabaseClient(
             )
             val body = supabaseJson.encodeToString(IngestRequest.serializer(), payload)
 
-            val request = Request.Builder()
-                .url("$baseUrl/functions/v1/r1-monitor-ingest")
-                .header("apikey", anonKey)
-                .header("x-device-key", deviceKey)
-                .header("Content-Type", "application/json")
-                .post(body.toRequestBody(jsonMediaType))
-                .build()
+            val response = request(
+                method = "POST",
+                path = "/functions/v1/r1-monitor-ingest",
+                headers = mapOf(
+                    "apikey" to anonKey,
+                    "x-device-key" to deviceKey,
+                    "Content-Type" to jsonMediaType,
+                ),
+                body = body,
+            )
 
-            http.newCall(request).execute().use { response ->
-                val text = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    throw SupabaseException(translateIngestError(text, response.code))
-                }
-                supabaseJson.decodeFromString(IngestResponse.serializer(), text)
+            if (response.code !in 200..299) {
+                throw SupabaseException(translateIngestError(response.body, response.code))
             }
+            supabaseJson.decodeFromString(IngestResponse.serializer(), response.body)
         }
     }
 
@@ -322,6 +340,14 @@ class SupabaseClient(
                 else -> body.take(200)
             }
         }.getOrDefault(body.take(200))
+    }
+
+    private companion object {
+        /** Yhteydenottoaika (ms). */
+        const val CONNECT_TIMEOUT_MS = 10_000
+
+        /** Vastauksen lukuaika (ms). */
+        const val READ_TIMEOUT_MS = 20_000
     }
 }
 

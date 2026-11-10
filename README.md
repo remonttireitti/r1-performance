@@ -22,12 +22,27 @@ bc-smartappiin. Tavoitetasona on Climacheck-kaltainen tarkkuus.
 
 | Hakemisto | Sisältö |
 | --- | --- |
-| `android/` | Tablet-sovellus (Kotlin + Jetpack Compose) |
+| `android/app/` | Tablet-sovellus, moderni versio (Kotlin + Jetpack Compose, Android 8+) |
+| `android/legacy/` | Legacy-versio vanhoille laitteille (Android 4.4, Galaxy Tab 3) |
 | `firmware/power_meter/` | ESP32-mittasalkun firmware (3 × PZEM-004T v3.0) |
 | `worker/` | Cloudflare Worker + D1 -backend (erillinen pilvipalvelin) |
 | `web/` | Cloudflare Pages -web-UI |
 | `docs/` | API-sopimus ja suunnitteludokumentit |
-| `tools/` | CoolProp-taulukkogeneraattori |
+| `tools/` | Työkalut: taulukkogeneraattori, diagnostiikka, asennus |
+
+## Kaksi versiota
+
+| | `app/` (moderni) | `legacy/` (Galaxy Tab 3) |
+| --- | --- | --- |
+| Android | 8.0+ (API 26) | 4.4 (API 19) |
+| Käyttöliittymä | Jetpack Compose | Tavalliset Android-näkymät |
+| Riippuvuudet | AndroidX, Compose | Ei AndroidX:ää |
+| Tallennus | DataStore | SharedPreferences |
+
+Mittauslogiikka (COP-laskenta, Testo-jäsentäjä, Supabase-asiakas) on
+**yhteistä koodia**: legacy-moduuli kääntää samat lähdetiedostot, joten
+molemmat laskevat täsmälleen samat luvut.
+
 
 ## Tablet-sovellus
 

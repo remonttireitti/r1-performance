@@ -1,7 +1,7 @@
 package fi.remonttireitti.r1
 
 import android.app.Application
-import fi.remonttireitti.r1.data.DeviceStore
+import fi.remonttireitti.r1.store.DeviceStore
 import fi.remonttireitti.r1.data.SupabaseClient
 import fi.remonttireitti.r1.device.DeviceIdentity
 

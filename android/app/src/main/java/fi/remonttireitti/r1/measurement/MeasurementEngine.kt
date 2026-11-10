@@ -6,10 +6,10 @@ import fi.remonttireitti.r1.data.CalculatedSample
 import fi.remonttireitti.r1.data.ElectricalSample
 import fi.remonttireitti.r1.data.RefrigerantSample
 import fi.remonttireitti.r1.data.Sample
+import fi.remonttireitti.r1.data.Timestamps
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.time.Instant
 
 /** Anturien viimeisin lukema. */
 data class SensorSnapshot(
@@ -38,7 +38,7 @@ data class MeasurementState(
     val sensors: SensorSnapshot = SensorSnapshot(),
     val electrical: ThreePhaseElectrical? = null,
     val cop: CopCalculator.Result? = null,
-    val lastSampleAt: Instant? = null,
+    val lastSampleAt: Long? = null,
     val pendingUpload: Int = 0,
     val error: String? = null,
 )
@@ -189,7 +189,7 @@ class MeasurementEngine(
      *
      * Palauttaa null, jos kylmäpiirin mittaukset eivät ole valmiit.
      */
-    fun buildSample(recordedAt: Instant = Instant.now()): Sample? {
+    fun buildSample(recordedAtMillis: Long = System.currentTimeMillis()): Sample? {
         val current = _state.value
         val sensors = current.sensors
         if (sensors.pLowBarG == null || sensors.pHighBarG == null ||
@@ -229,7 +229,7 @@ class MeasurementEngine(
             )
         }
         return Sample(
-            recordedAt = recordedAt.toString(),
+            recordedAt = Timestamps.iso(recordedAtMillis),
             refrigerant = refrigerant,
             electrical = electrical,
             calculated = calculated,
