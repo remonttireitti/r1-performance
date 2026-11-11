@@ -229,6 +229,16 @@ data class AppState(
     val hardwareId: String = "",
     val deviceName: String = "",
 
+    /**
+     * Viimeisin onnistunut pilvilähetys (epoch millisekunteina).
+     *
+     * Tätä käytetään sanomaan, jakaako laite tietoja juuri nyt.
+     */
+    val lastShareAt: Long = 0L,
+
+    /** Kertoo, jakaako laite tietoja juuri nyt. */
+    val shareStatusText: String = "Ei jaa tietoja",
+
     /** Palveluraportin tila. */
     val report: ReportUiState = ReportUiState(),
 ) {
@@ -822,10 +832,16 @@ class MeasurementViewModel(
         val quality = sensorLinks.snapshot()
         val current = _state.value
         val clock = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+        val shareText = if (current.lastShareAt > 0L && System.currentTimeMillis() - current.lastShareAt < SHARE_WINDOW_MS) {
+            "Jakaa tietoja nyt · ${current.hardwareId}"
+        } else {
+            "Ei jaa tietoja"
+        }
         if (current.testoStatusText == status.text &&
             current.testoConnected == status.connected &&
             current.channelQuality == quality &&
-            current.clockText == clock
+            current.clockText == clock &&
+            current.shareStatusText == shareText
         ) {
             return
         }
@@ -834,6 +850,7 @@ class MeasurementViewModel(
             testoConnected = status.connected,
             channelQuality = quality,
             clockText = clock,
+            shareStatusText = shareText,
         )
     }
 
@@ -930,6 +947,7 @@ class MeasurementViewModel(
                     syncError = null,
                     uploadHint = uploadHint,
                     cloudConnected = true,
+                    lastShareAt = System.currentTimeMillis(),
                 )
             }
             .onFailure { error ->
@@ -1294,6 +1312,9 @@ class MeasurementViewModel(
 
         /** Yhteyden tilan päivitysväli millisekunteina. */
         private const val STATUS_INTERVAL_MS = 1_000L
+
+        /** Viimeisen lähetyksen jälkeen laite jakaa tietoja näin pitkään. */
+        private const val SHARE_WINDOW_MS = 120_000L
 
         /** Sydämentyksen väli millisekunteina. */
         private const val HEARTBEAT_INTERVAL_MS = 45_000L

@@ -113,6 +113,16 @@ public sealed class Station : Notify, IDisposable {
     public bool Running=>!paused && !diagnostics;
     public string PauseLabel=>paused ? "Jatka mittausta" : "Tauota mittaus";
     public string MeasurementStatus=>diagnostics ? "Diagnostiikka · ei tallennusta" : paused ? "Mittaus tauolla" : !ProjectReady ? "Odotetaan projektin asetuksia" : !HasFreshSource ? "Odotetaan anturidataa" : "Mittaus käynnissä · "+(secrets.UserRemoved ? "pilvilähetys uloskirjauduttu" : !IsPaired ? "paritus puuttuu" : lastSuccessfulUpload is {} sent ? $"lähetetty {(int)(DateTimeOffset.UtcNow-sent).TotalSeconds} s sitten" : "automaattinen lähetys");
+    /// <summary>
+    /// Kertoo, jakaako PC tietoja juuri nyt.
+    ///
+    /// Tietoja jaetaan, kun viimeisin pilvilähetys onnistui alle kahden
+    /// minuutin sisällä. Kohteen nimi on valitun projektin nimi, muuten
+    /// PC:n oma laitetunnus.
+    /// </summary>
+    public string ShareStatus=>lastSuccessfulUpload is {} sent && DateTimeOffset.UtcNow-sent<TimeSpan.FromSeconds(120)
+        ? "Jakaa tietoja nyt · "+(ChosenMeasurement?.Name ?? HardwareId)
+        : "Ei jaa tietoja";
     public string TestoStatus=>lastTesto is {} t && DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15) ? $"Yhdistetty · {Rows.Where(r=>r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>r.Channel.Serial).Distinct().Count()} anturia" : "Ei tuoretta dataa";
     public string TestoDetail=>$"{activeHost}:54000 · "+(testoError ?? (testoVersion is {} v ? "Testo Smart "+v : "Odotetaan HTTP-vastausta"));
     private bool PowerFresh=>lastPower is {} p && DateTimeOffset.UtcNow-p<TimeSpan.FromSeconds(15);

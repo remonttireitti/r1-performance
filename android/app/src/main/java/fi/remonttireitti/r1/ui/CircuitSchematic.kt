@@ -1,6 +1,8 @@
 package fi.remonttireitti.r1.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -11,6 +13,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import fi.remonttireitti.r1.measurement.Hydronic
+import fi.remonttireitti.r1.measurement.HydronicCircuit
+import fi.remonttireitti.r1.measurement.HydronicSymbolKind
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
@@ -74,6 +79,10 @@ data class SchematicInput(
     val heatingKw: Double? = null,
     val probes: List<SchematicProbe> = emptyList(),
     val saturationAtGauge: ((barGauge: Double, high: Boolean) -> Double?)? = null,
+    /** Höyrystinpuolen väliaine (water, glycol, brine, air). */
+    val evapSide: String = "air",
+    /** Lauhdutinpuolen väliaine (water, glycol, brine, air). */
+    val condSide: String = "water",
 )
 
 /**
@@ -88,15 +97,17 @@ data class SchematicInput(
  */
 @Composable
 fun CircuitSchematic(input: SchematicInput, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val width = 1004.0f
-        val height = 590.0f
-        val scale = minOf(size.width / width, size.height / height)
+    val width = 1004.0
+    val hydronic = Hydronic.build(input.evapSide, input.condSide, width)
+    val height = 590.0 + hydronic.size * Hydronic.BLOCK_HEIGHT
+    Canvas(modifier = modifier.fillMaxWidth().aspectRatio(width.toFloat() / height.toFloat())) {
+        val scale = minOf(size.width / width.toFloat(), size.height / height.toFloat())
         if (scale <= 0f) return@Canvas
         drawContext.canvas.save()
-        drawContext.canvas.translate((size.width - width * scale) / 2f, (size.height - height * scale) / 2f)
+        drawContext.canvas.translate(((size.width - width * scale) / 2f).toFloat(), ((size.height - height * scale) / 2f).toFloat())
         drawContext.canvas.scale(scale, scale)
         drawSchematic(input)
+        hydronic.forEach { drawHydronic(it, 590.0) }
         drawContext.canvas.restore()
     }
 }
@@ -109,6 +120,7 @@ private val Line = Color(0xFFCBD2D6)
 private val LowColor = Color(0xFF3D6F8A)
 private val HighColor = Color(0xFF8F4D3A)
 private val LiquidColor = Color(0xFF8A6A32)
+private val SecondaryColor = Color(0xFF3F6F66)
 
 /** Piirikaavion mitat (PC-sovelluksen koordinaattitila). */
 private const val EvapX = 168.0
@@ -356,6 +368,142 @@ private fun DrawScope.electrical(input: SchematicInput) {
 }
 
 /**
+ * Piirtää lämmitys- tai lähtevän piirin kylmäpiirin alalaidalle.
+ *
+ * @param circuit piiri ja sen osien paikat
+ * @param baseY kylmäpiirin alareunan koordinaatti
+ */
+private fun DrawScope.drawHydronic(circuit: HydronicCircuit, baseY: Double) {
+    text(circuit.title, circuit.titleX + circuit.title.length * 3.2, baseY + circuit.top, 10f, Ink, bold = true)
+    textLeft(
+        circuit.medium,
+        circuit.titleX + circuit.title.length * 6.4 + 10,
+        baseY + circuit.top,
+        9f,
+        Muted,
+    )
+    segment(
+        circuit.supplyStartX,
+        baseY + circuit.supplyY,
+        circuit.supplyEndX,
+        baseY + circuit.supplyY,
+        SecondaryColor,
+        1.4f,
+    )
+    arrow(circuit.supplyEndX, baseY + circuit.supplyY, SecondaryColor)
+    segment(
+        circuit.returnStartX,
+        baseY + circuit.returnY,
+        circuit.returnEndX,
+        baseY + circuit.returnY,
+        SecondaryColor,
+        1.4f,
+    )
+    segment(
+        circuit.returnEndX,
+        baseY + circuit.returnY,
+        circuit.returnEndX,
+        baseY + circuit.supplyY,
+        SecondaryColor,
+        1.4f,
+    )
+    arrow(circuit.returnStartX + 4, baseY + circuit.returnY, SecondaryColor, left = true)
+    textLeft(circuit.supplyLabel, circuit.supplyStartX, baseY + circuit.supplyY - 12, 8f, Muted)
+    textLeft(circuit.returnLabel, circuit.returnStartX, baseY + circuit.returnY - 12, 8f, Muted)
+    textLeft(circuit.endLabel, circuit.endLabelX, baseY + circuit.supplyY + 3, 9f, Ink)
+    circuit.symbols.forEach { symbol ->
+        drawContext.canvas.save()
+        drawContext.canvas.translate(symbol.x.toFloat(), (baseY + symbol.y).toFloat())
+        hydronicSymbol(symbol.kind)
+        drawContext.canvas.restore()
+        text(
+            symbol.label,
+            symbol.x + symbol.w / 2,
+            baseY + symbol.y + if (symbol.labelAbove) -6.0 else symbol.h + 12.0,
+            8f,
+            Muted,
+        )
+    }
+}
+
+/**
+ * Piirtää piirin osan symbolin omassa koordinaatistossa.
+ *
+ * @param kind osan laji
+ */
+private fun DrawScope.hydronicSymbol(kind: HydronicSymbolKind) {
+    when (kind) {
+        HydronicSymbolKind.CIRCULATION_PUMP -> {
+            drawCircle(color = Paper, radius = 16f, center = Offset(19f, 19f))
+            drawCircle(
+                color = Ink,
+                radius = 16f,
+                center = Offset(19f, 19f),
+                style = Stroke(width = 1.15f),
+            )
+            val rotor = Path().apply {
+                moveTo(12f, 11f)
+                lineTo(27f, 19f)
+                lineTo(12f, 27f)
+                close()
+            }
+            drawPath(rotor, color = Ink, style = Stroke(width = 1.15f))
+        }
+
+        HydronicSymbolKind.THREE_WAY_VALVE -> {
+            val bowtie = Path().apply {
+                moveTo(4f, 7f)
+                lineTo(24f, 15f)
+                lineTo(4f, 23f)
+                close()
+                moveTo(44f, 7f)
+                lineTo(24f, 15f)
+                lineTo(44f, 23f)
+                close()
+            }
+            drawPath(bowtie, color = Paper)
+            drawPath(bowtie, color = Ink, style = Stroke(width = 1.15f))
+            segment(24.0, 15.0, 24.0, 2.0, Ink, 1.15f)
+        }
+
+        HydronicSymbolKind.FLOW_RESISTANCE -> {
+            val bowtie = Path().apply {
+                moveTo(4f, 7f)
+                lineTo(24f, 15f)
+                lineTo(4f, 23f)
+                close()
+                moveTo(44f, 7f)
+                lineTo(24f, 15f)
+                lineTo(44f, 23f)
+                close()
+            }
+            drawPath(bowtie, color = Paper)
+            drawPath(bowtie, color = Ink, style = Stroke(width = 1.15f))
+            segment(6.0, 24.0, 42.0, 6.0, Ink, 0.9f)
+            segment(42.0, 6.0, 36.0, 7.0, Ink, 0.9f)
+            segment(42.0, 6.0, 39.0, 11.0, Ink, 0.9f)
+        }
+
+        else -> {
+            drawRoundRect(
+                color = Paper,
+                topLeft = Offset(4f, 4f),
+                size = Size(46f, 72f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(23f, 23f),
+            )
+            drawRoundRect(
+                color = Ink,
+                topLeft = Offset(4f, 4f),
+                size = Size(46f, 72f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(23f, 23f),
+                style = Stroke(width = 1.15f),
+            )
+            segment(4.0, 40.0, 50.0, 40.0, Ink, 0.9f)
+        }
+    }
+}
+
+/**
  * Piirtää anturitunnisteen.
  *
  * @param label tunnisteen nimi
@@ -491,6 +639,37 @@ private fun DrawScope.text(
             if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL,
         )
         textAlign = android.graphics.Paint.Align.CENTER
+    }
+    drawContext.canvas.nativeCanvas.drawText(value, x.toFloat(), y.toFloat(), paint)
+}
+
+/**
+ * Piirtää tekstin vasemman reunan mukaan.
+ *
+ * @param value teksti
+ * @param x vasen reuna
+ * @param y y-taso
+ * @param size koko pikseleinä
+ * @param color väri
+ */
+private fun DrawScope.textLeft(
+    value: String,
+    x: Double,
+    y: Double,
+    size: Float,
+    color: Color,
+) {
+    val paint = android.graphics.Paint().apply {
+        isAntiAlias = true
+        textSize = size
+        this.color = android.graphics.Color.argb(
+            (color.alpha * 255).toInt(),
+            (color.red * 255).toInt(),
+            (color.green * 255).toInt(),
+            (color.blue * 255).toInt(),
+        )
+        typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+        textAlign = android.graphics.Paint.Align.LEFT
     }
     drawContext.canvas.nativeCanvas.drawText(value, x.toFloat(), y.toFloat(), paint)
 }

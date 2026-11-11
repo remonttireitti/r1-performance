@@ -129,6 +129,21 @@ Test("Käsilaskettu arvo ohittaa lasketun arvon analyysissa eikä lähde lähete
     Assert(ManualCalculated.IsKnown("cop") && ManualCalculated.IsKnown("cooling_capacity_kw"));
     Assert(!ManualCalculated.IsKnown("p_low_barg"));
 });
+Test("Maalämpöpumpun kaaviossa on lämmityspiiri ja keruupiiri",()=>{
+    var circuits=Hydronic.Build("brine","water",1004);
+    Assert(circuits.Count==2);
+    Assert(circuits[0].Title=="LÄMMITYSPIIRI");
+    Assert(circuits[1].Title=="KERUUPIIRI");
+    Assert(circuits[0].Symbols.Any(s=>s.Kind=="three_way_valve"));
+    Assert(circuits[0].Symbols.Any(s=>s.Kind=="dhw_tank"));
+    Assert(circuits[0].Symbols.Any(s=>s.Kind=="buffer_tank"));
+    Assert(circuits[0].Symbols.Any(s=>s.Kind=="flow_resistance"));
+    Assert(circuits[1].Symbols.Any(s=>s.Kind=="circulation_pump"));
+    var supply=circuits[0].Symbols.Where(s=>!s.LabelAbove).OrderBy(s=>s.X).ToList();
+    for(var i=1;i<supply.Count;i++)Assert(supply[i].X>=supply[i-1].X+supply[i-1].W,"piirin osat menevät päällekkäin");
+    Assert(Hydronic.Build("air","air",1004).Count==0);
+    Assert(Hydronic.Build("water","air",1004).Count==1);
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

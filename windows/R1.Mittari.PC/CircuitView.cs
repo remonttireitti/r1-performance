@@ -7,7 +7,10 @@ namespace R1.PC;
 // Values are the same role-keyed, freshness-filtered reading used for upload.
 public sealed class CircuitView : FrameworkElement {
     public static readonly DependencyProperty ReadingProperty=DependencyProperty.Register(nameof(Reading),typeof(Reading),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
-    public static readonly DependencyProperty ProjectProperty=DependencyProperty.Register(nameof(Project),typeof(ProjectConfiguration),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty ProjectProperty=DependencyProperty.Register(nameof(Project),typeof(ProjectConfiguration),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender,OnProjectChanged));
+    /// <summary>Projektin vaihtuessa piirikaavon korkeus kasvaa lämmityspiirin vuoksi.</summary>
+    private static void OnProjectChanged(DependencyObject d,DependencyPropertyChangedEventArgs e){if(d is CircuitView view)view.UpdateContentHeight();}
+    private void UpdateContentHeight(){var height=590+Hydronic.Build(Project?.EvapSide,Project?.CondSide,1200).Count*Hydronic.BlockHeight;if(Math.Abs(Height-height)>0.5)Height=height;}
     public static readonly DependencyProperty FluidProperty=DependencyProperty.Register(nameof(Fluid),typeof(string),typeof(CircuitView),new FrameworkPropertyMetadata("R410A",FrameworkPropertyMetadataOptions.AffectsRender));
     public Reading? Reading {get=>(Reading?)GetValue(ReadingProperty);set=>SetValue(ReadingProperty,value);}
     public ProjectConfiguration? Project {get=>(ProjectConfiguration?)GetValue(ProjectProperty);set=>SetValue(ProjectProperty,value);}
@@ -23,7 +26,7 @@ public sealed class CircuitView : FrameworkElement {
     public string[]? ManualRoles {get=>(string[]?)GetValue(ManualRolesProperty);set=>SetValue(ManualRolesProperty,value);}
     private string SourceLabel(string label,string role)=>ManualRoles?.Contains(role)==true?label+" *":label;
     private static Brush B(string s)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString(s));
-    private static readonly Brush Ink=B("#24343C"),Paper=B("#FBFAF7"),Muted=B("#6A767C"),Line=B("#CBD2D6"),Low=B("#3D6F8A"),High=B("#8F4D3A"),Liquid=B("#8A6A32");
+    private static readonly Brush Ink=B("#24343C"),Paper=B("#FBFAF7"),Muted=B("#6A767C"),Line=B("#CBD2D6"),Low=B("#3D6F8A"),High=B("#8F4D3A"),Liquid=B("#8A6A32"),Secondary=B("#3F6F66");
     private static readonly Pen Outline=new(Ink,1.15);
     private readonly Thermo thermo=new();
     private sealed record Box(double W,double H,double InX,double InY,double OutX,double OutY);
@@ -32,7 +35,10 @@ public sealed class CircuitView : FrameworkElement {
     private static Point Polar(double x,double y,double radius,double ratio){var a=(225-270*ratio)*Math.PI/180;return new(x+radius*Math.Cos(a),y-radius*Math.Sin(a));}
     private static string F(double? value,int digits=1)=>value is {} n && double.IsFinite(n)?n.ToString("F"+digits,CultureInfo.GetCultureInfo("fi-FI")):"—";
     private double? V(string key)=>Reading?.payload.GetValueOrDefault(key);
-    private static void Text(DrawingContext dc,string text,double x,double y,double size,Brush brush,bool mono=false,bool bold=false){var f=new FormattedText(text,CultureInfo.GetCultureInfo("fi-FI"),FlowDirection.LeftToRight,new Typeface(new FontFamily(mono?"Consolas":"Segoe UI"),FontStyles.Normal,bold?FontWeights.SemiBold:FontWeights.Normal,FontStretches.Normal),size,brush,1);dc.DrawText(f,new(x-f.Width/2,y-f.Height/2));}
+    private static FormattedText Format(string text,double size,Brush brush,bool mono,bool bold)=>new(text,CultureInfo.GetCultureInfo("fi-FI"),FlowDirection.LeftToRight,new Typeface(new FontFamily(mono?"Consolas":"Segoe UI"),FontStyles.Normal,bold?FontWeights.SemiBold:FontWeights.Normal,FontStretches.Normal),size,brush,1);
+    private static void Text(DrawingContext dc,string text,double x,double y,double size,Brush brush,bool mono=false,bool bold=false){var f=Format(text,size,brush,mono,bold);dc.DrawText(f,new(x-f.Width/2,y-f.Height/2));}
+    /// <summary>Teksti vasemman reunan mukaan.</summary>
+    private static void TextLeft(DrawingContext dc,string text,double x,double y,double size,Brush brush,bool mono=false,bool bold=false){var f=Format(text,size,brush,mono,bold);dc.DrawText(f,new(x,y-f.Height/2));}
     private static void Segment(DrawingContext dc,double x,double y,double xx,double yy,Brush brush,double width=1.5)=>dc.DrawLine(new Pen(brush,width),new(x,y),new(xx,yy));
     private static void Shape(DrawingContext dc,string path,Brush? fill=null)=>dc.DrawGeometry(fill,Outline,Geometry.Parse(path));
     private static void Arrow(DrawingContext dc,double x,double y,Brush brush,bool left=false){var g=new StreamGeometry();using(var c=g.Open()){c.BeginFigure(new(x+(left?5:-5),y-3),true,true);c.LineTo(new(x+(left?-5:5),y),true,false);c.LineTo(new(x+(left?5:-5),y+3),true,false);}dc.DrawGeometry(brush,null,g);}
@@ -43,8 +49,11 @@ public sealed class CircuitView : FrameworkElement {
         double Slot(List<CircuitNode> ns)=>64+ns.Sum(n=>Boxes[n.Kind].W+56);
         double evapX=168,pipeY=318,bottomY=494,compX=304+Math.Max(suction.Count>0?250:168,Slot(suction)),condX=compX+72+156;
         var extra=Math.Max(0,Math.Max(300,Slot(liquid)+48)-(condX+68-(evapX+68)));compX+=extra/2;condX+=extra;
-        var width=condX+136+168;var scale=Math.Min(ActualWidth/width,ActualHeight/590);if(!double.IsFinite(scale)||scale<=0)return;
-        dc.DrawRectangle(Paper,null,new Rect(0,0,ActualWidth,ActualHeight));dc.PushTransform(new TranslateTransform((ActualWidth-width*scale)/2,(ActualHeight-590*scale)/2));dc.PushTransform(new ScaleTransform(scale,scale));
+        var width=condX+136+168;
+        var hydronic=Hydronic.Build(Project?.EvapSide,Project?.CondSide,width);
+        var contentHeight=590+hydronic.Count*Hydronic.BlockHeight;
+        var scale=Math.Min(ActualWidth/width,ActualHeight/contentHeight);if(!double.IsFinite(scale)||scale<=0)return;
+        dc.DrawRectangle(Paper,null,new Rect(0,0,ActualWidth,ActualHeight));dc.PushTransform(new TranslateTransform((ActualWidth-width*scale)/2,(ActualHeight-contentHeight*scale)/2));dc.PushTransform(new ScaleTransform(scale,scale));
         var placed=new List<Placed>{new(evap,evapX,240),new(comp,compX,282),new(cond,condX,240)};
         void Place(List<CircuitNode> ns,double x0,double x1,double y){if(ns.Count==0)return;var step=(x1-x0)/ns.Count;for(var i=0;i<ns.Count;i++){var box=Boxes[ns[i].Kind];placed.Add(new(ns[i],x0+step*(i+.5)-box.W/2,y-box.InY));}}
         Place(suction,320,compX-16,pipeY);Place(liquid.AsEnumerable().Reverse().ToList(),264,condX+40,bottomY);
@@ -59,6 +68,7 @@ public sealed class CircuitView : FrameworkElement {
         var valve=placed.First(p=>p.Node.Kind=="expansion_valve");var upstream=placed.Where(p=>liquid.Any(n=>n.Id==p.Node.Id)&&p.X>valve.X).OrderBy(p=>p.X).FirstOrDefault();var lx=upstream==null?valve.X+110:(valve.X+68+upstream.X)/2;
         Probe(dc,lx,bottomY,SourceLabel("NESTELINJA","LiquidTemperature"),V("t_liquid_c"),Liquid,true);
         Side(dc,80,"Evap",Project?.EvapSide??"air");Side(dc,condX+218,"Cond",Project?.CondSide??"water");if(Project?.ElectricalEnabled!=false)Electrical(dc,center);
+        if(hydronic.Count>0)HydronicBand(dc,hydronic,590);
         var extras=new List<string>();foreach(var pair in new[]{("Humidity","Kosteus","%"),("DewPoint","Kastepiste","°C"),("CoilTemperature","Kenno CH4","°C")})if(Role(pair.Item1) is {} extraValue)extras.Add(pair.Item2+" "+F(extraValue)+" "+pair.Item3);if(extras.Count>0)Text(dc,string.Join("     ·     ",extras),width/2,572,11,Muted);
         Text(dc,Fluid+" · bar(g) / °C"+(ManualRoles?.Length>0?" · * käsinarvo":""),width/2,21,11,Muted,false,true);dc.Pop();dc.Pop();
     }
@@ -85,8 +95,53 @@ public sealed class CircuitView : FrameworkElement {
         if(air)Text(dc,"v  "+(velocity==null?"ei mitattu":F(velocity,2)+" m/s"),x,463,12,velocity==null?Muted:Ink,true);
         Text(dc,"qv  "+(flow==null?"ei mitattu":F(flow)+" m³/h"),x,air?482:463,12,flow==null?Muted:Ink,true);
     }
-    private void Electrical(DrawingContext dc,double cx) {
-        dc.DrawRectangle(Paper,new Pen(Line,.8),new(cx-126,378,252,76));Text(dc,"SÄHKÖ · ESP32 / PZEM",cx,387,11,Muted,false,true);
+    /// <summary>
+    /// Lämmitys- ja lähtevän piirin kaavio kylmäainepiirin alalaidalla.
+    /// </summary>
+    private void HydronicBand(DrawingContext dc,List<HydronicCircuit> circuits,double baseY) {
+        foreach(var circuit in circuits) {
+            Text(dc,circuit.Title,circuit.TitleX,baseY+circuit.Top,10,Ink,false,true);
+            TextLeft(dc,circuit.Medium,circuit.TitleX+circuit.Title.Length*6.4+10,baseY+circuit.Top,9,Muted);
+            Segment(dc,circuit.SupplyStartX,baseY+circuit.SupplyY,circuit.SupplyEndX,baseY+circuit.SupplyY,Secondary,1.4);
+            Arrow(dc,circuit.SupplyEndX,baseY+circuit.SupplyY,Secondary);
+            Segment(dc,circuit.ReturnStartX,baseY+circuit.ReturnY,circuit.ReturnEndX,baseY+circuit.ReturnY,Secondary,1.4);
+            Segment(dc,circuit.ReturnEndX,baseY+circuit.ReturnY,circuit.ReturnEndX,baseY+circuit.SupplyY,Secondary,1.4);
+            Arrow(dc,circuit.ReturnStartX+4,baseY+circuit.ReturnY,Secondary,true);
+            TextLeft(dc,circuit.SupplyLabel,circuit.SupplyStartX,baseY+circuit.SupplyY-12,8,Muted);
+            TextLeft(dc,circuit.ReturnLabel,circuit.ReturnStartX,baseY+circuit.ReturnY-12,8,Muted);
+            TextLeft(dc,circuit.EndLabel,circuit.EndLabelX,baseY+circuit.SupplyY+3,9,Ink);
+            foreach(var symbol in circuit.Symbols) {
+                dc.PushTransform(new TranslateTransform(symbol.X,baseY+symbol.Y));
+                HydronicSymbol(dc,symbol.Kind);
+                dc.Pop();
+                Text(dc,symbol.Label,symbol.X+symbol.W/2,baseY+symbol.Y+(symbol.LabelAbove?-6:symbol.H+12),8,Muted);
+            }
+        }
+    }
+    /// <summary>Piirin osan symboli omassa koordinaatistossa.</summary>
+    private static void HydronicSymbol(DrawingContext dc,string kind) {
+        switch(kind) {
+            case "circulation_pump":
+                dc.DrawEllipse(Paper,Outline,new(19,19),16,16);
+                Shape(dc,"M 12 11 L 27 19 L 12 27 Z");
+                break;
+            case "three_way_valve":
+                Shape(dc,"M 4 7 L 24 15 L 4 23 Z M 44 7 L 24 15 L 44 23 Z",Paper);
+                Segment(dc,24,15,24,2,Ink,1.15);
+                break;
+            case "flow_resistance":
+                Shape(dc,"M 4 7 L 24 15 L 4 23 Z M 44 7 L 24 15 L 44 23 Z",Paper);
+                Segment(dc,6,24,42,6,Ink,.9);
+                Segment(dc,42,6,36,7,Ink,.9);
+                Segment(dc,42,6,39,11,Ink,.9);
+                break;
+            default:
+                dc.DrawRoundedRectangle(Paper,Outline,new(4,4,46,72),23,23);
+                Segment(dc,4,40,50,40,Ink,.9);
+                break;
+        }
+    }
+    private void Electrical(DrawingContext dc,double cx) {        dc.DrawRectangle(Paper,new Pen(Line,.8),new(cx-126,378,252,76));Text(dc,"SÄHKÖ · ESP32 / PZEM",cx,387,11,Muted,false,true);
         var kw=Power==null?V("electrical_power_w")/1000:SupplyPhase==null?null:Power.EffectiveKw(SupplyPhase==3);var energy=Power?.Values.GetValueOrDefault("e")/1000;
         Text(dc,(kw==null?"ei mitattu":F(kw,2)+" kW")+"   ·   "+(energy==null?"ei mitattu":F(energy,2)+" kWh"),cx,402,13,kw==null?Muted:Ink,true);
         for(var i=1;i<=(SupplyPhase==1?1:3);i++){var voltage=Power?.Values.GetValueOrDefault("u"+i);var current=Power?.Values.GetValueOrDefault("i"+i);var pf=Power?.Values.GetValueOrDefault("pf"+i);var line=voltage==null&&current==null&&pf==null?"ei mitattu":F(voltage)+" V   "+F(current,2)+" A   PF "+F(pf,2);Text(dc,"L"+i+"   "+line,cx,416+(i-1)*13,11,voltage==null&&current==null?Muted:Ink,true);}

@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.measurement.Assessment
+import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.ui.theme.R1Colors
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -266,6 +267,27 @@ fun PcStatusBar(state: AppState) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        // Kertoo, jakaako laite tietoja juuri nyt.
+        val sharing = state.shareStatusText.startsWith("Jakaa")
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(end = 14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (sharing) R1Colors.Success else R1Colors.Border),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                state.shareStatusText,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (sharing) R1Colors.Success else R1Colors.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Text(
             state.clockText,
             style = MaterialTheme.typography.labelSmall,
@@ -326,6 +348,8 @@ fun schematicInput(state: AppState): SchematicInput {
         heatingKw = state.condCapacityKw,
         probes = probes,
         saturationAtGauge = state.saturationAtGauge,
+        evapSide = if (state.deviceType == DeviceType.WaterToWater) "water" else "air",
+        condSide = "water",
     )
 }
 
