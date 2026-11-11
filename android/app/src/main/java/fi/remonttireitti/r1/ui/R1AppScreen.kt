@@ -509,6 +509,15 @@ private fun ConnectionPanel(
                 modifier = Modifier.weight(1f),
             )
         }
+        if (state.pendingUpload > 0) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                "Jonossa ${state.pendingUpload} näytettä - ne säilyvät laitteella ja " +
+                    "lähetetään, kun yhteys palvelimeen palautuu.",
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.Warning,
+            )
+        }
         if (state.syncError != null) {
             Spacer(modifier = Modifier.height(10.dp))
             Text(

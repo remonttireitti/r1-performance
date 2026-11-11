@@ -9,6 +9,7 @@ import fi.remonttireitti.r1.cop.RefrigerantTableLoader
 import fi.remonttireitti.r1.cop.RefrigerantTables
 import fi.remonttireitti.r1.store.DeviceStore
 import fi.remonttireitti.r1.data.AlreadyRegisteredException
+import fi.remonttireitti.r1.data.OfflineReadingQueue
 import fi.remonttireitti.r1.data.R1PayloadMapper
 import fi.remonttireitti.r1.data.R1Customer
 import fi.remonttireitti.r1.data.R1Project
@@ -295,6 +296,9 @@ class MeasurementViewModel(
         AppState(
             hardwareId = deviceIdentity.hardwareId,
             deviceName = deviceIdentity.displayName,
+            // Jonossa olevat näytteet näytetään heti: ne lähetetään, kun
+            // yhteys palvelimeen palautuu.
+            pendingUpload = 0,
         ),
     )
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -314,6 +318,12 @@ class MeasurementViewModel(
 
     /** Palveluraporttien tallennus. */
     private val reportStore = ReportStore(context)
+
+    /**
+     * Offline-lähetysjono: näytteet säilyvät levyllä, kun pilvi ei ole
+     * tavoitettavissa, ja lähetetään heti yhteyden palautuessa.
+     */
+    private val offlineQueue = OfflineReadingQueue(context)
 
     private val properties: RefrigerantProperties by lazy {
         RefrigerantProperties(RefrigerantTableLoader.load(context))
@@ -335,6 +345,9 @@ class MeasurementViewModel(
                     )
                 }.getOrNull()
             },
+            // Edellisellä käyttökerralla tallentuneet näytteet näytetään
+            // heti: ne lähetetään, kun yhteys palvelimeen palautuu.
+            pendingUpload = offlineQueue.count(),
         )
     }
 
@@ -926,11 +939,18 @@ class MeasurementViewModel(
 
     /** Lähettää jonossa olevat näytteet. */
     private suspend fun flushPending() {
+        // Näyte tallennetaan aina levylle ensin: vaikka pilvi ei ole
+        // tavoitettavissa, mittaus ei katoa. Lähetys on erillinen vaihe.
+        val reading = buildReading()
+        if (reading != null && offlineQueue.count() < OfflineReadingQueue.MAX_PENDING) {
+            offlineQueue.append(reading)
+        }
+
         // Kirjautumattoman laitteen dataa ei lähetetä, ja syy näytetään.
         if (!_state.value.loggedIn) {
             _state.value = _state.value.copy(
                 syncError = "Kirjaudu bc-smartappiin, jotta mittaukset lähtevät.",
-                pendingUpload = 1,
+                pendingUpload = offlineQueue.count(),
             )
             return
         }
@@ -941,7 +961,7 @@ class MeasurementViewModel(
         if (deviceKey.isNullOrBlank()) {
             _state.value = _state.value.copy(
                 syncError = "Laite ei ole rekisteröity bc-smartappiin - kirjaudu uudelleen (Yhteydet-välilehti)",
-                pendingUpload = 1,
+                pendingUpload = offlineQueue.count(),
             )
             return
         }
@@ -953,20 +973,70 @@ class MeasurementViewModel(
             if (sessionManager.refreshAccessToken() == null) {
                 _state.value = _state.value.copy(
                     syncError = "Kirjautuminen on vanhentunut – kirjaudu uudelleen",
-                    pendingUpload = 1,
+                    pendingUpload = offlineQueue.count(),
                 )
                 return
             }
         }
 
-        val sample = engine.buildSample()
         val engineState = engine.state.value
         val uploadHint = engineState.sensors.partialUploadHint()
+
+        // Anturiroolit mukana: pilvi näyttää saman roolin verkko-UI:ssa heti,
+        // kun rooli vaihtuu tässä sovelluksessa.
+        val probeRoles = ProbeRoles.reports(_state.value.testoProbes, _state.value.channelRoles)
+        // Mittaus tallennetaan valittuun projektiin, jotta se löytyy
+        // verkkokäyttöliittymästä myös silloin, kun selain ei ole auki.
+        val projectId = _state.value.projectId
+
+        // Lähetetään jonon ensimmäinen erä.
+        val batch = offlineQueue.take(UPLOAD_BATCH)
+        var result = supabase.ingest(deviceKey, batch, probeRoles, projectId)
+        if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
+            // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
+            result = supabase.ingest(deviceStore.deviceKey() ?: deviceKey, batch, probeRoles, projectId)
+        }
+
+        result
+            .onSuccess {
+                // Lähetetyt näytteet poistuvat jonosta.
+                offlineQueue.remove(batch.size)
+                _state.value = _state.value.copy(
+                    pendingUpload = offlineQueue.count(),
+                    lastSyncAt = Instant.now(),
+                    syncError = null,
+                    uploadHint = uploadHint,
+                    cloudConnected = true,
+                    lastShareAt = System.currentTimeMillis(),
+                )
+            }
+            .onFailure { error ->
+                // Jonko säilyy levyllä: näytteet eivät katoa, vaikka pilvi
+                // ei ole tavoitettavissa.
+                _state.value = _state.value.copy(
+                    pendingUpload = offlineQueue.count(),
+                    syncError = error.message ?: "Synkki epäonnistui",
+                    uploadHint = uploadHint,
+                )
+            }
+    }
+
+    /**
+     * Muodostaa mittausnäytteen nykyisistä arvoista.
+     *
+     * Näyte tallennetaan ensin levylle, jotta se ei katoa, jos pilvi ei ole
+     * tavoitettavissa.
+     *
+     * @return näyte, tai null jos näytettä ei voi muodostaa
+     */
+    private fun buildReading(): R1Reading? {
+        val sample = engine.buildSample()
+        val engineState = engine.state.value
         // Sähkömittari on yhdistetty, jos mittasalkku on yhteydessä tai jos
         // Testo on kytketty sähkömittariksi ja antaa lukemia.
         val electricalConnected = _state.value.powerConnected ||
             SensorStatus.electricalConnected(_state.value.channelRoles, engineState.sensors)
-        val reading = R1Reading(
+        return R1Reading(
             sampleId = "${deviceIdentity.hardwareId}-${sample.recordedAt}",
             recordedAt = sample.recordedAt,
             payload = R1PayloadMapper.buildPayload(
@@ -987,37 +1057,6 @@ class MeasurementViewModel(
             ),
             calculated = R1PayloadMapper.buildCalculated(engineState.cop),
         )
-
-        // Anturiroolit mukana: pilvi näyttää saman roolin verkko-UI:ssa heti,
-        // kun rooli vaihtuu tässä sovelluksessa.
-        val probeRoles = ProbeRoles.reports(_state.value.testoProbes, _state.value.channelRoles)
-        // Mittaus tallennetaan valittuun projektiin, jotta se löytyy
-        // verkkokäyttöliittymästä myös silloin, kun selain ei ole auki.
-        val projectId = _state.value.projectId
-        var result = supabase.ingest(deviceKey, listOf(reading), probeRoles, projectId)
-        if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
-            // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
-            result = supabase.ingest(deviceStore.deviceKey() ?: deviceKey, listOf(reading), probeRoles, projectId)
-        }
-
-        result
-            .onSuccess {
-                _state.value = _state.value.copy(
-                    pendingUpload = 0,
-                    lastSyncAt = Instant.now(),
-                    syncError = null,
-                    uploadHint = uploadHint,
-                    cloudConnected = true,
-                    lastShareAt = System.currentTimeMillis(),
-                )
-            }
-            .onFailure { error ->
-                _state.value = _state.value.copy(
-                    pendingUpload = _state.value.pendingUpload + 1,
-                    syncError = error.message ?: "Synkki epäonnistui",
-                    uploadHint = uploadHint,
-                )
-            }
     }
 
     /**
@@ -1365,6 +1404,9 @@ class MeasurementViewModel(
     companion object {
         /** Synkkausväli millisekunteina. */
         private const val SYNC_INTERVAL_MS = 10_000L
+
+    /** Yhdellä lähetyksellä lähetettävien näytteiden määrä. */
+    private const val UPLOAD_BATCH = 100
 
         /** Raporttipisteiden minimiväli millisekunteina. */
         private const val REPORT_POINT_INTERVAL_MS = 1_000L
