@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.builtins.ListSerializer
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -373,11 +374,13 @@ class SupabaseClient(
      * @param deviceKey laitteen rekisteröinnissä saatu avain
      * @param readings lähetettävät näytteet
      * @param probeRoles anturien roolit: pilvi näyttää saman roolin verkko-UI:ssa
+     * @param projectId mittausprojekti, johon näytteet tallennetaan
      */
     suspend fun ingest(
         deviceKey: String,
         readings: List<R1Reading>,
         probeRoles: List<ProbeRoleReport> = emptyList(),
+        projectId: String? = null,
     ): Result<IngestResponse> = withContext(Dispatchers.IO) {
         runCatching {
             if (readings.isEmpty()) {
@@ -388,6 +391,7 @@ class SupabaseClient(
                 firmwareVersion = deviceIdentity.firmwareVersion,
                 readings = readings,
                 probeRoles = probeRoles,
+                projectId = projectId,
             )
 
             val response = postIngest(deviceKey, payload)
@@ -401,6 +405,37 @@ class SupabaseClient(
             supabaseJson.decodeFromString(IngestResponse.serializer(), response.body)
         }
     }
+
+    /**
+     * Hakee käyttäjän aktiiviset mittausprojektit.
+     *
+     * Projektit luodaan web-käyttöliittymässä, jossa määritellään myös
+     * kokoonpano (laite, asiakas, sähkömittaus ja vaiheet). Tabletilla valitaan
+     * vain se, mihin projektiin mittaus tallennetaan.
+     *
+     * @param accessToken käyttäjän access token
+     */
+    suspend fun listProjects(accessToken: String): Result<List<R1Project>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val response = request(
+                    method = "GET",
+                    path = "/rest/v1/r1_projects" +
+                        "?select=id,company_id,customer_id,device_id,name,site_label,equipment_type," +
+                        "refrigerant,evap_side_type,cond_side_type,electrical_enabled,status,updated_at" +
+                        "&status=eq.active&order=updated_at.desc",
+                    headers = authHeaders(accessToken),
+                )
+
+                if (response.code !in 200..299) {
+                    throw SupabaseException("Projektien haku epäonnistui", response.code)
+                }
+                supabaseJson.decodeFromString(
+                    ListSerializer(R1Project.serializer()),
+                    response.body,
+                )
+            }
+        }
 
     /**
      * Lähettää sydämentyksen: laite on käynnissä, mutta ei mittaa.

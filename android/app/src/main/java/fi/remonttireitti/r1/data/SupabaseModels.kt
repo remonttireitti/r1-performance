@@ -78,6 +78,8 @@ data class IngestRequest(
     @SerialName("firmware_version") val firmwareVersion: String? = null,
     val readings: List<R1Reading> = emptyList(),
     @SerialName("probe_roles") val probeRoles: List<ProbeRoleReport> = emptyList(),
+    /** Mittausprojekti, johon näytteet tallennetaan. */
+    @SerialName("project_id") val projectId: String? = null,
 )
 
 /** Ingestin vastaus. */

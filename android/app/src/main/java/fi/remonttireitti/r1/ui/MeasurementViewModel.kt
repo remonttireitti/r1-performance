@@ -11,6 +11,7 @@ import fi.remonttireitti.r1.store.DeviceStore
 import fi.remonttireitti.r1.data.AlreadyRegisteredException
 import fi.remonttireitti.r1.data.R1PayloadMapper
 import fi.remonttireitti.r1.data.R1Customer
+import fi.remonttireitti.r1.data.R1Project
 import fi.remonttireitti.r1.data.R1Reading
 import fi.remonttireitti.r1.data.SessionManager
 import fi.remonttireitti.r1.data.SessionState
@@ -54,6 +55,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -160,6 +162,15 @@ data class AppState(
 
     /** Asiakkaat, joille käyttäjä voi kirjoittaa raportteja. */
     val customers: List<R1Customer> = emptyList(),
+
+    /** Mittausprojektit (web-käyttöliittymässä luodut). */
+    val projects: List<R1Project> = emptyList(),
+
+    /** Valittu mittausprojekti, johon näytteet tallennetaan. */
+    val projectId: String? = null,
+
+    /** Projektien haun virhe. */
+    val projectError: String? = null,
 
     /** Laitteen laajuus (yrityskohtainen / käyttäjäkohtainen). */
     val deviceScope: String = "",
@@ -555,6 +566,46 @@ class MeasurementViewModel(
             }
         }
         syncCustomers(accessToken)
+        syncProjects(accessToken)
+    }
+
+    /**
+     * Synkronoi mittausprojektit, joihin mittauksen voi tallentaa.
+     *
+     * Projektit luodaan ja määritellään web-käyttöliittymässä. Tabletti
+     * valitsee vain sen, mihin projektiin mittauksen näytteet tallennetaan.
+     */
+    private suspend fun syncProjects(accessToken: String) {
+        supabase.listProjects(accessToken)
+            .onSuccess { projects ->
+                val stored = deviceStore.activeProjectId.firstOrNull()
+                val selected = projects.firstOrNull { it.id == stored }
+                _state.value = _state.value.copy(
+                    projects = projects,
+                    projectId = selected?.id,
+                    projectError = null,
+                )
+            }
+            .onFailure { error ->
+                _state.value = _state.value.copy(
+                    projectError = error.message ?: "Projektien haku epäonnistui",
+                )
+            }
+    }
+
+    /**
+     * Valitsee mittausprojektin, johon näytteet tallennetaan.
+     *
+     * Valinta tallennetaan laitteelle, jotta sama projekti on valmiina
+     * seuraavassakin mittauksessa.
+     *
+     * @param projectId projektin tunnus, tai null jos valinta poistetaan
+     */
+    fun selectProject(projectId: String?) {
+        viewModelScope.launch {
+            deviceStore.setActiveProject(projectId)
+            _state.value = _state.value.copy(projectId = projectId)
+        }
     }
 
     /**
@@ -940,10 +991,13 @@ class MeasurementViewModel(
         // Anturiroolit mukana: pilvi näyttää saman roolin verkko-UI:ssa heti,
         // kun rooli vaihtuu tässä sovelluksessa.
         val probeRoles = ProbeRoles.reports(_state.value.testoProbes, _state.value.channelRoles)
-        var result = supabase.ingest(deviceKey, listOf(reading), probeRoles)
+        // Mittaus tallennetaan valittuun projektiin, jotta se löytyy
+        // verkkokäyttöliittymästä myös silloin, kun selain ei ole auki.
+        val projectId = _state.value.projectId
+        var result = supabase.ingest(deviceKey, listOf(reading), probeRoles, projectId)
         if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
             // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
-            result = supabase.ingest(deviceStore.deviceKey() ?: deviceKey, listOf(reading), probeRoles)
+            result = supabase.ingest(deviceStore.deviceKey() ?: deviceKey, listOf(reading), probeRoles, projectId)
         }
 
         result

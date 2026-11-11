@@ -1,0 +1,150 @@
+package fi.remonttireitti.r1.measurement
+
+import fi.remonttireitti.r1.data.R1Project
+import fi.remonttireitti.r1.data.R1SideType
+
+/**
+ * Mittausprojektin anturivaatimukset.
+ *
+ * Projektin kokoonpano määritellään web-käyttöliittymässä (laite, asiakas,
+ * sähkömittaus ja vaiheet). Sen perusteella tiedetään, mitä antureita
+ * mittauksen aloittamiseen tarvitaan: kylmäpiirin paine- ja lämpötila-
+ * anturit aina, sähkömittari sähkömittauksen ollessa käytössä sekä lämpötila-
+ * anturit sen mukaan, onko puolella vesi, ilma vai suora kylmäaine.
+ *
+ * Logiikka on sama kuin bc-smartappin verkkokäyttöliittymässä, jotta
+ * tabletti näyttää saman vaatimuslistan kuin verkkosivusto.
+ */
+object ProjectRequirements {
+
+    /**
+     * Yksi vaadittu anturi.
+     *
+     * @param role anturin rooli
+     * @param label käyttöliittymässä näytettävä nimi
+     */
+    data class Requirement(
+        /** Anturin rooli. */
+        val role: ProbeRole,
+        /** Anturin nimi. */
+        val label: String,
+    )
+
+    /** Aina vaadittavat kylmäpiirin anturit (paineet ja lämpötilat COP-laskentaan). */
+    private val CORE_ROLES = listOf(
+        ProbeRole.LowPressure to "Matalapaine",
+        ProbeRole.HighPressure to "Korkeapaine",
+        ProbeRole.SuctionTemperature to "Imukaasun lämpötila",
+        ProbeRole.DischargeTemperature to "Kuumakaasun lämpötila",
+        ProbeRole.LiquidTemperature to "Nestelinjan lämpötila",
+    )
+
+    /**
+     * Projektin vaatimat anturit.
+     *
+     * @param project mittausprojekti
+     */
+    fun required(project: R1Project): List<Requirement> {
+        val result = CORE_ROLES.map { Requirement(it.first, it.second) }.toMutableList()
+        if (project.electricalEnabled) {
+            result += Requirement(ProbeRole.ElectricalPower, "Sähkömittari")
+        }
+        result += sideRequirements(
+            side = R1SideType.fromValue(project.evapSideType),
+            isEvap = true,
+            label = "Imupuoli",
+        )
+        result += sideRequirements(
+            side = R1SideType.fromValue(project.condSideType),
+            isEvap = false,
+            label = "Lauhdutuspuoli",
+        )
+        return result
+    }
+
+    /**
+     * Anturit, jotka vielä puuttuvat.
+     *
+     * Anturi on kunnossa, kun sille on määritetty rooli ja siinä näkyy
+     * arvo. Pelkkä rooli ei riitä: arvo kertoo, että anturi on oikeasti
+     * paikallaan ja toimii.
+     *
+     * @param project mittausprojekti
+     * @param channelRoles kanavakohtaiset roolit (avain: `sarja#kanava`)
+     * @param sensors viimeisin anturilukema
+     */
+    fun missing(
+        project: R1Project,
+        channelRoles: Map<String, ProbeRole>,
+        sensors: SensorSnapshot,
+    ): List<Requirement> {
+        val assigned = channelRoles.values.toSet()
+        return required(project).filter { requirement ->
+            requirement.role !in assigned || valueOf(requirement.role, sensors) == null
+        }
+    }
+
+    /**
+     * Onko mittauksen aloittamiseen kaikki tarvittava paikallaan.
+     *
+     * @param project mittausprojekti
+     * @param channelRoles kanavakohtaiset roolit (avain: `sarja#kanava`)
+     * @param sensors viimeisin anturilukema
+     */
+    fun ready(
+        project: R1Project,
+        channelRoles: Map<String, ProbeRole>,
+        sensors: SensorSnapshot,
+    ): Boolean = missing(project, channelRoles, sensors).isEmpty()
+
+    /**
+     * Anturin arvo viimeisestä mittauksesta.
+     *
+     * @param role anturin rooli
+     * @param sensors viimeisin anturilukema
+     */
+    private fun valueOf(role: ProbeRole, sensors: SensorSnapshot): Double? = when (role) {
+        ProbeRole.ElectricalPower -> sensors.electricalPowerKw
+        ProbeRole.ElectricalCurrent -> sensors.electricalCurrentA
+        ProbeRole.ElectricalVoltage -> sensors.electricalVoltageV
+        ProbeRole.ElectricalPowerFactor -> sensors.electricalPowerFactor
+        else -> SensorStatus.valueOf(role, sensors)
+    }
+
+    /**
+     * Puolen lämpötila-anturit.
+     *
+     * @param side puolen väliaine
+     * @param isEvap true, kun kyseessä on imupuoli
+     * @param label puolen nimi
+     */
+    private fun sideRequirements(
+        side: R1SideType,
+        isEvap: Boolean,
+        label: String,
+    ): List<Requirement> = when (side) {
+        R1SideType.Air -> if (isEvap) {
+            listOf(
+                Requirement(ProbeRole.EvapAirInTemperature, "$label: ilma sisään"),
+                Requirement(ProbeRole.EvapAirOutTemperature, "$label: ilma ulos"),
+            )
+        } else {
+            listOf(
+                Requirement(ProbeRole.CondAirInTemperature, "$label: ilma sisään"),
+                Requirement(ProbeRole.CondAirOutTemperature, "$label: ilma ulos"),
+            )
+        }
+        R1SideType.Water, R1SideType.Glycol, R1SideType.Brine -> if (isEvap) {
+            listOf(
+                Requirement(ProbeRole.EvapInTemperature, "$label: neste sisään"),
+                Requirement(ProbeRole.EvapOutTemperature, "$label: neste ulos"),
+            )
+        } else {
+            listOf(
+                Requirement(ProbeRole.CondInTemperature, "$label: neste sisään"),
+                Requirement(ProbeRole.CondOutTemperature, "$label: neste ulos"),
+            )
+        }
+        R1SideType.Direct -> emptyList()
+    }
+}

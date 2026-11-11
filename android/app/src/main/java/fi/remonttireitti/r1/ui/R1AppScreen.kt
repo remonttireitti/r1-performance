@@ -54,6 +54,7 @@ import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.ProbeRole
+import fi.remonttireitti.r1.measurement.ProjectRequirements
 import fi.remonttireitti.r1.measurement.SensorLinkStatus
 import fi.remonttireitti.r1.measurement.SensorStability
 import fi.remonttireitti.r1.measurement.SupplyPhase
@@ -84,6 +85,7 @@ fun R1AppScreen(
     onLogout: () -> Unit,
     onStartMeasurement: () -> Unit,
     onStopMeasurement: () -> Unit,
+    onSelectProject: (String?) -> Unit,
     onChannelRoleChange: (String, ProbeRole) -> Unit,
     onAirDuctChange: (String, AirDuct) -> Unit,
     onRefrigerantChange: (String) -> Unit,
@@ -129,6 +131,7 @@ fun R1AppScreen(
                     state = state,
                     onStart = onStartMeasurement,
                     onStop = onStopMeasurement,
+                    onSelectProject = onSelectProject,
                 )
                 AppTab.Settings -> {
                     SettingsTabStrip(selected = settingsTab, onSelect = { settingsTab = it })
@@ -198,6 +201,7 @@ private fun MeasurementView(
     state: AppState,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onSelectProject: (String?) -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val wide = maxWidth >= 720.dp
@@ -215,6 +219,8 @@ private fun MeasurementView(
     }
 
     DiagnosticsPanel(assessments = state.assessments)
+
+    ProjectPanel(state = state, onSelectProject = onSelectProject)
 
     MeasurementActions(state = state, onStart = onStart, onStop = onStop)
 
@@ -235,6 +241,22 @@ private fun MeasurementActions(
     onStop: () -> Unit,
 ) {
     PanelCard(title = "Mittaus") {
+        val project = state.projects.firstOrNull { it.id == state.projectId }
+        val missing = project?.let {
+            ProjectRequirements.missing(it, state.channelRoles, state.sensors)
+        } ?: emptyList()
+        val blocked = !state.measuring && project != null && missing.isNotEmpty()
+
+        if (blocked) {
+            Text(
+                "Tallennusta ei aloiteta, ennen kuin projektin anturit ovat paikallaan. " +
+                    "Puuttuu: ${missing.joinToString(", ") { it.label }}.",
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.Warning,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
         if (state.measuring && !state.hasSensorData) {
             Text(
                 "Ei anturidataa - Testo Smart -yhteyttä ei ole. Mittaus käynnissä, " +
@@ -251,6 +273,7 @@ private fun MeasurementActions(
         ) {
             Button(
                 onClick = if (state.measuring) onStop else onStart,
+                enabled = !blocked,
                 shape = RoundedCornerShape(6.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (state.measuring) R1Colors.Danger else R1Colors.Primary,

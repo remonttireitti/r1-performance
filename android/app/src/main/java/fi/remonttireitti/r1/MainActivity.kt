@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
                     onLogout = viewModel::logout,
                     onStartMeasurement = viewModel::startMeasurement,
                     onStopMeasurement = viewModel::stopMeasurement,
+                    onSelectProject = viewModel::selectProject,
                     onChannelRoleChange = viewModel::setChannelRole,
                     onAirDuctChange = viewModel::setAirDuct,
                     onRefrigerantChange = viewModel::setRefrigerant,
