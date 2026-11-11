@@ -37,4 +37,7 @@ new("EvapAirOutDewPoint", "Höyrystin: ilma ulos (kastepiste)", Kind.DewPoint),
 new("CondAirInDewPoint", "Lauhdutin: ilma sisään (kastepiste)", Kind.DewPoint),
 new("CondAirOutDewPoint", "Lauhdutin: ilma ulos (kastepiste)", Kind.DewPoint),
 new("ElectricalPower", "Sähköteho", Kind.Power),
+new("ElectricalCurrent", "Sähkövirta (AC)", Kind.Current),
+new("ElectricalVoltage", "Sähköjännite", Kind.Voltage),
+new("ElectricalPowerFactor", "Tehokerroin", Kind.PowerFactor),
 }; public static Role Find(string id) => All.FirstOrDefault(r=>r.Id==id) ?? All[0]; }

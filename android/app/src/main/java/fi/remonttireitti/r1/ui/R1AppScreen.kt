@@ -1080,7 +1080,12 @@ private fun ElectricalPanel(
             when (state.electricalSource) {
                 ElectricalSource.Esp32 ->
                     "1-vaiheessa mittasalkun vaiheen 1 pätöteho, 3-vaiheessa kolmen vaiheen summa."
-                ElectricalSource.Testo -> "Käytetään Testo-anturin tehokanavaa."
+                ElectricalSource.Testo -> if (state.supplyPhase.usesThreeMeters) {
+                    "Testo mittaa yhden vaiheen: kokonaisteho arvioidaan 3 × vaiheen teho " +
+                        "(vaiheet oletetaan tasapainossa, poikkeama enintään 5 %)."
+                } else {
+                    "Testo mittaa koneen vaiheen: 1-vaiheessa mitattu pätöteho on koko koneen teho."
+                }
                 ElectricalSource.Manual -> "Syötä laitteen pätöteho käsin (kW)."
                 ElectricalSource.AirflowEstimate ->
                     "Sähköteho arvioidaan ilmanvirtauksesta: P = Q / vertailu-COP."

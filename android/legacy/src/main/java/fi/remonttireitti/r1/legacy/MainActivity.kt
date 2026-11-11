@@ -994,10 +994,9 @@ class MainActivity : Activity() {
             recordedAt = sample.recordedAt,
             payload = R1PayloadMapper.buildPayload(
                 sensors = state.sensors,
-                electricalPowerKw = state.electrical?.effectivePowerKw(
-                    state.supplyPhase.usesThreeMeters,
-                ),
+                electricalPowerKw = engine?.measuredPowerKw(state),
                 supplyPhaseUsesThreeMeters = state.supplyPhase.usesThreeMeters,
+                electricalPhaseEstimate = engine?.electricalPhaseEstimate(state) == true,
                 charge = state.scale,
                 evapCapacityKw = state.evapCapacityKw,
                 condCapacityKw = state.condCapacityKw,

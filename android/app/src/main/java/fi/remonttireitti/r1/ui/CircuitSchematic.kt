@@ -105,6 +105,10 @@ data class SchematicInput(
     val evapSide: String = "air",
     /** Lauhdutinpuolen väliaine (water, glycol, brine, air). */
     val condSide: String = "water",
+    /** Mitattu vaihtovirtavirta (A). */
+    val electricalCurrentA: Double? = null,
+    /** Onko kokonaisteho arvioitu yhdestä mitatusta vaiheesta. */
+    val electricalPhaseEstimate: Boolean = false,
     /** Höyrystinpuolen mittausarvot (liouksen lämpötilat ja virtaama). */
     val evapPanel: SchematicSidePanel? = null,
     /** Lauhdutinpuolen mittausarvot (liouksen lämpötilat ja virtaama). */
@@ -435,13 +439,14 @@ private fun DrawScope.gauge(
  */
 private fun DrawScope.electrical(input: SchematicInput) {
     val cx = CompX + 36
+    val extra = input.electricalCurrentA != null || input.electricalPhaseEstimate
     drawRect(
         color = Paper,
         topLeft = Offset((cx - 126).toFloat(), 378f),
-        size = Size(252f, 92f),
+        size = Size(252f, if (extra) 104f else 92f),
         style = Stroke(width = 0.8f),
     )
-    text("SÄHKÖ · ESP32 / PZEM", cx, 387.0, 11f, Muted, bold = true)
+    text("SÄHKÖ", cx, 387.0, 11f, Muted, bold = true)
     val kw = input.electricalPowerW?.let { it / 1000.0 }
     text(
         kw?.let { "${fmt(it, 2)} kW" } ?: "ei mitattu",
@@ -451,30 +456,40 @@ private fun DrawScope.electrical(input: SchematicInput) {
         if (kw == null) Muted else Ink,
         mono = true,
     )
+    var y = 416.0
+    input.electricalCurrentA?.let {
+        text("I ${fmt(it, 1)} A", cx, y, 12f, Ink, mono = true)
+        y += 13.0
+    }
     text(
         if (input.cop != null) "COP ${fmt(input.cop, 2)}" else "COP ei mitattu",
         cx,
-        418.0,
+        y,
         11f,
         if (input.cop == null) Muted else Ink,
         mono = true,
     )
+    y += 13.0
     text(
         if (input.coolingKw != null) "Jäähdytysteho ${fmt(input.coolingKw, 2)} kW" else "Jäähdytysteho ei mitattu",
         cx,
-        434.0,
+        y,
         11f,
         if (input.coolingKw == null) Muted else Ink,
         mono = true,
     )
+    y += 13.0
     text(
         if (input.heatingKw != null) "Lämpöteho ${fmt(input.heatingKw, 2)} kW" else "Lämpöteho ei mitattu",
         cx,
-        448.0,
+        y,
         11f,
         if (input.heatingKw == null) Muted else Ink,
         mono = true,
     )
+    if (input.electricalPhaseEstimate) {
+        text("arvio: 3 × vaiheen teho (±5 %)", cx, y + 13.0, 10f, Muted)
+    }
 }
 
 /**

@@ -181,10 +181,20 @@ public sealed class CircuitView : FrameworkElement {
                 break;
         }
     }
-    private void Electrical(DrawingContext dc,double cx) {        dc.DrawRectangle(Paper,new Pen(Line,.8),new(cx-126,378,252,76));Text(dc,"SÄHKÖ · ESP32 / PZEM",cx,387,11,Muted,false,true);
-        var kw=Power==null?V("electrical_power_w")/1000:SupplyPhase==null?null:Power.EffectiveKw(SupplyPhase==3);var energy=Power?.Values.GetValueOrDefault("e")/1000;
+    private void Electrical(DrawingContext dc,double cx) {
+        var current=V("electrical_current_a");
+        var estimate=V("_status_electrical_phase_estimate")!=null;
+        var hasPhases=Power!=null;
+        var height=(estimate||current!=null)?92.0:76.0;
+        dc.DrawRectangle(Paper,new Pen(Line,.8),new(cx-126,378,252,height));
+        Text(dc,"SÄHKÖ",cx,387,11,Muted,false,true);
+        var kw=Power==null?V("electrical_power_w")/1000:SupplyPhase==null?null:Power.EffectiveKw(SupplyPhase==3);
+        var energy=Power?.Values.GetValueOrDefault("e")/1000;
         Text(dc,(kw==null?"ei mitattu":F(kw,2)+" kW")+"   ·   "+(energy==null?"ei mitattu":F(energy,2)+" kWh"),cx,402,13,kw==null?Muted:Ink,true);
-        for(var i=1;i<=(SupplyPhase==1?1:3);i++){var voltage=Power?.Values.GetValueOrDefault("u"+i);var current=Power?.Values.GetValueOrDefault("i"+i);var pf=Power?.Values.GetValueOrDefault("pf"+i);var line=voltage==null&&current==null&&pf==null?"ei mitattu":F(voltage)+" V   "+F(current,2)+" A   PF "+F(pf,2);Text(dc,"L"+i+"   "+line,cx,416+(i-1)*13,11,voltage==null&&current==null?Muted:Ink,true);}
+        var y=416.0;
+        if(current!=null){Text(dc,"I "+F(current,1)+" A",cx,y,12,Ink,true);y+=13;}
+        if(hasPhases)for(var i=1;i<=(SupplyPhase==1?1:3);i++){var voltage=Power?.Values.GetValueOrDefault("u"+i);var amps=Power?.Values.GetValueOrDefault("i"+i);var pf=Power?.Values.GetValueOrDefault("pf"+i);var line=voltage==null&&amps==null&&pf==null?"ei mitattu":F(voltage)+" V   "+F(amps,2)+" A   PF "+F(pf,2);Text(dc,"L"+i+"   "+line,cx,y,11,voltage==null&&amps==null?Muted:Ink,true);y+=13;}
+        if(estimate)Text(dc,"arvio: 3 × vaiheen teho (vaiheet oletettu tasapainossa, ±5 %)",cx,y,10,Muted);
     }    private void Gauge(DrawingContext dc,double cx,double cy,string caption,double? value,bool high) {
         var accent=high?High:Low;var (min,max,step)=thermo.PressureScale(Fluid,high,value);
         const double r=68;Text(dc,caption,cx,cy-r-24,11,Muted,false,true);

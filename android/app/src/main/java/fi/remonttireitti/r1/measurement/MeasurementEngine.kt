@@ -82,6 +82,15 @@ class MeasurementEngine(
         /** Ilmapuolen teho laskettu kuivan ilman lämpötilaerosta. */
         const val METHOD_DRY_AIR = "kuiva ilma (ΔT)"
 
+        /**
+         * Kerroin, jolla yhden vaiheen mittaus muunnetaan 3-vaiheiseksi.
+         *
+         * Testo mittaa 3-vaiheisessa koneessa vain yhden vaiheen, joten
+         * kokonaisteho arvioidaan kertomalla kolmella. Vaiheet oletetaan
+         * tasapainossa: sallittu poikkeama on 5 %.
+         */
+        const val PHASE_BALANCE_FACTOR = 3.0
+
         /** Vesipuolen teho laskettu nestevirtauksesta ja lämpötilaerosta. */
         const val METHOD_WATER = "vesi"
 
@@ -301,8 +310,11 @@ class MeasurementEngine(
     /**
      * Sähköteho valitun lähteen mukaan.
      *
-     *  - ESP32: 3-vaiheessa kokonaisteho, 1-vaiheessa vaiheen 1 pätöteho
-     *  - Testo: anturin tehokanava
+     *  - ESP32: 3-vaiheessa kokonaisteho (kolmen vaiheen summa), 1-vaiheessa
+     *    vaiheen 1 pätöteho
+     *  - Testo: 1-vaiheessa mitattu vaihe sellaisenaan, 3-vaiheessa Testo mittaa
+     *    yhden vaiheen ja kokonaisteho arvioidaan kolminkertaisena (vaiheet
+     *    oletetaan tasapainossa, poikkeama enintään 5 %)
      *  - Manuaalinen: käsin syötetty arvo
      *  - Arvio: lämpöteho jaettuna vertailu-COP:lla
      */
@@ -311,14 +323,57 @@ class MeasurementEngine(
         sensors: SensorSnapshot = current.sensors,
         sides: SideCapacities? = null,
     ): Double? = when (current.electricalSource) {
-        ElectricalSource.Esp32 ->
-            current.electrical?.effectivePowerKw(current.supplyPhase.usesThreeMeters)
-        ElectricalSource.Testo -> sensors.electricalPowerKw
+        ElectricalSource.Esp32,
+        ElectricalSource.Testo -> measuredPowerKw(current, sensors)
         ElectricalSource.Manual -> current.manualPowerKw
         ElectricalSource.AirflowEstimate -> {
             val capacity = sides?.evapCapacityKw
             if (capacity != null && current.referenceCop > 0.0) capacity / current.referenceCop else null
         }
+    }
+
+    /**
+     * Anturimittauksesta tuleva sähköteho (kW).
+     *
+     * Vain ESP32-mittasalkun tai Teston mittaus. Käsisyötetty arvo ja
+     * ilmanvirtauksesta arvioitu teho eivät ole mittauksia, joten ne eivät
+     * kuulu lähetettävään näytteeseen.
+     */
+    fun measuredPowerKw(
+        current: MeasurementState,
+        sensors: SensorSnapshot = current.sensors,
+    ): Double? = when (current.electricalSource) {
+        ElectricalSource.Esp32 ->
+            current.electrical?.effectivePowerKw(current.supplyPhase.usesThreeMeters)
+        ElectricalSource.Testo -> testoPhasePowerKw(current, sensors)
+            ?.let { if (current.supplyPhase.usesThreeMeters) it * PHASE_BALANCE_FACTOR else it }
+        ElectricalSource.Manual,
+        ElectricalSource.AirflowEstimate -> null
+    }
+
+    /**
+     * Onko sähköteho arvioitu yhdestä mitatusta vaiheesta (3-vaihe, Testo).
+     */
+    fun electricalPhaseEstimate(current: MeasurementState): Boolean =
+        current.electricalSource == ElectricalSource.Testo && current.supplyPhase.usesThreeMeters
+
+    /**
+     * Teston mitattu vaiheen pätöteho (kW).
+     *
+     * Ensisijaisesti Teston oma tehokanava. Jos sitä ei ole, teho lasketaan
+     * vaiheen arvoista: P = U · I · cos φ. Jännite ja tehokerroin otetaan
+     * Testolta, ja jos niitä ei ole, käytetään ESP32-mittasalkun vaihe 1:n
+     * jännitteitä ja tehokerrointa.
+     */
+    private fun testoPhasePowerKw(
+        current: MeasurementState,
+        sensors: SensorSnapshot,
+    ): Double? {
+        sensors.electricalPowerKw?.let { return it }
+        val amps = sensors.electricalCurrentA ?: return null
+        val volts = sensors.electricalVoltageV ?: current.electrical?.voltageL1 ?: return null
+        val factor = sensors.electricalPowerFactor ?: current.electrical?.powerFactorL1 ?: 1.0
+        return volts * amps * factor / 1000.0
     }
 
     /** Ilma- ja vesipuolen lämpötehot. */

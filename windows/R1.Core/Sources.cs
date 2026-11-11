@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace R1.Core;
 
-public enum Kind { Unknown, Temperature, Pressure, Velocity, VolumeFlow, Humidity, DewPoint, Power, Energy, Current, Voltage }
+public enum Kind { Unknown, Temperature, Pressure, Velocity, VolumeFlow, Humidity, DewPoint, Power, Energy, Current, Voltage, DirectCurrent, PowerFactor }
 public record Channel(string Serial, string Model, string Name, string Raw, Kind Kind, double? Value, string Unit) {
     public string Key => Serial + "#" + Name;
     public string DefaultRole => Kind switch {
@@ -32,6 +32,10 @@ public static class Testo {
         return new(channels, version);
     }
     public static Kind KindOf(string name) {
+        // Tehokerroin ennen tehoa: "PowerFactor" sisältää sanan "Power".
+        if(name.Contains("PowerFactor",StringComparison.OrdinalIgnoreCase)) return Kind.PowerFactor;
+        // Tasavirtapihtimittari ennen vaihtovirtapihtimittaria: "ClampCurrentDC".
+        if(name.Contains("CurrentDC",StringComparison.OrdinalIgnoreCase)||name.Contains("DCClamp",StringComparison.OrdinalIgnoreCase)) return Kind.DirectCurrent;
         foreach(var k in new[]{Kind.Temperature,Kind.Pressure,Kind.Velocity,Kind.VolumeFlow,Kind.DewPoint,Kind.Humidity,Kind.Energy,Kind.Power,Kind.Current,Kind.Voltage})
             if(name.Contains(k.ToString(), StringComparison.OrdinalIgnoreCase)) return k;
         if(name.Contains("Speed", StringComparison.OrdinalIgnoreCase)) return Kind.Velocity;
@@ -60,6 +64,8 @@ public static class Testo {
             case Kind.Power: v *= unit=="kw" ? 1000 : unit=="mw" ? .001 : 1; output="W"; break;
             case Kind.Energy: v *= unit=="kwh" ? 1000 : unit=="j" ? 1/3600.0 : 1; output="Wh"; break;
             case Kind.Current: v *= unit=="ma" ? .001 : 1; output="A"; break;
+            case Kind.DirectCurrent: v *= unit=="ma" ? .001 : 1; output="A"; break;
+            case Kind.PowerFactor: output=""; break;
             case Kind.Voltage: v *= unit=="mv" ? .001 : 1; output="V"; break;
             case Kind.Humidity: output="%"; break;
         }

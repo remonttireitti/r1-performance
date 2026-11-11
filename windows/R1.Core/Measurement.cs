@@ -86,7 +86,8 @@ public sealed class Measurement {
         ["EvapAirInTemperature"]="evap_air_in_c",["EvapAirOutTemperature"]="evap_air_out_c",["CondAirInTemperature"]="cond_air_in_c",["CondAirOutTemperature"]="cond_air_out_c",
         ["AirVolumeFlow"]="evap_airflow_m3h",["CondAirVolumeFlow"]="cond_airflow_m3h",["Humidity"]="humidity_pct",["DewPoint"]="dew_point_c",
         ["EvapAirInHumidity"]="evap_air_humidity_in_pct",["EvapAirOutHumidity"]="evap_air_humidity_out_pct",["CondAirInHumidity"]="cond_air_humidity_in_pct",["CondAirOutHumidity"]="cond_air_humidity_out_pct",
-        ["EvapAirInDewPoint"]="evap_air_dewpoint_in_c",["EvapAirOutDewPoint"]="evap_air_dewpoint_out_c",["CondAirInDewPoint"]="cond_air_dewpoint_in_c",["CondAirOutDewPoint"]="cond_air_dewpoint_out_c"
+        ["EvapAirInDewPoint"]="evap_air_dewpoint_in_c",["EvapAirOutDewPoint"]="evap_air_dewpoint_out_c",["CondAirInDewPoint"]="cond_air_dewpoint_in_c",["CondAirOutDewPoint"]="cond_air_dewpoint_out_c",
+        ["ElectricalPower"]="electrical_power_w",["ElectricalCurrent"]="electrical_current_a",["ElectricalVoltage"]="electrical_voltage_v",["ElectricalPowerFactor"]="electrical_power_factor"
     };
     private readonly Thermo thermo=new();
     /// Roolin mittausavain pilvi-informaatiota varten.
@@ -97,7 +98,8 @@ public sealed class Measurement {
         ["SuctionTemperature"]="t_suction_c",["DischargeTemperature"]="t_discharge_c",["LiquidTemperature"]="t_liquid_c",["CoilTemperature"]="t_coil_c",
         ["EvapInTemperature"]="evap_in_c",["EvapOutTemperature"]="evap_out_c",["EvapAirInTemperature"]="evap_air_in_c",["EvapAirOutTemperature"]="evap_air_out_c",
         ["CondInTemperature"]="cond_in_c",["CondOutTemperature"]="cond_out_c",["CondAirInTemperature"]="cond_air_in_c",["CondAirOutTemperature"]="cond_air_out_c",
-        ["ElectricalPower"]="electrical_power_w"
+        ["ElectricalPower"]="electrical_power_w",
+        ["ElectricalCurrent"]="electrical_current_a",["ElectricalVoltage"]="electrical_voltage_v",["ElectricalPowerFactor"]="electrical_power_factor"
     };
     /// Roolin mittausavain. Palauttaa null, jos roolilla ei ole omaa avainta.
     public static string? RolePayloadKey(string role) => RoleKeys.GetValueOrDefault(role);
@@ -116,6 +118,29 @@ public sealed class Measurement {
         }
         return reports;
     }
+    /// <summary>
+    /// Teston mitattu sähköteho (kW).
+    ///
+    /// Ensisijaisesti Teston oma tehokanava. Jos sitä ei ole, teho lasketaan
+    /// vaiheen arvoista: P = U · I · cos φ. Jännite ja tehokerroin otetaan
+    /// Testolta, ja jos niitä ei ole, käytetään ESP32-mittasalkun vaihe 1:n
+    /// jännitteitä ja tehokerrointa.
+    ///
+    /// 3-vaiheessa Testo mittaa vain yhden vaiheen, joten kokonaisteho
+    /// arvioidaan kolminkertaisena: vaiheet oletetaan tasapainossa ja
+    /// sallittu poikkeama on 5 %.
+    /// </summary>
+    public static double? TestoPowerKw(Dictionary<string,double?> values,PowerData? power,bool threePhase) {
+        double? phase=values.GetValueOrDefault("ElectricalPower")/1000.0;
+        if(phase==null) {
+            var amps=values.GetValueOrDefault("ElectricalCurrent");
+            var volts=values.GetValueOrDefault("ElectricalVoltage")??power?.Values.GetValueOrDefault("u1");
+            if(amps==null||volts==null) return null;
+            var factor=values.GetValueOrDefault("ElectricalPowerFactor")??power?.Values.GetValueOrDefault("pf1")??1.0;
+            phase=volts*amps*factor/1000.0;
+        }
+        return threePhase?phase*3.0:phase;
+    }
     public Reading Build(string hardwareId, IEnumerable<Input> input, PowerData? power, bool threePhase, string fluid, Compressor compressor, DateTimeOffset now, out string hint) {
         var list=input.ToList();var values=new Dictionary<string,double?>();
         foreach(var i in list.Where(x=>x.Fresh && x.Role!="None" && x.Channel.Value!=null)) values[i.Role]=i.Channel.Value;
@@ -124,8 +149,12 @@ public sealed class Measurement {
             if(i.Role=="CondAirVelocity") values["CondAirVolumeFlow"]=i.Channel.Value*i.DuctAreaM2*3600;
         }
         var payload=Fields.ToDictionary(x=>x.Value,x=>values.GetValueOrDefault(x.Key));
-        var kw=power?.EffectiveKw(threePhase) ?? (values.GetValueOrDefault("ElectricalPower")/1000);
+        // Käsisyötetty sähköteho on jo kokonaisteho: sitä ei kerrota kolmella.
+        var manualPower=list.Where(x=>x.Fresh&&x.Role=="ElectricalPower"&&x.Channel.Serial.StartsWith("MANUAL-",StringComparison.Ordinal)).Select(x=>x.Channel.Value).FirstOrDefault();
+        var kw=power?.EffectiveKw(threePhase) ?? (manualPower!=null?manualPower/1000.0:TestoPowerKw(values,power,threePhase));
         payload["electrical_power_w"]=kw*1000;
+        // Testo mittasi yhden vaiheen ja kokonaisteho arvioitiin kolminkertaisena.
+        if(power==null&&manualPower==null&&threePhase&&kw!=null) payload["_status_electrical_phase_estimate"]=1;
         double? Capacity(string prefix) {
             var water=values.GetValueOrDefault(prefix=="Evap" ? "WaterFlow" : "CondWaterFlow");
             var tin=values.GetValueOrDefault(prefix+"InTemperature");var tout=values.GetValueOrDefault(prefix+"OutTemperature");

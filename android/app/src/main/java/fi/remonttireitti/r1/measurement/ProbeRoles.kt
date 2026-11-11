@@ -46,6 +46,9 @@ object ProbeRoles {
         ProbeRole.CondAirInTemperature -> "cond_air_in_c"
         ProbeRole.CondAirOutTemperature -> "cond_air_out_c"
         ProbeRole.ElectricalPower -> "electrical_power_w"
+        ProbeRole.ElectricalCurrent -> "electrical_current_a"
+        ProbeRole.ElectricalVoltage -> "electrical_voltage_v"
+        ProbeRole.ElectricalPowerFactor -> "electrical_power_factor"
         // Nopeus, virtaus, kosteus, kastepiste ja alipaine eivät ole
         // verkkokäyttöliittymän mittausavaimia.
         else -> null

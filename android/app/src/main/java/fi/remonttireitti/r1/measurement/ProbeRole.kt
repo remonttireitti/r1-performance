@@ -113,6 +113,15 @@ enum class ProbeRole(val label: String, val kind: ChannelKind) {
 
     /** Sähköteho (W) - esimerkiksi Teston tehokanava. */
     ElectricalPower("Sähköteho", ChannelKind.Power),
+
+    /** Sähkövirta (A) - Teston AC-pihtimittari. */
+    ElectricalCurrent("Sähkövirta (AC)", ChannelKind.Current),
+
+    /** Sähköjännite (V). */
+    ElectricalVoltage("Sähköjännite", ChannelKind.Voltage),
+
+    /** Tehokerroin (cos φ). */
+    ElectricalPowerFactor("Tehokerroin", ChannelKind.PowerFactor),
     ;
 
     /** Voiko tähän rooliin antaa kanavan arvon. */

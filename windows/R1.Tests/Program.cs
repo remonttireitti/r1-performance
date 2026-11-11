@@ -162,6 +162,18 @@ Test("Käsilaskettu arvo ohittaa lasketun arvon analyysissa eikä lähde lähete
     Assert(ManualCalculated.IsKnown("cop") && ManualCalculated.IsKnown("cooling_capacity_kw"));
     Assert(!ManualCalculated.IsKnown("p_low_barg"));
 });
+Test("Teston yhden vaiheen mittaus on 3-vaiheessa arvio kolminkertaisena",()=>{
+    var values=new Dictionary<string,double?>{["ElectricalPower"]=2500.0};
+    Near(Measurement.TestoPowerKw(values,null,false)!.Value,2.5);
+    Near(Measurement.TestoPowerKw(values,null,true)!.Value,7.5);
+    // Ilman omaa tehokanavaa teho lasketaan vaiheen arvoista: P = U * I * cos fi.
+    var current=new Dictionary<string,double?>{["ElectricalCurrent"]=10.0,["ElectricalVoltage"]=230.0,["ElectricalPowerFactor"]=0.9};
+    Near(Measurement.TestoPowerKw(current,null,false)!.Value,2.07);
+    // Jännite ja tehokerroin otetaan ESP32-mittasalkusta, jos Testolta ei ole.
+    var pzem=PowerData.Parse("{\"tp\":1,\"u1\":230,\"pf1\":0.9}");
+    Near(Measurement.TestoPowerKw(new Dictionary<string,double?>{["ElectricalCurrent"]=10.0},pzem,false)!.Value,2.07);
+    Assert(Measurement.TestoPowerKw(new Dictionary<string,double?>{},null,false)==null);
+});
 Test("Maalämpöpumpun kaaviossa on lämmityspiiri ja keruupiiri",()=>{
     var circuits=Hydronic.Build("brine","water",1004);
     Assert(circuits.Count==2);

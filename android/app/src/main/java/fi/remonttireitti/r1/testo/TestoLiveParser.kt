@@ -202,6 +202,10 @@ object TestoLiveParser {
                 MeasuredChannel(name, raw, kind, TestoUnits.energyToWh(value, unit), "Wh")
             ChannelKind.Current ->
                 MeasuredChannel(name, raw, kind, TestoUnits.currentToA(value, unit), "A")
+            ChannelKind.DirectCurrent ->
+                MeasuredChannel(name, raw, kind, TestoUnits.currentToA(value, unit), "A")
+            ChannelKind.PowerFactor ->
+                MeasuredChannel(name, raw, kind, value, "")
             ChannelKind.Voltage ->
                 MeasuredChannel(name, raw, kind, TestoUnits.voltageToV(value, unit), "V")
             ChannelKind.Unknown -> MeasuredChannel(name, raw, kind, value, unit)
@@ -219,7 +223,12 @@ object TestoLiveParser {
         name.contains("DewPoint", ignoreCase = true) -> ChannelKind.DewPoint
         name.contains("Humidity", ignoreCase = true) -> ChannelKind.Humidity
         name.contains("Energy", ignoreCase = true) -> ChannelKind.Energy
+        // Tehokerroin ennen tehoa: "PowerFactor" sisältää sanan "Power".
+        name.contains("PowerFactor", ignoreCase = true) -> ChannelKind.PowerFactor
         name.contains("Power", ignoreCase = true) -> ChannelKind.Power
+        // Tasavirtapihtimittari ennen vaihtovirtapihtimittaria: "ClampCurrentDC".
+        name.contains("CurrentDC", ignoreCase = true) ||
+            name.contains("DCClamp", ignoreCase = true) -> ChannelKind.DirectCurrent
         name.contains("Current", ignoreCase = true) -> ChannelKind.Current
         name.contains("Voltage", ignoreCase = true) -> ChannelKind.Voltage
         else -> ChannelKind.Unknown

@@ -73,6 +73,12 @@ data class SensorSnapshot(
     val condAirOutDewPointC: Double? = null,
     /** Sähköteho Teston tehokanavasta, kW. */
     val electricalPowerKw: Double? = null,
+    /** Sähkövirta Teston AC-pihtimittarista, A. */
+    val electricalCurrentA: Double? = null,
+    /** Sähköjännite, V. */
+    val electricalVoltageV: Double? = null,
+    /** Tehokerroin (cos φ). */
+    val electricalPowerFactor: Double? = null,
     /** akun taso, %. */
     val batteryPct: Double? = null,
 )

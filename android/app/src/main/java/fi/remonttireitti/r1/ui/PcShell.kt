@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import fi.remonttireitti.r1.measurement.Assessment
 import fi.remonttireitti.r1.measurement.DeviceType
+import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.ui.theme.R1Colors
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -383,6 +384,9 @@ fun schematicInput(state: AppState): SchematicInput {
         saturationAtGauge = state.saturationAtGauge,
         evapSide = if (evapAir) "air" else "water",
         condSide = "water",
+        electricalCurrentA = sensors.electricalCurrentA,
+        electricalPhaseEstimate = state.electricalSource == ElectricalSource.Testo &&
+            state.supplyPhase.usesThreeMeters,
         evapPanel = SchematicSidePanel(
             medium = if (evapAir) "air" else "water",
             inValue = if (evapAir) sensors.evapAirInC else sensors.evapInC,

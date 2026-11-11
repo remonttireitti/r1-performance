@@ -916,10 +916,9 @@ class MeasurementViewModel(
             recordedAt = sample.recordedAt,
             payload = R1PayloadMapper.buildPayload(
                 sensors = engineState.sensors,
-                electricalPowerKw = engineState.electrical?.let {
-                    it.effectivePowerKw(engineState.supplyPhase.usesThreeMeters)
-                },
+                electricalPowerKw = engine.measuredPowerKw(engineState),
                 supplyPhaseUsesThreeMeters = engineState.supplyPhase.usesThreeMeters,
+                electricalPhaseEstimate = engine.electricalPhaseEstimate(engineState),
                 charge = engineState.scale,
                 evapCapacityKw = engineState.evapCapacityKw,
                 condCapacityKw = engineState.condCapacityKw,

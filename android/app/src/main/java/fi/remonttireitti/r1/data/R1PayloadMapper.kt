@@ -36,6 +36,7 @@ object R1PayloadMapper {
         sensors: SensorSnapshot,
         electricalPowerKw: Double?,
         supplyPhaseUsesThreeMeters: Boolean,
+        electricalPhaseEstimate: Boolean = false,
         charge: fi.remonttireitti.r1.measurement.ScaleState? = null,
         evapCapacityKw: Double? = null,
         condCapacityKw: Double? = null,
@@ -79,6 +80,13 @@ object R1PayloadMapper {
         put("cond_air_capacity_kw", condCapacityKw)
         // Sähköteho bc-smartapissa watteina.
         put("electrical_power_w", electricalPowerKw?.times(1000.0))
+        // Sähkövirta, jännite ja tehokerroin (Teston yleismittarista).
+        put("electrical_current_a", sensors.electricalCurrentA)
+        put("electrical_voltage_v", sensors.electricalVoltageV)
+        put("electrical_power_factor", sensors.electricalPowerFactor)
+        // Sähköteho arvioitu yhdestä mitatusta vaiheesta (3-vaihe, Testo):
+        // kokonaisteho on 3 × vaiheen teho (vaiheet oletetaan tasapainossa).
+        if (electricalPhaseEstimate) put("_status_electrical_phase_estimate", 1.0)
         // Kylmäaineen määrä (vaaka) ja lisäykset.
         put("refrigerant_kg", charge?.netKg)
         put("scale_kg", charge?.weightKg)

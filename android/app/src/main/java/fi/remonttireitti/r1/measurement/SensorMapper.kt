@@ -56,6 +56,9 @@ object SensorMapper {
         var condAirInDewPoint: Double? = null
         var condAirOutDewPoint: Double? = null
         var power: Double? = null
+        var electricalCurrent: Double? = null
+        var electricalVoltage: Double? = null
+        var electricalPowerFactor: Double? = null
         var battery: Double? = null
 
         for (probe in probes) {
@@ -116,6 +119,9 @@ object SensorMapper {
                     ProbeRole.CondAirInDewPoint -> condAirInDewPoint = value
                     ProbeRole.CondAirOutDewPoint -> condAirOutDewPoint = value
                     ProbeRole.ElectricalPower -> power = value / 1000.0
+                    ProbeRole.ElectricalCurrent -> electricalCurrent = value
+                    ProbeRole.ElectricalVoltage -> electricalVoltage = value
+                    ProbeRole.ElectricalPowerFactor -> electricalPowerFactor = value
                     ProbeRole.None -> Unit
                 }
             }
@@ -154,6 +160,9 @@ object SensorMapper {
             condAirInDewPointC = condAirInDewPoint,
             condAirOutDewPointC = condAirOutDewPoint,
             electricalPowerKw = power,
+            electricalCurrentA = electricalCurrent,
+            electricalVoltageV = electricalVoltage,
+            electricalPowerFactor = electricalPowerFactor,
             batteryPct = battery,
         )
     }
@@ -178,6 +187,9 @@ object SensorMapper {
         ChannelKind.Velocity -> ProbeRole.AirVelocity
         ChannelKind.VolumeFlow -> ProbeRole.AirVolumeFlow
         ChannelKind.Power -> ProbeRole.ElectricalPower
+        ChannelKind.Current -> ProbeRole.ElectricalCurrent
+        ChannelKind.Voltage -> ProbeRole.ElectricalVoltage
+        ChannelKind.PowerFactor -> ProbeRole.ElectricalPowerFactor
         ChannelKind.Humidity -> ProbeRole.Humidity
         ChannelKind.DewPoint -> ProbeRole.DewPoint
         else -> null

@@ -37,6 +37,12 @@ enum class ChannelKind {
     /** Virta (A). */
     Current,
 
+    /** Tasavirtavirta (A) - DC-pihtimittari. */
+    DirectCurrent,
+
+    /** Tehokerroin (cos φ). */
+    PowerFactor,
+
     /** Jännite (V). */
     Voltage,
 
