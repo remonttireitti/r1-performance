@@ -1,4 +1,4 @@
-ackage fi.remonttireitti.r1.data
+package fi.remonttireitti.r1.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

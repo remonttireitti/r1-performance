@@ -1,4 +1,4 @@
-ackage fi.remonttireitti.r1.measurement
+package fi.remonttireitti.r1.measurement
 
 /**
  * Anturien viimeisin lukema.

@@ -1,4 +1,4 @@
-ackage fi.remonttireitti.r1.ble
+package fi.remonttireitti.r1.ble
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice

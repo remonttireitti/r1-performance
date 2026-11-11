@@ -88,6 +88,27 @@ class R1PayloadMapperTest {
     }
 
     @Test
+    fun `water flow is sent with the web flow keys`() {
+        // Verkko-UI lukee nestevirtaaman avaimilla evap_flow / cond_flow
+        // (l/min). Ilman niitä vesipuolen lämpötehoa ei voi laskea.
+        val sensors = SensorSnapshot(
+            evapWaterFlowLpm = 12.5,
+            condWaterFlowLpm = 11.0,
+            evapAirFlowM3h = 3200.0,
+        )
+
+        val payload = R1PayloadMapper.buildPayload(
+            sensors = sensors,
+            electricalPowerKw = null,
+            supplyPhaseUsesThreeMeters = false,
+        )
+
+        assertEquals(12.5, payload["evap_flow"]!!, 1e-9)
+        assertEquals(11.0, payload["cond_flow"]!!, 1e-9)
+        assertEquals(3200.0, payload["evap_airflow_m3h"]!!, 1e-9)
+    }
+
+    @Test
     fun `payload stays inside the cloud service key limit`() {
         // Pilvipalvelu hylkää yli 64 avaimen payloadit.
         val payload = R1PayloadMapper.buildPayload(

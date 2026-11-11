@@ -1,4 +1,4 @@
-ackage fi.remonttireitti.r1.ui
+package fi.remonttireitti.r1.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background

@@ -1,4 +1,4 @@
-ackage fi.remonttireitti.r1.measurement
+package fi.remonttireitti.r1.measurement
 
 import fi.remonttireitti.r1.compressor.Compressor
 import fi.remonttireitti.r1.cop.CopCalculator

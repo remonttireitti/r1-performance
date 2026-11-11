@@ -23,6 +23,7 @@ import fi.remonttireitti.r1.cop.CopCalculator
  * | `cond_air_humidity_*_pct` | Lauhdutinpuolen ilman kosteus | Testo |
  * | `evap_air_capacity_kw` | Höyrystinpuolen ilman lämpöteho | Laskenta |
  * | `cond_air_capacity_kw` | Lauhdutinpuolen ilman lämpöteho | Laskenta |
+ * | `evap_flow` / `cond_flow` | Nestevirtaama, l/min | Testo Smart |
  * | `electrical_power_w` | Sähköteho, W | ESP32-mittasalkku tai Teston tehokanava |
  *
  * **Yksiköt ovat kriittisiä:** bc-smartappi käsittelee paineet baareina
@@ -57,6 +58,10 @@ object R1PayloadMapper {
         // Ilmanvirtaukset (pihtimittarista) ja kosteus.
         put("evap_airflow_m3h", sensors.evapAirFlowM3h)
         put("cond_airflow_m3h", sensors.condAirFlowM3h)
+        // Nestevirtaama l/min: verkko-UI lukee tämän avaimen
+        // (`evap_flow` / `cond_flow`) vesipuolen lämpötehon laskentaan.
+        put("evap_flow", sensors.evapWaterFlowLpm)
+        put("cond_flow", sensors.condWaterFlowLpm)
         put("humidity_pct", sensors.humidityPct)
         put("dew_point_c", sensors.dewPointC)
         // Ilmapuolen kosteus molemmilla puolilla (märän ilman entalpia).

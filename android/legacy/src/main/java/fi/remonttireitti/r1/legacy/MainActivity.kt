@@ -1,4 +1,4 @@
-ackage fi.remonttireitti.r1.legacy
+package fi.remonttireitti.r1.legacy
 
 import android.app.Activity
 import android.content.Intent
