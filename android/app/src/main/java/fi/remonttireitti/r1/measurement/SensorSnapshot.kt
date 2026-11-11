@@ -1,4 +1,4 @@
-package fi.remonttireitti.r1.measurement
+ackage fi.remonttireitti.r1.measurement
 
 /**
  * Anturien viimeisin lukema.
@@ -92,3 +92,33 @@ val SensorSnapshot.hasData: Boolean
         evapAirFlowM3h != null || condAirFlowM3h != null ||
         evapWaterFlowLpm != null || condWaterFlowLpm != null ||
         humidityPct != null || electricalPowerKw != null
+
+/**
+ * Kylmäpiirin perusanturit, joita COP-laskenta tarvitsee.
+ *
+ * Mittaus voidaan silti lähettää ilman näitä: puuttuvat arvot menevät
+ * nullina, ja laskenta tehdään vasta kun kaikki ovat paikalla.
+ */
+val SensorSnapshot.missingCoreSensorLabels: List<String>
+    get() = buildList {
+        if (pLowBarG == null) add("matalapaine")
+        if (pHighBarG == null) add("korkeapaine")
+        if (tSuctionC == null) add("imukaasun lämpötila")
+        if (tDischargeC == null) add("kuumakaasun lämpötila")
+        if (tLiquidC == null) add("nestelinjan lämpötila")
+    }
+
+/**
+ * Käyttäjälle näytettävä selitys, kun mittaus lähtee vajain tiedoin.
+ *
+ * Palauttaa null, kun kaikki perusanturit ovat paikalla.
+ */
+fun SensorSnapshot.partialUploadHint(): String? {
+    val missing = missingCoreSensorLabels
+    if (missing.isEmpty()) return null
+    if (!hasData) {
+        return "Anturidataa ei ole vielä. Mittaus lähtee, kun arvoja tulee."
+    }
+    return "Mittaus lähtee osittaisena. COP-laskentaan puuttuu: ${missing.joinToString(", ")}."
+}
+

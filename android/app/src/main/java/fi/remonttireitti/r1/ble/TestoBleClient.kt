@@ -1,4 +1,4 @@
-package fi.remonttireitti.r1.ble
+ackage fi.remonttireitti.r1.ble
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import fi.remonttireitti.r1.measurement.SensorLinkTracker
+import fi.remonttireitti.r1.measurement.SensorStability
 
 /**
  * Anturin rooli R1-mittauksessa.
@@ -56,6 +58,12 @@ data class ProbeReading(
     val role: ProbeRole,
     val values: Map<String, Float>,
     val lastFrameHex: String,
+    /** Milloin viimeisin kehys saapui, tai null jos ei ole vielä lukemaa. */
+    val lastSeenAtMillis: Long? = null,
+    /** Katkojen määrä istunnon alusta. */
+    val dropoutCount: Int = 0,
+    /** Uudelleenyhdistymisten määrä istunnon alusta. */
+    val reconnectCount: Int = 0,
 ) {
     /** Paine baareina (gauge), jos anturi on painemittari. */
     val pressureBarG: Double?
@@ -66,6 +74,22 @@ data class ProbeReading(
         get() = values["temperature_c"]?.toDouble()
 
     val batteryPct: Double? get() = values["battery_pct"]?.toDouble()
+
+    /** Sekuntia viimeisimmästä lukemasta. */
+    fun ageSeconds(nowMillis: Long = System.currentTimeMillis()): Long? =
+        lastSeenAtMillis?.let { ((nowMillis - it) / 1000L).coerceAtLeast(0L) }
+
+    /** Yhteyden vakaus (vakaa / epävakaa / katkennut). */
+    fun stability(nowMillis: Long = System.currentTimeMillis()): SensorStability {
+        val last = lastSeenAtMillis ?: return SensorStability.Lost
+        if (nowMillis - last > SensorLinkTracker.DATA_TIMEOUT_MS) return SensorStability.Lost
+        if (dropoutCount >= SensorLinkTracker.UNSTABLE_DROPOUT_COUNT) return SensorStability.Unstable
+        return SensorStability.Good
+    }
+
+    /** Suomenkielinen tilateksti. */
+    fun qualityText(nowMillis: Long = System.currentTimeMillis()): String =
+        SensorLinkTracker.formatText(ageSeconds(nowMillis), dropoutCount, reconnectCount, stability(nowMillis))
 }
 
 /** Löydetty Testo-anturi skannauksessa. */
@@ -120,7 +144,22 @@ class TestoBleClient(private val context: Context) {
         var role: ProbeRole,
         var values: Map<String, Float> = emptyMap(),
         var lastFrameHex: String = "",
+        var lastSeenAtMillis: Long? = null,
+        var dropoutCount: Int = 0,
+        var reconnectCount: Int = 0,
+        var inGap: Boolean = false,
     )
+
+    /** Katko- ja paluutiedot säilyvät GATT-yhteyden katketessa. */
+    private class LinkStats(
+        var dropoutCount: Int = 0,
+        var reconnectCount: Int = 0,
+        var lastSeenAtMillis: Long? = null,
+        var inGap: Boolean = false,
+        var everStreamed: Boolean = false,
+    )
+
+    private val linkStats = ConcurrentHashMap<String, LinkStats>()
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -146,6 +185,7 @@ class TestoBleClient(private val context: Context) {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 g.close()
                 connections.remove(address)
+                markDropout(address)
                 publishReadings()
             }
         }
@@ -233,7 +273,31 @@ class TestoBleClient(private val context: Context) {
         val connection = connections[address] ?: return
         connection.values = parsed
         connection.lastFrameHex = TestoProtocol.toHex(value)
+        markFrame(address, System.currentTimeMillis())
+        connection.lastSeenAtMillis = linkStats[address]?.lastSeenAtMillis
+        connection.dropoutCount = linkStats[address]?.dropoutCount ?: 0
+        connection.reconnectCount = linkStats[address]?.reconnectCount ?: 0
+        connection.inGap = false
         publishReadings()
+    }
+
+    /** Kirjaa saapuneen mittauskehyksen ja mahdollisen paluun. */
+    private fun markFrame(address: String, nowMillis: Long) {
+        val stats = linkStats.getOrPut(address) { LinkStats() }
+        if (stats.inGap && stats.everStreamed) {
+            stats.reconnectCount += 1
+        }
+        stats.lastSeenAtMillis = nowMillis
+        stats.inGap = false
+        stats.everStreamed = true
+    }
+
+    /** Kirjaa yhteyden katkeamisen, jos anturista oli jo saatu lukemia. */
+    private fun markDropout(address: String) {
+        val stats = linkStats[address] ?: return
+        if (!stats.everStreamed || stats.inGap) return
+        stats.dropoutCount += 1
+        stats.inGap = true
     }
 
     @SuppressLint("MissingPermission")
@@ -310,10 +374,12 @@ class TestoBleClient(private val context: Context) {
             connection.gatt.disconnect()
             connection.gatt.close()
         }
+        markDropout(address)
         publishReadings()
     }
 
     fun disconnectAll() {
+        connections.keys.toList().forEach { markDropout(it) }
         connections.values.forEach { connection ->
             connection.gatt.disconnect()
             connection.gatt.close()
@@ -323,8 +389,19 @@ class TestoBleClient(private val context: Context) {
     }
 
     /** Nykyiset lukemat roolien mukaan. */
-    fun readings(): List<ProbeReading> = connections.values.map {
-        ProbeReading(it.address, it.role, it.values, it.lastFrameHex)
+    fun readings(): List<ProbeReading> = connections.values.map { toReading(it) }
+
+    private fun toReading(connection: Connection): ProbeReading {
+        val stats = linkStats[connection.address]
+        return ProbeReading(
+            address = connection.address,
+            role = connection.role,
+            values = connection.values,
+            lastFrameHex = connection.lastFrameHex,
+            lastSeenAtMillis = stats?.lastSeenAtMillis ?: connection.lastSeenAtMillis,
+            dropoutCount = stats?.dropoutCount ?: connection.dropoutCount,
+            reconnectCount = stats?.reconnectCount ?: connection.reconnectCount,
+        )
     }
 
     private fun publishScanning() {
@@ -337,11 +414,7 @@ class TestoBleClient(private val context: Context) {
             _state.value = State.Idle
             return
         }
-        _state.value = State.Streaming(
-            active.map {
-                ProbeReading(it.address, it.role, it.values, it.lastFrameHex)
-            },
-        )
+        _state.value = State.Streaming(active.map { toReading(it) })
     }
 
     private fun hasBluetoothPermission(): Boolean {

@@ -1,4 +1,4 @@
-package fi.remonttireitti.r1.measurement
+ackage fi.remonttireitti.r1.measurement
 
 import fi.remonttireitti.r1.compressor.Compressor
 import fi.remonttireitti.r1.cop.CopCalculator
@@ -502,16 +502,13 @@ class MeasurementEngine(
     /**
      * Muodostaa näytteen nykyisistä arvoista.
      *
-     * Palauttaa null, jos kylmäpiirin mittaukset eivät ole valmiit.
+     * Näyte muodostetaan aina, myös vajain anturitiedoin. Puuttuvat
+     * kylmäpiirin arvot merkitään nulliksi. COP-laskenta jää pois, kun
+     * sen vaatimat anturit puuttuvat.
      */
-    fun buildSample(recordedAtMillis: Long = System.currentTimeMillis()): Sample? {
+    fun buildSample(recordedAtMillis: Long = System.currentTimeMillis()): Sample {
         val current = _state.value
         val sensors = current.sensors
-        if (sensors.pLowBarG == null || sensors.pHighBarG == null ||
-            sensors.tSuctionC == null || sensors.tDischargeC == null || sensors.tLiquidC == null
-        ) {
-            return null
-        }
         val refrigerant = RefrigerantSample(
             pLowBarG = sensors.pLowBarG,
             pHighBarG = sensors.pHighBarG,

@@ -1,4 +1,4 @@
-package fi.remonttireitti.r1.data
+ackage fi.remonttireitti.r1.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -36,16 +36,16 @@ data class ChargeSample(
 /** Kylmäpiirin mittausarvot. */
 @Serializable
 data class RefrigerantSample(
-    /** Matalapaine, bar(g). */
-    @SerialName("p_low_barg") val pLowBarG: Double,
-    /** Korkeapaine, bar(g). */
-    @SerialName("p_high_barg") val pHighBarG: Double,
-    /** Imukaasun lämpötila, °C. */
-    @SerialName("t_suction_c") val tSuctionC: Double,
-    /** Kuumakaasun lämpötila, °C. */
-    @SerialName("t_discharge_c") val tDischargeC: Double,
-    /** Nestelinjan lämpötila, °C. */
-    @SerialName("t_liquid_c") val tLiquidC: Double,
+    /** Matalapaine, bar(g). Null, jos anturia ei ole. */
+    @SerialName("p_low_barg") val pLowBarG: Double? = null,
+    /** Korkeapaine, bar(g). Null, jos anturia ei ole. */
+    @SerialName("p_high_barg") val pHighBarG: Double? = null,
+    /** Imukaasun lämpötila, °C. Null, jos anturia ei ole. */
+    @SerialName("t_suction_c") val tSuctionC: Double? = null,
+    /** Kuumakaasun lämpötila, °C. Null, jos anturia ei ole. */
+    @SerialName("t_discharge_c") val tDischargeC: Double? = null,
+    /** Nestelinjan lämpötila, °C. Null, jos anturia ei ole. */
+    @SerialName("t_liquid_c") val tLiquidC: Double? = null,
 )
 
 /** Sähkömittauksen arvot. */

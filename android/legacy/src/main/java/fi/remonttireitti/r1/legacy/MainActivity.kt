@@ -1,4 +1,4 @@
-package fi.remonttireitti.r1.legacy
+ackage fi.remonttireitti.r1.legacy
 
 import android.app.Activity
 import android.content.Intent
@@ -37,13 +37,16 @@ import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.MeasurementEngine
 import fi.remonttireitti.r1.measurement.ProbeRole
+import fi.remonttireitti.r1.measurement.SensorLinkTracker
 import fi.remonttireitti.r1.measurement.SensorMapper
 import fi.remonttireitti.r1.measurement.SensorSnapshot
+import fi.remonttireitti.r1.measurement.SensorStability
 import fi.remonttireitti.r1.measurement.SensorStatus
 import fi.remonttireitti.r1.measurement.SupplyPhase
 import fi.remonttireitti.r1.measurement.TrendChartCopy
 import fi.remonttireitti.r1.measurement.TrendMetric
 import fi.remonttireitti.r1.measurement.hasData
+import fi.remonttireitti.r1.measurement.partialUploadHint
 import fi.remonttireitti.r1.power.PowerMeterUdpClient
 import fi.remonttireitti.r1.report.ReportCalculator
 import fi.remonttireitti.r1.report.ReportConfig
@@ -129,6 +132,9 @@ class MainActivity : Activity() {
 
     /** Anturikanavien roolit (avain: `sarja#kanava`). */
     private val probeRoles = mutableMapOf<String, ProbeRole>()
+
+    /** Anturikanavien lukemien ikä ja katkot. */
+    private val sensorLinks = SensorLinkTracker()
 
     /** Ilmanvirtauksen mittauskohtien tiedot (avain: `sarja#kanava`). */
     private val airDucts = mutableMapOf<String, AirDuct>()
@@ -898,6 +904,7 @@ class MainActivity : Activity() {
         startButton.text = "Pysäytä mittaus"
         startButton.setBackgroundResource(R.drawable.r1_btn_danger)
         startSyncLoop()
+        flushSample()
         refreshStatus()
     }
 
@@ -940,8 +947,12 @@ class MainActivity : Activity() {
 
     /** Muodostaa näytteen ja lähettää sen pilveen. */
     private fun flushSample() {
-        // Kirjautumattoman laitteen dataa ei lähetetä.
-        if (!hasSession()) return
+        // Kirjautumattoman laitteen dataa ei lähetetä, ja syy näytetään.
+        if (!hasSession()) {
+            syncStatus.text = "Kirjaudu bc-smartappiin, jotta mittaukset lähtevät."
+            pill(syncStatus, Tone.BAD)
+            return
+        }
 
         // Ilman laitteen avainta näytettä ei voi lähettää. Syy näytetään
         // käyttäjälle, jotta ongelma ei jää arvailuun.
@@ -953,6 +964,7 @@ class MainActivity : Activity() {
         }
         val sample = engine?.buildSample() ?: return
         val state = engine?.state?.value ?: return
+        val uploadHint = state.sensors.partialUploadHint()
 
         val reading = R1Reading(
             sampleId = "${deviceIdentity.hardwareId}-${sample.recordedAt}",
@@ -985,10 +997,12 @@ class MainActivity : Activity() {
             }
             result
                 .onSuccess {
-                    syncStatus.text = "Synkkitty: ${sample.recordedAt}"
+                    syncStatus.text = uploadHint ?: "Synkkitty: ${sample.recordedAt}"
+                    pill(syncStatus, if (uploadHint != null) Tone.WARN else Tone.OK)
                 }
                 .onFailure { error ->
                     syncStatus.text = "Synkki epäonnistui: ${error.message}"
+                    pill(syncStatus, Tone.BAD)
                 }
         }
     }
@@ -1080,6 +1094,16 @@ class MainActivity : Activity() {
             roles = probeRoles,
             ducts = airDucts,
         )
+        val present = probes.flatMap { probe ->
+            probe.channels.mapNotNull { channel ->
+                if (!channel.hasValue) null
+                else TestoChannelKeys.key(probe.serial, channel.name)
+            }
+        }.toSet()
+        val known = probes.flatMap { probe ->
+            probe.channels.map { TestoChannelKeys.key(probe.serial, it.name) }
+        }.toSet()
+        sensorLinks.observe(presentKeys = present, knownKeys = known)
         current.updateSensors(snapshot)
         recordReportPoint(snapshot, probes)
     }
@@ -1146,9 +1170,14 @@ class MainActivity : Activity() {
                     textSize = 11f
                     setTextColor(color(R.color.r1_text_muted))
                 }
+                val qualityText = TextView(this).apply {
+                    textSize = 11f
+                    setTextColor(color(R.color.r1_text_muted))
+                }
                 texts.addView(title)
                 texts.addView(value)
                 texts.addView(roleText)
+                texts.addView(qualityText)
                 row.addView(
                     texts,
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
@@ -1241,8 +1270,9 @@ class MainActivity : Activity() {
                     details.addView(buildDuctRow(key))
                 }
 
-                probeRows[key] = ProbeRowViews(value, roleText, chevron, details)
+                probeRows[key] = ProbeRowViews(value, roleText, qualityText, chevron, details)
                 roleText.text = roleLabel(current)
+                bindQuality(qualityText, key)
             }
         }
     }
@@ -1255,6 +1285,7 @@ class MainActivity : Activity() {
                 val views = probeRows[key] ?: continue
                 views.value.text = channel.format(2)
                 views.role.text = roleLabel(probeRoles[key])
+                bindQuality(views.quality, key)
             }
         }
     }
@@ -1279,9 +1310,25 @@ class MainActivity : Activity() {
     private class ProbeRowViews(
         val value: TextView,
         val role: TextView,
+        val quality: TextView,
         val chevron: TextView,
         val details: LinearLayout,
     )
+
+    /** Päivittää kanavan yhteyden laadun tekstin. */
+    private fun bindQuality(view: TextView, key: String) {
+        val quality = sensorLinks.status(key)
+        view.text = quality.text
+        view.setTextColor(
+            color(
+                when (quality.stability) {
+                    SensorStability.Good -> R.color.r1_ok
+                    SensorStability.Unstable -> R.color.r1_warn
+                    SensorStability.Lost -> R.color.r1_bad
+                },
+            ),
+        )
+    }
 
     /** Ilmanvirtauksen mittauskohtan rivi (suunta, muoto, mitat). */
     private fun buildDuctRow(key: String): LinearLayout {
@@ -1528,6 +1575,9 @@ class MainActivity : Activity() {
 
     /** Päivittää käyttöliittymän mittausarvot. */
     private fun refreshStatus() {
+        sensorLinks.expireStale()
+        probeRows.forEach { (key, views) -> bindQuality(views.quality, key) }
+
         val testoState = testo.state.value
         val status = testoConnection.status()
         val testoOk = status.connected
@@ -1588,7 +1638,20 @@ class MainActivity : Activity() {
                 "Ei mittausta käynnissä"
             }
         }
-        pill(syncStatus, if (syncStatus.text.startsWith("Synkki epäonnistui")) Tone.BAD else Tone.NEUTRAL)
+        val syncText = syncStatus.text?.toString().orEmpty()
+        pill(
+            syncStatus,
+            when {
+                syncText.startsWith("Synkki epäonnistui") ||
+                    syncText.startsWith("Kirjaudu") ||
+                    syncText.contains("ei ole rekisteröity") ||
+                    syncText.contains("vanhentunut") -> Tone.BAD
+                syncText.startsWith("Mittaus lähtee") ||
+                    syncText.startsWith("Anturidataa ei ole") -> Tone.WARN
+                syncText.startsWith("Synkkitty") -> Tone.OK
+                else -> Tone.NEUTRAL
+            },
+        )
 
         val engineState = engine?.state?.value
         val cop = engineState?.cop

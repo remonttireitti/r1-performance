@@ -1,4 +1,4 @@
-package fi.remonttireitti.r1.ui
+ackage fi.remonttireitti.r1.ui
 
 import android.content.Context
 import androidx.lifecycle.ViewModel
@@ -26,10 +26,14 @@ import fi.remonttireitti.r1.measurement.MeasurementEngine
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ScaleState
 import fi.remonttireitti.r1.measurement.SensorMapper
+import fi.remonttireitti.r1.measurement.SensorLinkStatus
+import fi.remonttireitti.r1.measurement.SensorLinkTracker
 import fi.remonttireitti.r1.measurement.SensorSnapshot
 import fi.remonttireitti.r1.measurement.SensorStatus
 import fi.remonttireitti.r1.measurement.SupplyPhase
 import fi.remonttireitti.r1.measurement.hasData
+import fi.remonttireitti.r1.measurement.partialUploadHint
+import fi.remonttireitti.r1.testo.TestoChannelKeys
 import fi.remonttireitti.r1.power.PowerMeterUdpClient
 import fi.remonttireitti.r1.report.ReportCalculator
 import fi.remonttireitti.r1.report.ReportConfig
@@ -117,6 +121,9 @@ data class AppState(
     /** Testo Smart -yhteyden virhe. */
     val testoError: String? = null,
 
+    /** Anturikanavien yhteyden laatu (ikä, katkot, vakaus). */
+    val channelQuality: Map<String, SensorLinkStatus> = emptyMap(),
+
     /** ESP32-mittasalkun yhteyden tila. */
     val powerConnected: Boolean = false,
 
@@ -182,6 +189,14 @@ data class AppState(
     val pendingUpload: Int = 0,
     val lastSyncAt: Instant? = null,
     val syncError: String? = null,
+
+    /**
+     * Tilanne, kun mittaus lähtee vajain tiedoin.
+     *
+     * Ei ole virhe: näyte lähtee silti. Kertoo, mitkä anturit puuttuvat
+     * COP-laskennasta.
+     */
+    val uploadHint: String? = null,
 
     /** Onko laite rekisteröity bc-smartappiin (device_key tallennettu). */
     val deviceRegistered: Boolean = false,
@@ -283,6 +298,9 @@ class MeasurementViewModel(
 
     /** Testo Smart -yhteyden tila (viimeisin data ja katkokset). */
     private val testoConnection = TestoConnectionState()
+
+    /** Anturikanavien lukemien ikä ja katkot. */
+    private val sensorLinks = SensorLinkTracker()
 
     init {
         viewModelScope.launch {
@@ -682,6 +700,9 @@ class MeasurementViewModel(
         engine.setRunning(true)
         startSyncLoop()
         startHistoryLoop()
+        // Ensimmäinen lähetys heti, jotta syy (esim. kirjautuminen
+        // puuttuu) näkyy ilman kymmenen sekunnin odotusta.
+        viewModelScope.launch { flushPending() }
     }
 
     /** Pysäyttää mittauksen. */
@@ -738,14 +759,20 @@ class MeasurementViewModel(
 
     /** Päivittää yhteyden tilan tekstin. */
     private fun refreshTestoStatus() {
+        sensorLinks.expireStale()
         val status = testoConnection.status()
+        val quality = sensorLinks.snapshot()
         val current = _state.value
-        if (current.testoStatusText == status.text && current.testoConnected == status.connected) {
+        if (current.testoStatusText == status.text &&
+            current.testoConnected == status.connected &&
+            current.channelQuality == quality
+        ) {
             return
         }
         _state.value = current.copy(
             testoStatusText = status.text,
             testoConnected = status.connected,
+            channelQuality = quality,
         )
     }
 
@@ -769,8 +796,14 @@ class MeasurementViewModel(
 
     /** Lähettää jonossa olevat näytteet. */
     private suspend fun flushPending() {
-        // Kirjautumattoman laitteen dataa ei lähetetä.
-        if (!_state.value.loggedIn) return
+        // Kirjautumattoman laitteen dataa ei lähetetä, ja syy näytetään.
+        if (!_state.value.loggedIn) {
+            _state.value = _state.value.copy(
+                syncError = "Kirjaudu bc-smartappiin, jotta mittaukset lähtevät.",
+                pendingUpload = 1,
+            )
+            return
+        }
 
         // Ilman laitteen avainta näytteitä ei voi lähettää. Tämä näytetään
         // käyttäjälle, jotta syy ei jää arvailuun.
@@ -796,8 +829,9 @@ class MeasurementViewModel(
             }
         }
 
-        val sample = engine.buildSample() ?: return
+        val sample = engine.buildSample()
         val engineState = engine.state.value
+        val uploadHint = engineState.sensors.partialUploadHint()
         val reading = R1Reading(
             sampleId = "${deviceIdentity.hardwareId}-${sample.recordedAt}",
             recordedAt = sample.recordedAt,
@@ -833,6 +867,7 @@ class MeasurementViewModel(
                     pendingUpload = 0,
                     lastSyncAt = Instant.now(),
                     syncError = null,
+                    uploadHint = uploadHint,
                     cloudConnected = true,
                 )
             }
@@ -840,6 +875,7 @@ class MeasurementViewModel(
                 _state.value = _state.value.copy(
                     pendingUpload = _state.value.pendingUpload + 1,
                     syncError = error.message ?: "Synkki epäonnistui",
+                    uploadHint = uploadHint,
                 )
             }
     }
@@ -1021,6 +1057,16 @@ class MeasurementViewModel(
             roles = current.channelRoles,
             ducts = current.airDucts,
         )
+        val present = probes.flatMap { probe ->
+            probe.channels.mapNotNull { channel ->
+                if (!channel.hasValue) null
+                else TestoChannelKeys.key(probe.serial, channel.name)
+            }
+        }.toSet()
+        val known = probes.flatMap { probe ->
+            probe.channels.map { TestoChannelKeys.key(probe.serial, it.name) }
+        }.toSet()
+        sensorLinks.observe(presentKeys = present, knownKeys = known)
         engine.updateSensors(snapshot)
         syncEngineState()
         recordReportPoint(snapshot, probes)
@@ -1032,6 +1078,7 @@ class MeasurementViewModel(
         _state.value = _state.value.copy(
             sensors = engineState.sensors,
             cop = engineState.cop,
+            channelQuality = sensorLinks.snapshot(),
             evapCapacityKw = engineState.evapCapacityKw,
             condCapacityKw = engineState.condCapacityKw,
             evapCapacityMethod = engineState.evapCapacityMethod,

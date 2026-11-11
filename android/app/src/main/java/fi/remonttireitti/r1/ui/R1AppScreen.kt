@@ -1,4 +1,4 @@
-package fi.remonttireitti.r1.ui
+ackage fi.remonttireitti.r1.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -53,6 +53,8 @@ import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.ProbeRole
+import fi.remonttireitti.r1.measurement.SensorLinkStatus
+import fi.remonttireitti.r1.measurement.SensorStability
 import fi.remonttireitti.r1.measurement.SupplyPhase
 import fi.remonttireitti.r1.report.ReportConfig
 import fi.remonttireitti.r1.report.ReportKind
@@ -537,6 +539,13 @@ private fun ConnectionPanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = R1Colors.Danger,
             )
+        } else if (state.uploadHint != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                state.uploadHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.Warning,
+            )
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -954,6 +963,7 @@ private fun ProbePanel(
                     channel = channel,
                     role = state.channelRoles[key],
                     duct = state.airDucts[key],
+                    quality = state.channelQuality[key],
                     expanded = openKey == key,
                     onToggle = { openKey = if (openKey == key) null else key },
                     onRoleChange = { onChannelRoleChange(key, it) },
@@ -977,6 +987,7 @@ private fun ChannelRow(
     channel: MeasuredChannel,
     role: ProbeRole?,
     duct: AirDuct?,
+    quality: SensorLinkStatus? = null,
     expanded: Boolean,
     onToggle: () -> Unit,
     onRoleChange: (ProbeRole) -> Unit,
@@ -1026,6 +1037,17 @@ private fun ChannelRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = R1Colors.TextSubtle,
                 )
+                if (quality != null) {
+                    Text(
+                        quality.text,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = when (quality.stability) {
+                            SensorStability.Good -> R1Colors.Success
+                            SensorStability.Unstable -> R1Colors.Warning
+                            SensorStability.Lost -> R1Colors.Danger
+                        },
+                    )
+                }
             }
 
             Text(
