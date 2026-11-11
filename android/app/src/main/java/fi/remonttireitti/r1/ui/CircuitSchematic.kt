@@ -2,6 +2,7 @@ package fi.remonttireitti.r1.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -96,11 +97,16 @@ data class SchematicInput(
  * @param modifier asettelu
  */
 @Composable
-fun CircuitSchematic(input: SchematicInput, modifier: Modifier = Modifier) {
+fun CircuitSchematic(input: SchematicInput, modifier: Modifier = Modifier, fill: Boolean = false) {
     val width = 1004.0
     val hydronic = Hydronic.build(input.evapSide, input.condSide, width)
     val height = 590.0 + hydronic.size * Hydronic.BLOCK_HEIGHT
-    Canvas(modifier = modifier.fillMaxWidth().aspectRatio(width.toFloat() / height.toFloat())) {
+    val canvasModifier = if (fill) {
+        modifier.fillMaxSize()
+    } else {
+        modifier.fillMaxWidth().aspectRatio(width.toFloat() / height.toFloat())
+    }
+    Canvas(modifier = canvasModifier) {
         val scale = minOf(size.width / width.toFloat(), size.height / height.toFloat())
         if (scale <= 0f) return@Canvas
         drawContext.canvas.save()

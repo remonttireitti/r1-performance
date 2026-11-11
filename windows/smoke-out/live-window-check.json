@@ -1,0 +1,95 @@
+{
+  "hardware_id": "PC-D24CC202DE1073F7",
+  "TestoStatus": "Yhdistetty \u00B7 5 anturia",
+  "TestoDetail": "192.168.50.61:54000 \u00B7 Testo Smart 32.1.8.108231",
+  "PowerStatus": "Ei tuoretta mittausta",
+  "PowerDetail": "Odotetaan ESP32:n broadcast-l\u00E4hetyst\u00E4",
+  "CloudStatus": "Paritettu \u00B7 automaattinen l\u00E4hetys",
+  "upload_attempted": false,
+  "saved_user_restored": true,
+  "paired_key_unchanged": true,
+  "open_projects": 5,
+  "OpenMeasurementStatus": "Valitse mittaus. Asetukset luetaan projektista, niit\u00E4 ei muuteta PC:ll\u00E4.",
+  "interval_seconds": 0.5,
+  "refrigerant": "R407C",
+  "assessment": [
+    {
+      "Severity": "HUOMIO",
+      "Title": "Tulistus 54,7 K \u00B7 TXV",
+      "Explanation": "Yleinen vertailu 4\u201312 K, ei s\u00E4\u00E4t\u00F6ohje. Arvo poikkeaa vertailusta: tarkista kuorma, anturipaikat ja valmistajan tavoite."
+    },
+    {
+      "Severity": "HUOMIO",
+      "Title": "Painesuhde 1,0",
+      "Explanation": "Paine-ero on pieni: kompressori voi olla pys\u00E4htynyt tai j\u00E4rjestelm\u00E4 tasaantumassa. Tarkista k\u00E4yntitila ennen vian arviointia."
+    },
+    {
+      "Severity": "RAJAUS",
+      "Title": "Arvio on osittainen",
+      "Explanation": "Puuttuu: nestelinja. Puuttuvaa lukemaa ei korvata nollalla eik\u00E4 sen perusteella tehd\u00E4 vikap\u00E4\u00E4telm\u00E4\u00E4."
+    },
+    {
+      "Severity": "RAJAUS",
+      "Title": "COP ei ole arvioitavissa",
+      "Explanation": "S\u00E4hk\u00F6teho puuttuu tai kuorma on liian pieni luotettavaan COP-arvioon. Puuttuva COP ei tarkoita nollahy\u00F6tysuhdetta."
+    }
+  ],
+  "channels": [
+    {
+      "Serial": "45948031",
+      "Model": "T115i",
+      "Name": "LineTemperature",
+      "Value": 18,
+      "Unit": "\u00B0C",
+      "Role": "SuctionTemperature",
+      "Stability": "vakaa"
+    },
+    {
+      "Serial": "47025034",
+      "Model": "T549i",
+      "Name": "PressureT549i",
+      "Value": 0,
+      "Unit": "bar",
+      "Role": "HighPressure",
+      "Stability": "vakaa"
+    },
+    {
+      "Serial": "48917836",
+      "Model": "T405i",
+      "Name": "Temperature",
+      "Value": 18.4,
+      "Unit": "\u00B0C",
+      "Role": "DischargeTemperature",
+      "Stability": "vakaa"
+    },
+    {
+      "Serial": "48917836",
+      "Model": "T405i",
+      "Name": "Velocity",
+      "Value": 0,
+      "Unit": "m/s",
+      "Role": "AirVelocity",
+      "Stability": "vakaa"
+    },
+    {
+      "Serial": "49277230",
+      "Model": "T549i",
+      "Name": "PressureT549i",
+      "Value": 0,
+      "Unit": "bar",
+      "Role": "LowPressure",
+      "Stability": "vakaa"
+    },
+    {
+      "Serial": "84071794",
+      "Model": "T915i",
+      "Name": "Temperature",
+      "Value": 17.7,
+      "Unit": "\u00B0C",
+      "Role": "EvapOutTemperature",
+      "Stability": "vakaa"
+    }
+  ],
+  "Hint": "Osittainen n\u00E4yte tallennetaan. Puuttuu: Nestelinja. COP puuttuu: kylm\u00E4piirin 2 painetta ja 3 l\u00E4mp\u00F6tilaa eiv\u00E4t ole kaikki k\u00E4ytett\u00E4viss\u00E4.",
+  "verification": null
+}

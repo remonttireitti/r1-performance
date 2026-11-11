@@ -5,12 +5,14 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 namespace R1.PC;
 public partial class MainWindow : Window {
     private readonly Station station;
+    private Window? schematicWindow;
     private bool smoke;
     public MainWindow() {
         InitializeComponent();
@@ -45,6 +47,10 @@ public partial class MainWindow : Window {
                         MainTabs.SelectedIndex=0;UpdateLayout();
                     }
                     Capture(folder,"r1pc-window.png");
+                    OpenSchematicFullscreen();
+                    await Task.Delay(1200);
+                    if(schematicWindow is {} full && full.Content is FrameworkElement fullContent)CaptureVisual(fullContent,folder,"r1pc-schematic-fullscreen.png");
+                    schematicWindow?.Close();
                     var report=new {hardware_id=station.HardwareId,station.TestoStatus,station.TestoDetail,station.PowerStatus,station.PowerDetail,station.CloudStatus,upload_attempted=false,saved_user_restored=station.HasUser,paired_key_unchanged=station.PairingUnchanged,open_projects=station.OpenMeasurements.Count,station.OpenMeasurementStatus,interval_seconds=station.Settings.SampleIntervalSeconds,refrigerant=station.EffectiveFluid,assessment=station.Assessments.Select(a=>new{a.Severity,a.Title,a.Explanation}),channels=station.Rows.Select(r=>new {r.Channel.Serial,r.Channel.Model,r.Channel.Name,r.Channel.Value,r.Channel.Unit,r.Role,r.Stability}),station.Hint,verification};
                     File.WriteAllText(Path.Combine(folder,"live-window-check.json"),JsonSerializer.Serialize(report,new JsonSerializerOptions {WriteIndented=true}));                }catch(Exception e){File.WriteAllText(Path.Combine(folder,"window-error.txt"),e.ToString());}
                 Close();
@@ -57,6 +63,65 @@ public partial class MainWindow : Window {
             // ei saa estää sitä, ja ikkuna pidetään työalueen sisällä.
             FitToWorkArea();
         };
+        // F11 avaa piirikaavion kokonäyttöön.
+        PreviewKeyDown+=(_,e)=> {
+            if(e.Key==Key.F11) { OpenSchematicFullscreen(); e.Handled=true; }
+        };
+    }
+
+    /// <summary>
+    /// Piirikaavio kokonäyttöön.
+    ///
+    /// Pieniin mittakaavaan on hankala lukea arvoja, joten kaavio avataan
+    /// omaan maksimoidun ikkunaan. ESC tai F11 sulkee sen.
+    /// </summary>
+    private void OpenSchematicFullscreenClick(object sender, RoutedEventArgs e)=>OpenSchematicFullscreen();
+
+    /// <summary>
+    private void OpenSchematicFullscreen() {        if(schematicWindow is { } open) { open.Activate(); return; }
+        var view = new CircuitView {
+            ShowHydronic = true,
+            FillView = true,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
+        view.SetBinding(CircuitView.ReadingProperty, new System.Windows.Data.Binding("DisplayReading"));
+        view.SetBinding(CircuitView.ProjectProperty, new System.Windows.Data.Binding("SelectedProjectConfiguration"));
+        view.SetBinding(CircuitView.FluidProperty, new System.Windows.Data.Binding("EffectiveFluid"));
+        view.SetBinding(CircuitView.LiveRolesProperty, new System.Windows.Data.Binding("LiveRoles"));
+        view.SetBinding(CircuitView.PowerProperty, new System.Windows.Data.Binding("LivePower"));
+        view.SetBinding(CircuitView.SupplyPhaseProperty, new System.Windows.Data.Binding("SupplyPhase"));
+        view.SetBinding(CircuitView.ManualRolesProperty, new System.Windows.Data.Binding("ManualRoles"));
+        var viewbox = new Grid { Children = { view } };
+        var hint = new TextBlock {
+            Text = "ESC tai F11 sulkee · kaksoisnapsautus sulkee",
+            Foreground = Brushes.DimGray,
+            FontSize = 12,
+            Margin = new Thickness(0, 0, 0, 8),
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        var root = new Grid { Margin = new Thickness(16), Background = new SolidColorBrush(Color.FromRgb(0xFB, 0xFA, 0xF7)) };
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        Grid.SetRow(hint, 0);
+        Grid.SetRow(viewbox, 1);
+        root.Children.Add(hint);
+        root.Children.Add(viewbox);
+        var window = new Window {
+            Title = "R1 Mittari · piirikaavio",
+            WindowState = WindowState.Maximized,
+            WindowStyle = WindowStyle.None,
+            Background = new SolidColorBrush(Color.FromRgb(0xFB, 0xFA, 0xF7)),
+            Content = root,
+            DataContext = station,
+        };
+        window.PreviewKeyDown += (_, e) => {
+            if(e.Key == Key.Escape || e.Key == Key.F11) { window.Close(); e.Handled = true; }
+        };
+        window.MouseDoubleClick += (_, _) => window.Close();
+        window.Closed += (_, _) => schematicWindow = null;
+        schematicWindow = window;
+        window.Show();
     }
 
     /// <summary>
@@ -134,7 +199,11 @@ public partial class MainWindow : Window {
     [DllImport("user32.dll")]
     private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     private void Capture(string folder,string name) {
-        UpdateLayout();var content=(FrameworkElement)Content;var dpi=VisualTreeHelper.GetDpi(content);var visual=new DrawingVisual();
+        UpdateLayout();CaptureVisual((FrameworkElement)Content,folder,name);
+    }
+    /// <summary>Piirtää elementin näytölle ja tallettaa sen kuvana.</summary>
+    private void CaptureVisual(FrameworkElement content,string folder,string name) {
+        var dpi=VisualTreeHelper.GetDpi(content);var visual=new DrawingVisual();
         using(var dc=visual.RenderOpen()){dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(16,22,27)),null,new Rect(0,0,content.ActualWidth,content.ActualHeight));dc.DrawRectangle(new VisualBrush(content),null,new Rect(0,0,content.ActualWidth,content.ActualHeight));}
         var bmp=new RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth*dpi.DpiScaleX),(int)Math.Ceiling(content.ActualHeight*dpi.DpiScaleY),dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);bmp.Render(visual);
         var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));using(var stream=File.Create(Path.Combine(folder,name)))png.Save(stream);

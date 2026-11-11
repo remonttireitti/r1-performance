@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,8 +19,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +35,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import fi.remonttireitti.r1.measurement.Assessment
 import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.ui.theme.R1Colors
@@ -307,6 +315,7 @@ fun PcStatusBar(state: AppState) {
  */
 @Composable
 fun SchematicPanel(state: AppState, modifier: Modifier = Modifier) {
+    var fullscreen by remember { mutableStateOf(false) }
     Card(
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = R1Colors.Paper),
@@ -314,7 +323,33 @@ fun SchematicPanel(state: AppState, modifier: Modifier = Modifier) {
         modifier = modifier,
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = { fullscreen = true }) {
+                    Text("KAAVIO KOKONAISUUDESSA", color = R1Colors.Ink, style = MaterialTheme.typography.labelSmall)
+                }
+            }
             CircuitSchematic(input = schematicInput(state))
+        }
+    }
+    // Kaavio kokonaissuudessa: koko näyttö kaavioon, sulku oikeassa yläkulmassa.
+    if (fullscreen) {
+        Dialog(onDismissRequest = { fullscreen = false }) {
+            Surface(color = R1Colors.Paper, modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.padding(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(onClick = { fullscreen = false }) {
+                            Text("SULJE", color = R1Colors.Ink, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    CircuitSchematic(input = schematicInput(state), fill = true)
+                }
+            }
         }
     }
 }
