@@ -149,6 +149,14 @@ data class AppState(
     /** Sähkötehon lähde. */
     val electricalSource: ElectricalSource = ElectricalSource.Esp32,
 
+    /**
+     * Mitataanko lämmitystoimintoa.
+     *
+     * Ilma-ilmalämpöpumpussa lämmityksessä höyrystin ja lauhdutin vaihtavat
+     * paikka, joten hyödyllinen lämpöteho mitataan siseyksikön puolelta.
+     */
+    val heatingMode: Boolean = false,
+
     /** Käsin syötetty sähköteho (kW). */
     val manualPowerKw: Double? = null,
 
@@ -598,6 +606,7 @@ class MeasurementViewModel(
                     projectId = selected?.id,
                     projectError = null,
                 )
+                applyProjectMeasurementSettings()
             }
             .onFailure { error ->
                 _state.value = _state.value.copy(
@@ -618,7 +627,37 @@ class MeasurementViewModel(
         viewModelScope.launch {
             deviceStore.setActiveProject(projectId)
             _state.value = _state.value.copy(projectId = projectId)
+            applyProjectMeasurementSettings()
         }
+    }
+
+    /**
+     * Asettaa mittauksen toiminnon: jäähdytys tai lämmitys.
+     *
+     * Ilma-ilmalämpöpumpussa lämmityksessä höyrystin ja lauhdutin vaihtavat
+     * paikka, joten lämpöteho mitataan siseyksikön eli lämmityksessä
+     * höyrystin puolelta.
+     *
+     * @param heatingMode true, kun mitataan lämmitystoimintoa
+     */
+    fun setHeatingMode(heatingMode: Boolean) {
+        _state.value = _state.value.copy(heatingMode = heatingMode)
+        engine.setHeatingMode(heatingMode)
+    }
+
+    /**
+     * Ottaa projektin mittausasetukset käyttöön.
+     *
+     * Korkeapainetta mitataan vain, jos siinä on päätetty: ilmalämpöpumpuissa
+     * se jää usein mittaamatta, ja silloin lämpöteho lasketaan puolen
+     * lämpötiloista ja virtauksesta.
+     */
+    private fun applyProjectMeasurementSettings() {
+        val project = _state.value.projects.firstOrNull { it.id == _state.value.projectId }
+        val equipment = project?.equipmentType
+        val measured = project?.highPressureMeasured
+            ?: (equipment != "air_to_water_hp" && equipment != "air_to_air_hp")
+        engine.setHighPressureMeasured(measured)
     }
 
     /**

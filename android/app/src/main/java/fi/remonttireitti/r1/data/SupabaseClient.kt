@@ -422,7 +422,8 @@ class SupabaseClient(
                     method = "GET",
                     path = "/rest/v1/r1_projects" +
                         "?select=id,company_id,customer_id,device_id,name,site_label,equipment_type," +
-                        "refrigerant,evap_side_type,cond_side_type,electrical_enabled,status,updated_at" +
+                        "refrigerant,evap_side_type,cond_side_type,electrical_enabled," +
+                        "high_pressure_measured,status,updated_at" +
                         "&status=eq.active&order=updated_at.desc",
                     headers = authHeaders(accessToken),
                 )

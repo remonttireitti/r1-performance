@@ -31,10 +31,21 @@ public sealed class Thermo {
         }
         if(value>max)max=Nice(value.Value*1.12);if(value<min)min=Math.Floor(value.Value)-1;var rough=Math.Max(max-min,1)/8;var mag=Math.Pow(10,Math.Floor(Math.Log10(rough)));var norm=rough/mag;return(min,max,(norm<=1?1:norm<=2?2:norm<=5?5:10)*mag);
     }    public string[] Fluids => tables.RootElement.GetProperty("fluids").EnumerateObject().Select(x=>x.Name).ToArray();
-    public Dictionary<string,double?> Calculate(string fluid, Dictionary<string,double?> s, double? powerKw, Compressor compressor, out string reason) {
+    public Dictionary<string,double?> Calculate(string fluid, Dictionary<string,double?> s, double? powerKw, Compressor compressor, out string reason, bool highPressureMeasured=true, double? directCapacityKw=null) {
         var result=new Dictionary<string,double?>();
         foreach(var k in new[]{"cooling_capacity_kw","cop","mass_flow_kg_s","superheat_c","subcooling_c","evap_saturation_c","cond_saturation_c"}) result[k]=null;
         reason="";
+        // Korkeapainetta ei mitata: lämpöteho mitataan suoraan puolelta
+        // (lämpötilojen ja virtauksen avulla), jolloin COP lasketaan siitä.
+        // Kylmäaineen tilaa (tulistus, alijäähdytys) ei voi laskea ilman
+        // korkeapainetta, joten se jätetään pois.
+        if(!highPressureMeasured && directCapacityKw is {} direct) {
+            result["cooling_capacity_kw"]=direct;
+            result["cop"]=powerKw is >0 ? direct/powerKw : null;
+            if(powerKw is not >0) reason+="COP puuttuu: sähköteho puuttuu tai on nolla. ";
+            reason+="Korkeapainetta ei mitata, joten kylmäaineen tilaa ei laskettu. ";
+            return result;
+        }
         if(!tables.RootElement.GetProperty("fluids").TryGetProperty(fluid,out var t)) {reason="Tuntematon kylmäaine.";return result;}
         var pressures=t.GetProperty("pBarAbs").EnumerateArray().Select(x=>x.GetDouble()).ToArray();
         var hasLow=s.GetValueOrDefault("LowPressure")!=null;var hasHigh=s.GetValueOrDefault("HighPressure")!=null;var pl=s.GetValueOrDefault("LowPressure").GetValueOrDefault()+1.01325;var ph=s.GetValueOrDefault("HighPressure").GetValueOrDefault()+1.01325;
@@ -87,6 +98,7 @@ public sealed class Measurement {
         ["EvapInTemperature"]="evap_in_c",["EvapOutTemperature"]="evap_out_c",["CondInTemperature"]="cond_in_c",["CondOutTemperature"]="cond_out_c",
         ["EvapAirInTemperature"]="evap_air_in_c",["EvapAirOutTemperature"]="evap_air_out_c",["CondAirInTemperature"]="cond_air_in_c",["CondAirOutTemperature"]="cond_air_out_c",
         ["AirVolumeFlow"]="evap_airflow_m3h",["CondAirVolumeFlow"]="cond_airflow_m3h",["Humidity"]="humidity_pct",["DewPoint"]="dew_point_c",
+        ["ExpansionOutTemperature"]="t_expansion_out_c",["SuctionLineTemperature"]="t_suction_line_c",
         ["EvapAirInHumidity"]="evap_air_humidity_in_pct",["EvapAirOutHumidity"]="evap_air_humidity_out_pct",["CondAirInHumidity"]="cond_air_humidity_in_pct",["CondAirOutHumidity"]="cond_air_humidity_out_pct",
         ["EvapAirInDewPoint"]="evap_air_dewpoint_in_c",["EvapAirOutDewPoint"]="evap_air_dewpoint_out_c",["CondAirInDewPoint"]="cond_air_dewpoint_in_c",["CondAirOutDewPoint"]="cond_air_dewpoint_out_c",
         ["ElectricalPower"]="electrical_power_w",["ElectricalCurrent"]="electrical_current_a",["ElectricalVoltage"]="electrical_voltage_v",["ElectricalPowerFactor"]="electrical_power_factor"
@@ -98,6 +110,7 @@ public sealed class Measurement {
     private static readonly Dictionary<string,string> RoleKeys=new() {
         ["LowPressure"]="p_low_barg",["HighPressure"]="p_high_barg",
         ["SuctionTemperature"]="t_suction_c",["DischargeTemperature"]="t_discharge_c",["LiquidTemperature"]="t_liquid_c",["CoilTemperature"]="t_coil_c",
+        ["ExpansionOutTemperature"]="t_expansion_out_c",["SuctionLineTemperature"]="t_suction_line_c",
         ["EvapInTemperature"]="evap_in_c",["EvapOutTemperature"]="evap_out_c",["EvapAirInTemperature"]="evap_air_in_c",["EvapAirOutTemperature"]="evap_air_out_c",
         ["CondInTemperature"]="cond_in_c",["CondOutTemperature"]="cond_out_c",["CondAirInTemperature"]="cond_air_in_c",["CondAirOutTemperature"]="cond_air_out_c",
         ["ElectricalPower"]="electrical_power_w",
@@ -143,7 +156,7 @@ public sealed class Measurement {
         }
         return threePhase?phase*3.0:phase;
     }
-    public Reading Build(string hardwareId, IEnumerable<Input> input, PowerData? power, bool threePhase, string fluid, Compressor compressor, DateTimeOffset now, out string hint) {
+    public Reading Build(string hardwareId, IEnumerable<Input> input, PowerData? power, bool threePhase, string fluid, Compressor compressor, DateTimeOffset now, out string hint, bool highPressureMeasured=true, bool heatingMode=false) {
         var list=input.ToList();var values=new Dictionary<string,double?>();
         foreach(var i in list.Where(x=>x.Fresh && x.Role!="None" && x.Channel.Value!=null)) values[i.Role]=i.Channel.Value;
         foreach(var i in list.Where(x=>x.Fresh && x.DuctAreaM2 is >0 && x.Channel.Value!=null)) {
@@ -176,6 +189,13 @@ public sealed class Measurement {
             return flow/3600*1.2*1.005*(tin-tout);
         }
         payload["evap_air_capacity_kw"]=Capacity("Evap");payload["cond_air_capacity_kw"]=Capacity("Cond");
+        // Lämpöteho mitataan suoraan valitun toiminnon puolelta: lämmityksessä
+        // ilma-ilmalämpöpumpussa siseyksikkö on lauhdutin (kuuma kaasu luovuttaa
+        // lämpöä sisäilmaan), jäähdytyksessä ulkoyksikkö on höyrystin.
+        // Lauhdutuspuolen lämpöteho on itseisarvolta negatiivinen (ilma lämpiää),
+        // joten se otetaan itseisarvona.
+        var directCapacity=heatingMode?Math.Abs(payload["cond_air_capacity_kw"]??0):Math.Abs(payload["evap_air_capacity_kw"]??0);
+        double? measuredCapacity=directCapacity==0?null:directCapacity;
         foreach(var k in new[]{"refrigerant_kg","scale_kg","refrigerant_added_kg","refrigerant_recovered_kg"}) payload[k]=null;
         var groups=new Dictionary<string,string[]> {
             ["pressure"]=new[]{"LowPressure","HighPressure"},["refrigerant_temp"]=new[]{"SuctionTemperature","DischargeTemperature","LiquidTemperature","CoilTemperature"},
@@ -187,7 +207,7 @@ public sealed class Measurement {
         // mutta mittari on silti yhdistetty.
         var electricalConnected=power!=null || list.Any(i => i.Fresh && i.Channel.Value!=null && !i.Channel.Serial.StartsWith("MANUAL-",StringComparison.Ordinal) && (i.Role=="ElectricalPower"||i.Role=="ElectricalCurrent"||i.Role=="ElectricalVoltage"||i.Role=="ElectricalPowerFactor"));
         payload["_status_electrical_enabled"]=1;payload["_status_electrical_connected"]=electricalConnected ? 1 : 0;
-        var calculated=thermo.Calculate(fluid,values,kw,compressor,out var reason);
+        var calculated=thermo.Calculate(fluid,values,kw,compressor,out var reason,highPressureMeasured,measuredCapacity);
         var missing=new[]{"LowPressure","HighPressure","SuctionTemperature","DischargeTemperature","LiquidTemperature"}.Where(k=>values.GetValueOrDefault(k)==null).Select(k=>Roles.Find(k).Label).ToArray();
         hint=(missing.Length>0 ? "Osittainen näyte tallennetaan. Puuttuu: "+string.Join(", ",missing)+". " : "Kylmäpiirin anturit käytettävissä. ")+reason;
         Sanitize(payload);Sanitize(calculated);

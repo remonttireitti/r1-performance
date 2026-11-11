@@ -69,4 +69,18 @@ class ProbeRolesTest {
         assertEquals("p_high_barg", reports[0].role)
         assertEquals("1", reports[0].serial)
     }
+
+    @Test
+    fun `uudet kylmapiirin pisteet kayttavat omia mittausavaimia`() {
+        assertEquals(
+            "t_expansion_out_c",
+            ProbeRoles.payloadKey(ProbeRole.ExpansionOutTemperature),
+        )
+        assertEquals(
+            "t_suction_line_c",
+            ProbeRoles.payloadKey(ProbeRole.SuctionLineTemperature),
+        )
+        assertEquals("evap_coil_c", ProbeRoles.payloadKey(ProbeRole.EvapCoilTemperature))
+        assertEquals("cond_coil_c", ProbeRoles.payloadKey(ProbeRole.CondCoilTemperature))
+    }
 }

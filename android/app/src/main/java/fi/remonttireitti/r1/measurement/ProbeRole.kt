@@ -39,6 +39,18 @@ enum class ProbeRole(val label: String, val kind: ChannelKind) {
     /** Kennon lämpötila (CH4). */
     CoilTemperature("Kento (CH4)", ChannelKind.Temperature),
 
+    /** Paisuntaventtiilin jälkeen (nestelinja ennen höyrystintä). */
+    ExpansionOutTemperature("Paisuntaventtiilin jälkeen", ChannelKind.Temperature),
+
+    /** Imuputki ennen kompressoria. */
+    SuctionLineTemperature("Imuputki ennen kompressoria", ChannelKind.Temperature),
+
+    /** Höyrystinpuolen kennon lämpötila. */
+    EvapCoilTemperature("Höyrystin: kennon lämpötila", ChannelKind.Temperature),
+
+    /** Lauhdutinpuolen kennon lämpötila. */
+    CondCoilTemperature("Lauhdutin: kennon lämpötila", ChannelKind.Temperature),
+
     /** Höyrystin: ilma sisään. */
     EvapAirInTemperature("Höyrystin: ilma sisään", ChannelKind.Temperature),
 

@@ -42,6 +42,12 @@ enum class SchematicAnchor {
 
     /** Kompressori. */
     COMPRESSOR,
+
+    /** Imuputki ennen kompressoria. */
+    SUCTION_LINE,
+
+    /** Paisuntaventtiilin jälkeen (nestelinja höyrystimen puolella). */
+    EXPANSION_OUT,
 }
 
 /**
@@ -113,6 +119,14 @@ data class SchematicInput(
     val evapPanel: SchematicSidePanel? = null,
     /** Lauhdutinpuolen mittausarvot (liouksen lämpötilat ja virtaama). */
     val condPanel: SchematicSidePanel? = null,
+    /**
+     * Mitataanko lämmitystoimintoa.
+     *
+     * Lämmityksessä ulkoyksikkö toimii höyrystimenä ja siseyksikkö
+     * lauhduttimena, joten hyödyllinen lämpöteho mitataan siseyksikön
+     * puolelta.
+     */
+    val heatingMode: Boolean = false,
 )
 
 /**
@@ -195,6 +209,9 @@ private fun DrawScope.drawSchematic(input: SchematicInput) {
     arrow(CondX + 68, BottomY, LiquidColor, left = true)
 
     // Höyrystin, kompressori, lauhdutin ja paisuntaventtiili.
+    // Kylmäainekierros piirtyy aina samalla tavalla: lämmitystoiminnossa
+    // siseyksikkö toimii lauhduttimena (ja ulkoyksikkö höyrystimenä), joten
+    // vain mitattujen arvojen paikka vaihtuu.
     coil(EvapX, 240.0, "Höyrystin")
     compressor(CompX, CompY)
     coil(CondX, 240.0, "Lauhdutin")
@@ -214,6 +231,8 @@ private fun DrawScope.drawSchematic(input: SchematicInput) {
             SchematicAnchor.EVAPORATOR -> Triple(150.0, 292.0, false)
             SchematicAnchor.CONDENSER -> Triple(880.0, 292.0, false)
             SchematicAnchor.COMPRESSOR -> Triple(CompX + 36, CompY + 36, false)
+            SchematicAnchor.SUCTION_LINE -> Triple(444.0, PipeY, false)
+            SchematicAnchor.EXPANSION_OUT -> Triple(300.0, BottomY, true)
         }
         probe(probe.label, probe.value, anchor.first, anchor.second, anchor.third)
     }
@@ -227,6 +246,19 @@ private fun DrawScope.drawSchematic(input: SchematicInput) {
 
     // Yläreunan teksti: kylmäaine ja yksiköt.
     text("${input.fluid} · bar(g) / °C", 502.0, 21.0, 11f, Muted, bold = true)
+
+    // Lämmitystoiminnossa lämmönvaihtimien roolit vaihtuvat: siseyksikkö on
+    // lauhdutin ja ulkoyksikkö höyrystin.
+    if (input.heatingMode) {
+        text("LÄMMITYSTOIMINTO", 502.0, 40.0, 11f, HighColor, bold = true)
+        text(
+            "Siseyksikkö on lauhdutin, ulkoyksikkö höyrystin",
+            502.0,
+            57.0,
+            9.5f,
+            Muted,
+        )
+    }
 }
 
 /**

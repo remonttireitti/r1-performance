@@ -48,6 +48,13 @@ object R1PayloadMapper {
         put("t_discharge_c", sensors.tDischargeC)
         put("t_liquid_c", sensors.tLiquidC)
         put("t_coil_c", sensors.tCoilC)
+        // Uudet kylmäpiirin pisteet: paisuntaventtiilin jälkeen ja imuputki
+        // ennen kompressoria.
+        put("t_expansion_out_c", sensors.tExpansionOutC)
+        put("t_suction_line_c", sensors.tSuctionLineC)
+        // Kummankin lämmönvaihtimen kennon lämpötila.
+        put("evap_coil_c", sensors.evapCoilC)
+        put("cond_coil_c", sensors.condCoilC)
         put("evap_in_c", sensors.evapInC)
         put("evap_out_c", sensors.evapOutC)
         put("cond_in_c", sensors.condInC)

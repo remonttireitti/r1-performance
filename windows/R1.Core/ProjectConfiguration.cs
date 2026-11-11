@@ -19,6 +19,12 @@ public sealed class ProjectConfiguration {
     public string Id {get;init;}="";public string Name {get;init;}="";public string Fluid {get;init;}="";public string Equipment {get;init;}="";
     public string EvapSide {get;init;}="air";public string CondSide {get;init;}="water";public bool ElectricalEnabled {get;init;}=true;
     public int? SupplyPhase {get;init;}
+    /// Mitataanko kylmäaineen korkeapaine. null = ei asetettu.
+    public bool? HighPressureMeasured {get;init;}
+    /// Onko laite ilmalämpöpumppu, jossa korkeapaine jää usein mittaamatta.
+    public bool IsAirHeatPump=>Equipment is "air_to_water_hp" or "air_to_air_hp" or "exhaust_air_hp" or "water_to_air_hp";
+    /// Mitataanko korkeapaine tässä mittauksessa.
+    public bool MeasuresHighPressure=>HighPressureMeasured ?? !IsAirHeatPump;
     public Compressor Compressor {get;init;}=new();
     public JsonElement Circuit {get;init;}
     public List<CircuitNode> Nodes=>CircuitDocument.Parse(Circuit);
@@ -34,11 +40,12 @@ public sealed class ProjectConfiguration {
     public static ProjectConfiguration Parse(JsonElement row) {
         string S(string key)=>row.TryGetProperty(key,out var x) && x.ValueKind!=JsonValueKind.Null ? x.ToString() : "";
         var phase=S("supply_phase");int? supply=phase is "1" or "single_phase" or "single" ? 1 : phase is "3" or "three_phase" or "three" ? 3 : null;
+        bool? highPressure=row.TryGetProperty("high_pressure_measured",out var high)&&high.ValueKind==JsonValueKind.True?true:high.ValueKind==JsonValueKind.False?false:null;
         var fluid=S("refrigerant");var compressor=new Compressor{Refrigerant=fluid};
         if(row.TryGetProperty("compressor",out var c) && c.ValueKind==JsonValueKind.Object)compressor=JsonSerializer.Deserialize<Compressor>(c.GetRawText(),new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??compressor;
         else {compressor.Manufacturer=S("compressor_manufacturer");compressor.Model=S("compressor_model");}
         compressor.Refrigerant=fluid;var equipment=S("equipment_type");var sides=EquipmentSides.Resolve(equipment,S("evap_side_type"),S("cond_side_type"));
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=!row.TryGetProperty("electrical_enabled",out var enabled)||enabled.ValueKind!=JsonValueKind.False,SupplyPhase=supply,Compressor=compressor,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=!row.TryGetProperty("electrical_enabled",out var enabled)||enabled.ValueKind!=JsonValueKind.False,SupplyPhase=supply,HighPressureMeasured=highPressure,Compressor=compressor,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {

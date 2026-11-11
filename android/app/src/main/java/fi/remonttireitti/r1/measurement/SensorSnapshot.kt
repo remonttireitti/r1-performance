@@ -23,6 +23,14 @@ data class SensorSnapshot(
     val tLiquidC: Double? = null,
     /** Kennon lämpötila (CH4), °C. */
     val tCoilC: Double? = null,
+    /** Paisuntaventtiilin jälkeen, °C. */
+    val tExpansionOutC: Double? = null,
+    /** Imuputki ennen kompressoria, °C. */
+    val tSuctionLineC: Double? = null,
+    /** Höyrystinpuolen kennon lämpötila, °C. */
+    val evapCoilC: Double? = null,
+    /** Lauhdutinpuolen kennon lämpötila, °C. */
+    val condCoilC: Double? = null,
     /** Höyrystin: ilma sisään, °C. */
     val evapAirInC: Double? = null,
     /** Höyrystin: ilma ulos, °C. */

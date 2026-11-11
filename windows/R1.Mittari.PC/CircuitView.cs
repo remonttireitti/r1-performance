@@ -29,6 +29,9 @@ public sealed class CircuitView : FrameworkElement {
     public static readonly DependencyProperty LiveRolesProperty=DependencyProperty.Register(nameof(LiveRoles),typeof(Dictionary<string,double?>),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty PowerProperty=DependencyProperty.Register(nameof(Power),typeof(PowerData),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty SupplyPhaseProperty=DependencyProperty.Register(nameof(SupplyPhase),typeof(int?),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
+    /// <summary>Mitataanko lämmitystoimintoa: lämmityksessä höyrystin ja lauhdutin vaihtavat paikka.</summary>
+    public static readonly DependencyProperty HeatingModeProperty=DependencyProperty.Register(nameof(HeatingMode),typeof(bool),typeof(CircuitView),new FrameworkPropertyMetadata(false,FrameworkPropertyMetadataOptions.AffectsRender));
+    public bool HeatingMode {get=>(bool)GetValue(HeatingModeProperty);set=>SetValue(HeatingModeProperty,value);}
     public Dictionary<string,double?>? LiveRoles {get=>(Dictionary<string,double?>?)GetValue(LiveRolesProperty);set=>SetValue(LiveRolesProperty,value);}
     public PowerData? Power {get=>(PowerData?)GetValue(PowerProperty);set=>SetValue(PowerProperty,value);}
     public int? SupplyPhase {get=>(int?)GetValue(SupplyPhaseProperty);set=>SetValue(SupplyPhaseProperty,value);}
@@ -78,7 +81,14 @@ public sealed class CircuitView : FrameworkElement {
         Probe(dc,sx,pipeY,SourceLabel("IMUKAASU","SuctionTemperature"),V("t_suction_c"),Low,false);Probe(dc,(compX+72+condX)/2,pipeY,SourceLabel("KUUMAKAASU","DischargeTemperature"),V("t_discharge_c"),High,false);
         var valve=placed.First(p=>p.Node.Kind=="expansion_valve");var upstream=placed.Where(p=>liquid.Any(n=>n.Id==p.Node.Id)&&p.X>valve.X).OrderBy(p=>p.X).FirstOrDefault();var lx=upstream==null?valve.X+110:(valve.X+68+upstream.X)/2;
         Probe(dc,lx,bottomY,SourceLabel("NESTELINJA","LiquidTemperature"),V("t_liquid_c"),Liquid,true);
+        // Uudet kylmäpiirin pisteet: imuputki ennen kompressoria ja
+        // paisuntaventtiilin jälkeen.
+        Probe(dc,compX-92,pipeY,SourceLabel("IMUPUTKI","SuctionLineTemperature"),V("t_suction_line_c"),Low,false);
+        Probe(dc,valve.X-118,bottomY,SourceLabel("TXV JÄLKEEN","ExpansionOutTemperature"),V("t_expansion_out_c"),Liquid,true);
         Side(dc,80,"Evap",Project?.EvapSide??"air");Side(dc,condX+218,"Cond",Project?.CondSide??"water");if(Project?.ElectricalEnabled!=false)Electrical(dc,center);
+        // Lämmitystoiminnossa siseyksikkö on lauhdutin ja ulkoyksikkö
+        // höyrystin: hyödyllinen lämpöteho mitataan siseyksikön puolelta.
+        if(HeatingMode){Text(dc,"LÄMMITYSTOIMINTO",width/2,42,11,High,false,true);Text(dc,"Siseyksikkö on lauhdutin, ulkoyksikkö höyrystin",width/2,58,9.5,Muted);}
         if(hydronic.Count>0)HydronicBand(dc,hydronic,590);
         var extras=new List<string>();foreach(var pair in new[]{("Humidity","Kosteus","%"),("DewPoint","Kastepiste","°C"),("CoilTemperature","Kenno CH4","°C")})if(Role(pair.Item1) is {} extraValue)extras.Add(pair.Item2+" "+F(extraValue)+" "+pair.Item3);if(extras.Count>0)Text(dc,string.Join("     ·     ",extras),width/2,572,11,Muted);
         Text(dc,Fluid+" · bar(g) / °C"+(ManualRoles?.Length>0?" · * käsinarvo":""),width/2,21,11,Muted,false,true);dc.Pop();dc.Pop();

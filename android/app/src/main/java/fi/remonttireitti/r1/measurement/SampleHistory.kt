@@ -21,6 +21,10 @@ package fi.remonttireitti.r1.measurement
  * @param tDischargeC kuumakaasun lämpötila (°C)
  * @param tLiquidC nestelinjan lämpötila (°C)
  * @param tCoilC kennon lämpötila (°C)
+ * @param tExpansionOutC paisuntaventtiilin jälkeinen lämpötila (°C)
+ * @param tSuctionLineC imuputken lämpötila ennen kompressoria (°C)
+ * @param evapCoilC imupuolen kennon lämpötila (°C)
+ * @param condCoilC lauhdutuspuolen kennon lämpötila (°C)
  * @param evapInC imupuolen neste sisään (°C)
  * @param evapOutC imupuolen neste ulos (°C)
  * @param evapAirInC imupuolen ilma sisään (°C)
@@ -44,6 +48,10 @@ data class HistoryPoint(
     val tDischargeC: Double? = null,
     val tLiquidC: Double? = null,
     val tCoilC: Double? = null,
+    val tExpansionOutC: Double? = null,
+    val tSuctionLineC: Double? = null,
+    val evapCoilC: Double? = null,
+    val condCoilC: Double? = null,
     val evapInC: Double? = null,
     val evapOutC: Double? = null,
     val evapAirInC: Double? = null,
@@ -71,6 +79,10 @@ data class HistoryPoint(
             tDischargeC == other.tDischargeC &&
             tLiquidC == other.tLiquidC &&
             tCoilC == other.tCoilC &&
+            tExpansionOutC == other.tExpansionOutC &&
+            tSuctionLineC == other.tSuctionLineC &&
+            evapCoilC == other.evapCoilC &&
+            condCoilC == other.condCoilC &&
             evapInC == other.evapInC &&
             evapOutC == other.evapOutC &&
             evapAirInC == other.evapAirInC &&
@@ -158,6 +170,12 @@ enum class TrendMetric(
     /** Kennon lämpötila. */
     TCoilC("t_coil_c", "Kennon lämpötila · CH4", "°C", TrendSection.REFRIGERANT),
 
+    /** Paisuntaventtiilin jälkeinen lämpötila. */
+    TExpansionOutC("t_expansion_out_c", "Paisuntaventtiilin jälkeen", "°C", TrendSection.REFRIGERANT),
+
+    /** Imuputken lämpötila ennen kompressoria. */
+    TSuctionLineC("t_suction_line_c", "Imuputki ennen kompressoria", "°C", TrendSection.REFRIGERANT),
+
     /** Imupuolen neste sisään. */
     EvapInC("evap_in_c", "Imupuolen neste sisään", "°C", TrendSection.EVAP),
 
@@ -170,6 +188,9 @@ enum class TrendMetric(
     /** Imupuolen ilma ulos. */
     EvapAirOutC("evap_air_out_c", "Imupuolen ilma ulos", "°C", TrendSection.EVAP),
 
+    /** Imupuolen kennon lämpötila. */
+    EvapCoilC("evap_coil_c", "Imupuolen kennon lämpötila", "°C", TrendSection.EVAP),
+
     /** Lauhdutuspuolen neste sisään. */
     CondInC("cond_in_c", "Lauhdutuspuolen neste sisään", "°C", TrendSection.COND),
 
@@ -181,6 +202,9 @@ enum class TrendMetric(
 
     /** Lauhdutuspuolen ilma ulos. */
     CondAirOutC("cond_air_out_c", "Lauhdutuspuolen ilma ulos", "°C", TrendSection.COND),
+
+    /** Lauhdutuspuolen kennon lämpötila. */
+    CondCoilC("cond_coil_c", "Lauhdutuspuolen kennon lämpötila", "°C", TrendSection.COND),
 
     /** Sähköteho watteina. */
     ElectricalPowerW("electrical_power_w", "Sähköteho", "W", TrendSection.ELECTRICAL),
@@ -207,14 +231,18 @@ enum class TrendMetric(
         TDischargeC -> point.tDischargeC
         TLiquidC -> point.tLiquidC
         TCoilC -> point.tCoilC
+        TExpansionOutC -> point.tExpansionOutC
+        TSuctionLineC -> point.tSuctionLineC
         EvapInC -> point.evapInC
         EvapOutC -> point.evapOutC
         EvapAirInC -> point.evapAirInC
         EvapAirOutC -> point.evapAirOutC
+        EvapCoilC -> point.evapCoilC
         CondInC -> point.condInC
         CondOutC -> point.condOutC
         CondAirInC -> point.condAirInC
         CondAirOutC -> point.condAirOutC
+        CondCoilC -> point.condCoilC
         ElectricalPowerW -> point.electricalW
         CoolingCapacityKw -> point.coolingKw
         HeatingCapacityKw -> point.heatingKw

@@ -2,6 +2,7 @@ package fi.remonttireitti.r1.measurement
 
 import fi.remonttireitti.r1.data.R1Project
 import fi.remonttireitti.r1.data.R1SideType
+import fi.remonttireitti.r1.data.measuresHighPressure
 
 /**
  * Mittausprojektin anturivaatimukset.
@@ -42,10 +43,16 @@ object ProjectRequirements {
     /**
      * Projektin vaatimat anturit.
      *
+     * Korkeapaine vaaditaan vain, kun se mitataan: ilmalämpöpumpuissa se jää
+     * usein mittaamatta, eikä sen puuttuminen estä lämpötehon laskentaa.
+     *
      * @param project mittausprojekti
      */
     fun required(project: R1Project): List<Requirement> {
-        val result = CORE_ROLES.map { Requirement(it.first, it.second) }.toMutableList()
+        val result = CORE_ROLES
+            .filter { it.first != ProbeRole.HighPressure || project.measuresHighPressure() }
+            .map { Requirement(it.first, it.second) }
+            .toMutableList()
         if (project.electricalEnabled) {
             result += Requirement(ProbeRole.ElectricalPower, "Sähkömittari")
         }

@@ -368,8 +368,10 @@ fun schematicInput(state: AppState): SchematicInput {
     val probes = listOf(
         SchematicProbe("IMUPAINE", null, SchematicAnchor.SUCTION),
         SchematicProbe("IMUKAASU", sensors.tSuctionC, SchematicAnchor.SUCTION),
+        SchematicProbe("IMUPUTKI", sensors.tSuctionLineC, SchematicAnchor.SUCTION_LINE),
         SchematicProbe("KUUMAKAASU", sensors.tDischargeC, SchematicAnchor.DISCHARGE),
         SchematicProbe("NESTELINJA", sensors.tLiquidC, SchematicAnchor.LIQUID),
+        SchematicProbe("TXV JÄLKEEN", sensors.tExpansionOutC, SchematicAnchor.EXPANSION_OUT),
     )
     val evapAir = state.deviceType != DeviceType.WaterToWater
     return SchematicInput(
@@ -391,7 +393,7 @@ fun schematicInput(state: AppState): SchematicInput {
             medium = if (evapAir) "air" else "water",
             inValue = if (evapAir) sensors.evapAirInC else sensors.evapInC,
             outValue = if (evapAir) sensors.evapAirOutC else sensors.evapOutC,
-            coilValue = sensors.tCoilC,
+            coilValue = sensors.evapCoilC ?: sensors.tCoilC,
             flowValue = if (evapAir) sensors.evapAirFlowM3h else sensors.evapWaterFlowLpm,
             flowUnit = if (evapAir) "m³/h" else "l/min",
             flowCaption = if (evapAir) "ILMAMÄÄRÄ" else "VIRTAAMA",
@@ -400,10 +402,12 @@ fun schematicInput(state: AppState): SchematicInput {
             medium = "water",
             inValue = sensors.condInC,
             outValue = sensors.condOutC,
+            coilValue = sensors.condCoilC,
             flowValue = sensors.condWaterFlowLpm,
             flowUnit = "l/min",
             flowCaption = "VIRTAAMA",
         ),
+        heatingMode = state.heatingMode,
     )
 }
 

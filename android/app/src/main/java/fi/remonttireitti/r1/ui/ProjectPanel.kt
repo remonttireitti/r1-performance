@@ -14,15 +14,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.data.R1EquipmentType
 import fi.remonttireitti.r1.data.R1Project
+import fi.remonttireitti.r1.data.measuresHighPressure
 import fi.remonttireitti.r1.measurement.ProjectRequirements
 import fi.remonttireitti.r1.ui.theme.R1Colors
 
@@ -41,6 +45,7 @@ import fi.remonttireitti.r1.ui.theme.R1Colors
 fun ProjectPanel(
     state: AppState,
     onSelectProject: (String?) -> Unit,
+    onHeatingModeChange: (Boolean) -> Unit,
 ) {
     PanelCard(title = "Mittausprojekti") {
         Text(
@@ -89,6 +94,63 @@ fun ProjectPanel(
             style = MaterialTheme.typography.labelLarge,
             color = R1Colors.TextSecondary,
         )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Korkeapaine: ilmalämpöpumpuissa se jää usein mittaamatta.
+        val highPressureMeasured = project.measuresHighPressure()
+        Text(
+            if (highPressureMeasured) {
+                "Korkeapaine: mitataan (projektin asetuksesta)"
+            } else {
+                "Korkeapaine: ei mitata - COP lasketaan lämpötehosta"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (highPressureMeasured) R1Colors.TextMuted else R1Colors.Warning,
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Toiminto: ilma-ilmalämpöpumpussa lämmityksessä höyrystin ja
+        // lauhdutin vaihtavat paikka.
+        Text(
+            "Mittauksen toiminto",
+            style = MaterialTheme.typography.labelLarge,
+            color = R1Colors.TextSecondary,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModeButton(
+                label = "Jäähdytys",
+                selected = !state.heatingMode,
+                onClick = { onHeatingModeChange(false) },
+            )
+            ModeButton(
+                label = "Lämmitys",
+                selected = state.heatingMode,
+                onClick = { onHeatingModeChange(true) },
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            if (state.heatingMode) {
+                "Lämmitys: siseyksikkö on lauhdutin, lämpöteho mitataan sen ilmalta."
+            } else {
+                "Jäähdytys: siseyksikkö on höyrystin, jäähdytysteho mitataan sen ilmalta."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = R1Colors.TextSubtle,
+        )
+
+        val cop = state.cop?.cop ?: if (state.heatingMode) state.condSideCop else state.sideCop
+        if (cop != null) {
+            Text(
+                "Tehosuhde: ${"%.2f".format(cop)}" +
+                    if (state.cop == null) " (laskettu lämpötehosta)" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.TextSecondary,
+            )
+        }
 
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -181,6 +243,35 @@ private fun ProjectRow(
                 )
             }
         }
+    }
+}
+
+/**
+ * Toimintonappi (jäähdytys / lämmitys).
+ *
+ * @param label napin teksti
+ * @param selected onko toiminto valittu
+ * @param onClick napin painallus
+ */
+@Composable
+private fun ModeButton(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(6.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (selected) R1Colors.Primary else R1Colors.BgMuted,
+            contentColor = if (selected) Color.White else R1Colors.TextSecondary,
+        ),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (selected) R1Colors.Primary else R1Colors.Border,
+        ),
+    ) {
+        Text(label)
     }
 }
 

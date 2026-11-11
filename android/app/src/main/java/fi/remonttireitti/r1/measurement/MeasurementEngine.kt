@@ -36,6 +36,22 @@ data class MeasurementState(
     val manualPowerKw: Double? = null,
     /** Vertailu-COP sähkötehon arviointiin ilmanvirtauksesta. */
     val referenceCop: Double = DEFAULT_REFERENCE_COP,
+    /**
+     * Mitataanko kylmäaineen korkeapaine.
+     *
+     * Ilmalämpöpumpuissa korkeapaine jää usein mittaamatta. Kun sitä ei
+     * mitata, kylmäaineen tilaa (tulistus, alijäähdytys) ei voi laskea, mutta
+     * lämpöteho saadaan puolen lämpötiloista ja virtauksesta.
+     */
+    val highPressureMeasured: Boolean = true,
+    /**
+     * Mitataanko lämmitystoimintoa.
+     *
+     * Ilma-ilmalämpöpumpussa lämmityksessä höyrystin ja lauhdutin vaihtavat
+     * paikka: lämpöteho mitataan siseyksikön eli lämmityksessä höyrystin
+     * puolelta.
+     */
+    val heatingMode: Boolean = false,
     val cop: CopCalculator.Result? = null,
     /** Höyrystinpuolen lämpöteho (kW) - ilma- tai vesipuolelta. */
     val evapCapacityKw: Double? = null,
@@ -172,6 +188,28 @@ class MeasurementEngine(
     }
 
     /**
+     * Asettaa, mitataanko kylmäaineen korkeapaine.
+     *
+     * Kun korkeapainetta ei mitata, kylmäaineen tilaa ei lasketa, mutta
+     * lämpöteho ja siitä laskettu tehosuhde ovat käytettävissä.
+     */
+    fun setHighPressureMeasured(value: Boolean) {
+        _state.value = _state.value.copy(highPressureMeasured = value)
+        recalculate()
+    }
+
+    /**
+     * Asettaa mittauksen toiminnon: jäähdytys tai lämmitys.
+     *
+     * Ilma-ilmalämpöpumpussa lämmityksessä höyrystin ja lauhdutin vaihtavat
+     * paikka, joten hyödyllinen lämpöteho mitataan toiselta puolelta.
+     */
+    fun setHeatingMode(value: Boolean) {
+        _state.value = _state.value.copy(heatingMode = value)
+        recalculate()
+    }
+
+    /**
      * Asettaa vaaalta luetun painon (kg).
      *
      * @param kg paino kilogrammoina; null poistaa lukeman
@@ -290,6 +328,9 @@ class MeasurementEngine(
         current: MeasurementState,
         sensors: SensorSnapshot,
     ): CopCalculator.Result? {
+        // Korkeapainetta ei mitata: kylmäaineen tilaa ei voi laskea, joten
+        // COP lasketaan lämpötehosta (sideCop / condSideCop).
+        if (!current.highPressureMeasured) return null
         if (sensors.pLowBarG == null || sensors.pHighBarG == null ||
             sensors.tSuctionC == null || sensors.tDischargeC == null || sensors.tLiquidC == null
         ) {
@@ -525,6 +566,10 @@ class MeasurementEngine(
             tDischargeC = sensors.tDischargeC,
             tLiquidC = sensors.tLiquidC,
             tCoilC = sensors.tCoilC,
+            tExpansionOutC = sensors.tExpansionOutC,
+            tSuctionLineC = sensors.tSuctionLineC,
+            evapCoilC = sensors.evapCoilC,
+            condCoilC = sensors.condCoilC,
             evapInC = sensors.evapInC,
             evapOutC = sensors.evapOutC,
             evapAirInC = sensors.evapAirInC,

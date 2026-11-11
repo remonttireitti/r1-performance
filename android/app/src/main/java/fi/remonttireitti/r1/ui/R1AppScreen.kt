@@ -86,6 +86,7 @@ fun R1AppScreen(
     onStartMeasurement: () -> Unit,
     onStopMeasurement: () -> Unit,
     onSelectProject: (String?) -> Unit,
+    onHeatingModeChange: (Boolean) -> Unit,
     onChannelRoleChange: (String, ProbeRole) -> Unit,
     onAirDuctChange: (String, AirDuct) -> Unit,
     onRefrigerantChange: (String) -> Unit,
@@ -132,6 +133,7 @@ fun R1AppScreen(
                     onStart = onStartMeasurement,
                     onStop = onStopMeasurement,
                     onSelectProject = onSelectProject,
+                    onHeatingModeChange = onHeatingModeChange,
                 )
                 AppTab.Settings -> {
                     SettingsTabStrip(selected = settingsTab, onSelect = { settingsTab = it })
@@ -202,6 +204,7 @@ private fun MeasurementView(
     onStart: () -> Unit,
     onStop: () -> Unit,
     onSelectProject: (String?) -> Unit,
+    onHeatingModeChange: (Boolean) -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val wide = maxWidth >= 720.dp
@@ -220,7 +223,11 @@ private fun MeasurementView(
 
     DiagnosticsPanel(assessments = state.assessments)
 
-    ProjectPanel(state = state, onSelectProject = onSelectProject)
+    ProjectPanel(
+        state = state,
+        onSelectProject = onSelectProject,
+        onHeatingModeChange = onHeatingModeChange,
+    )
 
     MeasurementActions(state = state, onStart = onStart, onStop = onStop)
 

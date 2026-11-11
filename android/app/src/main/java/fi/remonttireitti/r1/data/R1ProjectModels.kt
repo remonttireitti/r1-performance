@@ -25,6 +25,14 @@ data class R1Project(
     @SerialName("evap_side_type") val evapSideType: String = R1SideType.Brine.value,
     @SerialName("cond_side_type") val condSideType: String = R1SideType.Water.value,
     @SerialName("electrical_enabled") val electricalEnabled: Boolean = false,
+    /**
+     * Mitataanko kylmäaineen korkeapaine.
+     *
+     * Ilmalämpöpumpuissa korkeapaine jää usein mittaamatta: pienissä
+     * laitteissa anturia ei ole lainkaan. null tarkoittaa, ettei valintaa ole
+     * tehty ja laite päättää itse laitetyypin mukaan.
+     */
+    @SerialName("high_pressure_measured") val highPressureMeasured: Boolean? = null,
     @SerialName("evap_flow_l_min") val evapFlowLMin: Double = 18.0,
     @SerialName("cond_flow_l_min") val condFlowLMin: Double = 18.0,
     @SerialName("evap_airflow_m3h") val evapAirflowM3h: Double = 0.0,
@@ -36,8 +44,16 @@ data class R1Project(
     @SerialName("updated_at") val updatedAt: String? = null,
 )
 
-/** Uuden mittausprojektin tiedot. */
-data class R1ProjectDraft(
+/**
+ * Mitataanko kylmäaineen korkeapaine tässä projektissa.
+ *
+ * Projektin valinta ohittaa oletuksen. Ilmalämpöpumpuissa korkeapainetta
+ * ei oletuksena mitata, koska se jää usein mittaamatta.
+ */
+fun R1Project.measuresHighPressure(): Boolean =
+    highPressureMeasured ?: (equipmentType != "air_to_water_hp" && equipmentType != "air_to_air_hp")
+
+/** Uuden mittausprojektin tiedot. */data class R1ProjectDraft(
     val name: String,
     val customerId: String? = null,
     val deviceId: String? = null,

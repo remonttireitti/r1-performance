@@ -24,14 +24,18 @@ class TrendMetricTest {
         Triple("t_discharge_c", "Kuumakaasun lämpötila", "°C"),
         Triple("t_liquid_c", "Nestelinjan lämpötila", "°C"),
         Triple("t_coil_c", "Kennon lämpötila · CH4", "°C"),
+        Triple("t_expansion_out_c", "Paisuntaventtiilin jälkeen", "°C"),
+        Triple("t_suction_line_c", "Imuputki ennen kompressoria", "°C"),
         Triple("evap_in_c", "Imupuolen neste sisään", "°C"),
         Triple("evap_out_c", "Imupuolen neste ulos", "°C"),
         Triple("evap_air_in_c", "Imupuolen ilma sisään", "°C"),
         Triple("evap_air_out_c", "Imupuolen ilma ulos", "°C"),
+        Triple("evap_coil_c", "Imupuolen kennon lämpötila", "°C"),
         Triple("cond_in_c", "Lauhdutuspuolen neste sisään", "°C"),
         Triple("cond_out_c", "Lauhdutuspuolen neste ulos", "°C"),
         Triple("cond_air_in_c", "Lauhdutuspuolen ilma sisään", "°C"),
         Triple("cond_air_out_c", "Lauhdutuspuolen ilma ulos", "°C"),
+        Triple("cond_coil_c", "Lauhdutuspuolen kennon lämpötila", "°C"),
         Triple("electrical_power_w", "Sähköteho", "W"),
         Triple("cooling_capacity_kw", "Jäähdytysteho", "kW"),
         Triple("heating_capacity_kw", "Lämpöteho", "kW"),
@@ -77,14 +81,18 @@ class TrendMetricTest {
             tDischargeC = 55.5,
             tLiquidC = 30.5,
             tCoilC = 35.5,
+            tExpansionOutC = 6.5,
+            tSuctionLineC = 7.5,
             evapInC = 12.5,
             evapOutC = 8.5,
             evapAirInC = 20.5,
             evapAirOutC = 9.5,
+            evapCoilC = 11.5,
             condInC = 28.5,
             condOutC = 33.5,
             condAirInC = 31.5,
             condAirOutC = 41.5,
+            condCoilC = 38.5,
         )
 
         assertEquals(2.1, TrendMetric.PLowBarG.value(point)!!, 0.0001)
@@ -93,14 +101,18 @@ class TrendMetricTest {
         assertEquals(55.5, TrendMetric.TDischargeC.value(point)!!, 0.0001)
         assertEquals(30.5, TrendMetric.TLiquidC.value(point)!!, 0.0001)
         assertEquals(35.5, TrendMetric.TCoilC.value(point)!!, 0.0001)
+        assertEquals(6.5, TrendMetric.TExpansionOutC.value(point)!!, 0.0001)
+        assertEquals(7.5, TrendMetric.TSuctionLineC.value(point)!!, 0.0001)
         assertEquals(12.5, TrendMetric.EvapInC.value(point)!!, 0.0001)
         assertEquals(8.5, TrendMetric.EvapOutC.value(point)!!, 0.0001)
         assertEquals(20.5, TrendMetric.EvapAirInC.value(point)!!, 0.0001)
         assertEquals(9.5, TrendMetric.EvapAirOutC.value(point)!!, 0.0001)
+        assertEquals(11.5, TrendMetric.EvapCoilC.value(point)!!, 0.0001)
         assertEquals(28.5, TrendMetric.CondInC.value(point)!!, 0.0001)
         assertEquals(33.5, TrendMetric.CondOutC.value(point)!!, 0.0001)
         assertEquals(31.5, TrendMetric.CondAirInC.value(point)!!, 0.0001)
         assertEquals(41.5, TrendMetric.CondAirOutC.value(point)!!, 0.0001)
+        assertEquals(38.5, TrendMetric.CondCoilC.value(point)!!, 0.0001)
         assertEquals(1800.0, TrendMetric.ElectricalPowerW.value(point)!!, 0.0001)
         assertEquals(5.5, TrendMetric.CoolingCapacityKw.value(point)!!, 0.0001)
         assertEquals(6.5, TrendMetric.HeatingCapacityKw.value(point)!!, 0.0001)
