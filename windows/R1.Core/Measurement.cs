@@ -75,7 +75,7 @@ public sealed class Thermo {
 }
 public record Input(Channel Channel, string Role, bool Fresh, double? DuctAreaM2=null);
 public record Reading(string sample_id, string recorded_at, Dictionary<string,double?> payload, Dictionary<string,double?> calculated);
-public record IngestRequest(string hardware_id, string firmware_version, List<Reading> readings);
+public record IngestRequest(string hardware_id, string firmware_version, List<Reading> readings, string? project_id = null);
 public sealed class Measurement {
     public const string Version="r1-pc/1.0.5";
     public static readonly Dictionary<string,string> Fields=new() {

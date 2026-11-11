@@ -56,6 +56,14 @@ Test("Upload adapter uses exact device-key/header/contract (mock only)",()=>{
     }));
     Assert(client.Ingest("PC-TEST",new string('a',64),new(){partial}).GetAwaiter().GetResult().GetProperty("accepted").GetInt32()==1);
 });
+Test("Upload carries the selected project so the device links to it (mock only)",()=>{
+    using var client=new Cloud(new StubHandler(async req=>{
+        using var json=JsonDocument.Parse(await req.Content!.ReadAsStringAsync());
+        Assert(json.RootElement.GetProperty("project_id").GetString()=="11111111-1111-1111-1111-111111111111");
+        return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent("{\"accepted\":1}")};
+    }));
+    client.Ingest("PC-TEST",new string('a',64),new(){partial},projectId:"11111111-1111-1111-1111-111111111111").GetAwaiter().GetResult();
+});
 Test("Upload rejection has a clear Finnish reason (mock only)",()=>{
     using var client=new Cloud(new StubHandler(_=>Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden){Content=new StringContent("{}") })));
     try{client.Ingest("PC-TEST",new string('a',64),new(){partial}).GetAwaiter().GetResult();throw new Exception("missing rejection");}catch(HttpRequestException e){Assert(e.Message.Contains("laitetunnus") && e.Message.Contains("403"));}

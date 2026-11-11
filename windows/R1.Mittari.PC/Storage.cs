@@ -18,6 +18,8 @@ public sealed class Settings {
     public Dictionary<string,string> Areas {get;set;}=new();
     public string Fluid {get;set;}="R410A";
     public bool ThreePhase {get;set;}=true;
+    /// <summary>Sähkön syöttövaihe: 1 = yksi vaihe (L1), 3 = kolme vaihetta (L1-L3). Null = ei asetettu.</summary>
+    public int? SupplyPhase {get;set;}
     public double SampleIntervalSeconds {get;set;}=LiveMeasurementPolicy.DefaultIntervalSeconds;
     public Compressor Compressor {get;set;}=new();
 }

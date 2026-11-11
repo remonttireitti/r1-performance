@@ -24,7 +24,7 @@ public sealed class Station : Notify, IDisposable {
     public bool NoProject=>!HasProject;
     public string EffectiveFluid=>HasProject?SelectedProjectConfiguration?.Fluid??"":Fluid;
     public Compressor EffectiveCompressor=>HasProject?SelectedProjectConfiguration?.Compressor??new Compressor{Refrigerant=""}:Settings.Compressor;
-    public bool EffectiveThreePhase=>SelectedProjectConfiguration?.SupplyPhase==3 || !HasProject && ThreePhase;
+    public bool EffectiveThreePhase=>IsThreePhase;
     public string ProjectSettingsSummary=>SelectedProjectConfiguration is {} p ? $"{p.Name} · {p.Fluid} · {(p.SupplyPhase is {} phase ? phase+" vaihetta" : "syöttöä ei ole asetettu webissä")}\nKompressori: {(string.IsNullOrWhiteSpace(p.Compressor.Manufacturer)?"ei tietoa projektissa":p.Compressor.Manufacturer+" "+p.Compressor.Model)}\nPyyhkäisytilavuus: {(p.Compressor.DisplacementM3h is {} displacement ? displacement.ToString("0.###",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" m³/h" : "ei tietoa projektissa")}\nPiiri: {p.Nodes.Count} komponenttia · asetusten lähde bc-smartapp" : HasProject?"Projektin asetuksia ladataan. Paikallisia arvoja ei käytetä projektin sijasta.":"Ei valittua projektia. Alla olevat paikalliset vara-asetukset ovat käytössä.";
     public string SchematicSummary=>SelectedProjectConfiguration is {} p ? p.Name+" · "+p.Fluid : "Paikallinen mittaus · "+Fluid;
     private readonly TestoClient testo=new();private readonly Cloud cloud=new();private readonly Measurement engine=new();
@@ -78,9 +78,30 @@ public sealed class Station : Notify, IDisposable {
     public string TestoSummary=>$"{activeHost} · {TestoStatus}";
     public string CloudSummary=>$"{SessionSummary} · "+(IsPaired ? "PC paritettu" : "paritus puuttuu");
     public string ProbeSummary=>$"{Rows.Count(r=>r.Role!="None")} roolitettua kanavaa / {Rows.Count} · sarjanumerokohtainen muisti";
-    public string CalculationSummary=>$"{EffectiveFluid} · {(ThreePhase ? "3-vaihe" : "1-vaihe")} · "+(string.IsNullOrWhiteSpace(Manufacturer) ? "kompressoritiedot puuttuvat" : Manufacturer+" "+Model);
+    public string CalculationSummary=>$"{EffectiveFluid} · {(IsThreePhase ? "3-vaihe" : "1-vaihe")} · "+(string.IsNullOrWhiteSpace(Manufacturer) ? "kompressoritiedot puuttuvat" : Manufacturer+" "+Model);
     public string CadenceDescription=>$"Live-näkymä on mittaus · näyte {Settings.SampleIntervalSeconds} s välein · lähetyserä 10 s välein · Testo-luku 1 s välein";
     public bool ThreePhase {get=>Settings.ThreePhase;set{Settings.ThreePhase=value;Save();Refresh();}}
+    /// <summary>
+    /// Sähkön syöttövaihe: 1 = yksi vaihe (L1), 3 = kolme vaihetta (L1-L3).
+    ///
+    /// Projektin asetus on ensisijainen. Jos projektissa vaihetta ei ole
+    /// asetettu, käytetään PC:n omaa valintaa.
+    /// </summary>
+    public int? LocalSupplyPhase {get=>Settings.SupplyPhase;set{Settings.SupplyPhase=value;Save();Refresh();}}
+    /// <summary>Projektin määritelemä syöttövaihe (null, jos projektissa ei ole asetettu).</summary>
+    public int? ProjectSupplyPhase=>SelectedProjectConfiguration?.SupplyPhase;
+    /// <summary>Käytössä oleva syöttövaihe (1 tai 3).</summary>
+    public int EffectiveSupplyPhase=>SelectedProjectConfiguration?.SupplyPhase ?? Settings.SupplyPhase ?? (ThreePhase?3:1);
+    /// <summary>Onko käytössä kolme vaihetta.</summary>
+    public bool IsThreePhase=>EffectiveSupplyPhase==3;
+    /// <summary>Onko syöttövaihe asetettu (projektissa tai PC:n valinnassa).</summary>
+    public bool HasSupplyPhase=>SelectedProjectConfiguration?.SupplyPhase!=null || Settings.SupplyPhase!=null;
+    /// <summary>Syöttövaiheen kuvaus käyttöliittymää varten.</summary>
+    public string SupplyPhaseLabel=>SelectedProjectConfiguration?.SupplyPhase!=null
+        ? $"{SelectedProjectConfiguration!.SupplyPhase} vaihetta (projektista)"
+        : Settings.SupplyPhase!=null
+            ? $"{Settings.SupplyPhase} vaihetta (PC:n valinta)"
+            : "syöttövaihetta ei ole asetettu";
     public string Manufacturer {get=>Settings.Compressor.Manufacturer;set{Settings.Compressor.Manufacturer=value;Save();Refresh();}}
     public string Model {get=>Settings.Compressor.Model;set{Settings.Compressor.Model=value;Save();Refresh();}}
     public string Displacement {get=>Settings.Compressor.DisplacementM3h?.ToString(System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))??"";set{Settings.Compressor.DisplacementM3h=SensorRow.ParseNumber(value);Save();Refresh();}}
@@ -95,7 +116,7 @@ public sealed class Station : Notify, IDisposable {
     public string TestoStatus=>lastTesto is {} t && DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15) ? $"Yhdistetty · {Rows.Where(r=>r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>r.Channel.Serial).Distinct().Count()} anturia" : "Ei tuoretta dataa";
     public string TestoDetail=>$"{activeHost}:54000 · "+(testoError ?? (testoVersion is {} v ? "Testo Smart "+v : "Odotetaan HTTP-vastausta"));
     private bool PowerFresh=>lastPower is {} p && DateTimeOffset.UtcNow-p<TimeSpan.FromSeconds(15);
-    public string PowerStatus=>PowerFresh ? "Yhdistetty · "+(HasProject && SelectedProjectConfiguration?.SupplyPhase==null ? "syöttötieto puuttuu projektista" : EffectiveThreePhase ? "3 vaihetta" : "L1") : "Ei tuoretta mittausta";
+    public string PowerStatus=>PowerFresh ? "Yhdistetty · "+(!HasSupplyPhase ? "syöttövaihetta ei ole asetettu" : IsThreePhase ? "3 vaihetta" : "L1") : "Ei tuoretta mittausta";
     private string powerError="";
     public string PowerDetail=>powerError!="" ? powerError : PowerFresh ? $"Lähde {powerRemote} · {Format(power?.EffectiveKw(EffectiveThreePhase))} kW" : "Odotetaan ESP32:n broadcast-lähetystä";
     private string cloudStatus="Paritus puuttuu";public string CloudStatus {get=>cloudStatus;private set=>Set(ref cloudStatus,value);}
@@ -111,7 +132,7 @@ public sealed class Station : Notify, IDisposable {
     public string Cop=>Format(DisplayReading?.calculated.GetValueOrDefault("cop"));
     public Dictionary<string,double?> LiveRoles=>Rows.Where(r=>r.Role!="None" && (SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true) && r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>new KeyValuePair<string,double?>(r.Role,r.Channel.Value)).Concat(ActiveManualInputs.Select(m=>new KeyValuePair<string,double?>(m.Role.Id,m.Value))).GroupBy(r=>r.Key).ToDictionary(g=>g.Key,g=>g.Last().Value);
     public PowerData? LivePower=>PowerFresh?power:null;
-    public int? SupplyPhase=>HasProject?SelectedProjectConfiguration?.SupplyPhase:ThreePhase?3:1;
+    public int? SupplyPhase=>EffectiveSupplyPhase;
     public bool ElectricalEnabled=>SelectedProjectConfiguration?.ElectricalEnabled??true;
     public sealed record ResultLine(string Label,string Value);
     public IEnumerable<ResultLine> ResultLines {
@@ -219,7 +240,18 @@ public sealed class Station : Notify, IDisposable {
         if(!IsPaired){CloudStatus="Paritus puuttuu";CloudDetail="Näytteet säilyvät jonossa. Kirjaudu tai syötä PC:n oma avain.";return;}
         sending=true;
         try {
-            var batch=pending.Take(100).ToList();var res=await cloud.Ingest(HardwareId,secrets.DeviceKey,batch,life.Token);
+            var batch=pending.Take(100).ToList();
+            JsonElement res;
+            try {
+                // Projektitunnus mukana: palvelin liittää tämän laitteen
+                // valittuun projektiin ja kopioii lukemat projektin näkymään.
+                res=await cloud.Ingest(HardwareId,secrets.DeviceKey,batch,life.Token,ChosenMeasurement?.Id);
+            }
+            catch(IngestHttpException rejected) when(ChosenMeasurement!=null&&(rejected.StatusCode==System.Net.HttpStatusCode.Forbidden||rejected.StatusCode==System.Net.HttpStatusCode.NotFound)) {
+                // Projekti ei kuulu tälle laitteelle: lähetetään ilman sitä,
+                // jottei näytteet jää jonoon turhaan.
+                res=await cloud.Ingest(HardwareId,secrets.DeviceKey,batch,life.Token,null);
+            }
             if(!res.TryGetProperty("accepted",out var count) || count.GetInt32()!=batch.Count)throw new IOException("Palvelin ei vahvistanut kaikkia näytteitä; jono säilytetään.");
             pending.RemoveRange(0,batch.Count);Store.SaveQueue(pending);
             lastSuccessfulUpload=DateTimeOffset.UtcNow;successfulUploads++;acceptedSamples+=count.GetInt32();
@@ -316,8 +348,9 @@ public sealed class Station : Notify, IDisposable {
             Projects.Clear();Devices.Clear();OpenMeasurements.Clear();chosenMeasurement=null;SelectedProjectConfiguration=null;sessionError="";CloudStatus="Käyttäjä poistettu · pilvilähetys tauolla";CloudDetail="PC:n paritus ja paikalliset mittaukset säilyivät. Kirjaudu jatkaaksesi pilvilähetystä.";
         }finally{sessionGate.Release();paused=wasPaused;Refresh();}
     }
-    // Project selection is deliberately separate from Cloud.Ingest: today's contract routes by hardware_id.
-    // Add an optional project field here only when the ingest endpoint formally supports it.
+    // Projektitunnus lähetetään ingest-pyynnön mukana (project_id). Palvelin
+    // liittää laitteen valittuun projektiin ja kopioii lukemat projektin
+    // mittaushistoriaan, joten web-näkymä saa saman datan kuin PC.
     public async Task RefreshOpenMeasurements() {
         if(!HasUser){OpenMeasurementStatus="Kirjaudu kerran Asetukset → Käyttäjä, jotta omat mittaukset löytyvät.";Refresh();return;}
         try {

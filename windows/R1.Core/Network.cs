@@ -47,6 +47,12 @@ public sealed class Cloud : IDisposable {
     // Public client key, identical to Android. Never ship a service-role key.
     public const string PublishableKey="sb_publishable_Ljypp6-QPEgUWYpgeTEt_g_VeMh_HlD";
     private readonly HttpClient http;
+    /// <summary>
+    /// Lähetysasetukset. Tyhjät (null) kentät jätetään pois, jotta
+    /// pyynnön muoto pysyy vakaana (esimerkiksi project_id vain kun
+    /// projekti on valittu).
+    /// </summary>
+    private static readonly JsonSerializerOptions Json=new() { DefaultIgnoreCondition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
     public Cloud(HttpMessageHandler? handler=null) { http=handler==null ? new HttpClient() : new HttpClient(handler);http.Timeout=TimeSpan.FromSeconds(20); }
     public async Task<JsonElement> Request(HttpMethod method,string path,object? body=null,string? token=null,string? deviceKey=null,CancellationToken ct=default) {
         var isIngest=path=="/functions/v1/r1-monitor-ingest";if(isIngest)LastIngestResponse=null;
@@ -54,7 +60,7 @@ public sealed class Cloud : IDisposable {
         req.Headers.Add("apikey",PublishableKey);
         if(token!=null) req.Headers.Authorization=new("Bearer",token);
         if(deviceKey!=null) {if(!System.Text.RegularExpressions.Regex.IsMatch(deviceKey,"^[a-fA-F0-9]{64}$"))throw new FormatException("Laiteavaimen on oltava 64 heksamerkkiä.");req.Headers.Add("x-device-key",deviceKey);}
-        if(body!=null)req.Content=new StringContent(JsonSerializer.Serialize(body),Encoding.UTF8,"application/json");
+        if(body!=null)req.Content=new StringContent(JsonSerializer.Serialize(body,Json),Encoding.UTF8,"application/json");
         using var res=await http.SendAsync(req,ct);var text=await res.Content.ReadAsStringAsync(ct);
         if(isIngest)LastIngestResponse=new((int)res.StatusCode,text);
         if(!res.IsSuccessStatusCode) {
@@ -67,6 +73,6 @@ public sealed class Cloud : IDisposable {
         }
         return string.IsNullOrWhiteSpace(text) ? JsonSerializer.SerializeToElement(new {}) : JsonDocument.Parse(text).RootElement.Clone();
     }
-    public Task<JsonElement> Ingest(string hardware,string key,List<Reading> readings,CancellationToken ct=default)=>Request(HttpMethod.Post,"/functions/v1/r1-monitor-ingest",new IngestRequest(hardware,Measurement.Version,readings),deviceKey:key,ct:ct);
+    public Task<JsonElement> Ingest(string hardware,string key,List<Reading> readings,CancellationToken ct=default,string? projectId=null)=>Request(HttpMethod.Post,"/functions/v1/r1-monitor-ingest",new IngestRequest(hardware,Measurement.Version,readings,projectId),deviceKey:key,ct:ct);
     public void Dispose()=>http.Dispose();
 }

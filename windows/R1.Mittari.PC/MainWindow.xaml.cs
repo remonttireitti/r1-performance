@@ -20,6 +20,7 @@ public partial class MainWindow : Window {
         var args=Environment.GetCommandLineArgs();var index=Array.IndexOf(args,"--smoke");smoke=index>=0;
         try{station=new Station(smoke);DataContext=station;}
         catch(Exception e){MessageBox.Show("R1 Mittari PC ei voinut avata paikallisia asetuksia. Tiedostoja ei poistettu.\n"+e.Message,"R1 Mittari PC");throw;}
+        InitSupplyPhase();
         Loaded+=async(_,_)=> {
             station.Start();
             if(smoke) {
@@ -140,6 +141,21 @@ public partial class MainWindow : Window {
     }    private async Task Guard(Func<Task> action) {try{await action();}catch(Exception e){station.Message=e.Message;}}
     private void OpenConnectionSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=0;}
     private void OpenUserSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=3;}
+    /// <summary>
+    /// Asettaa sähkömittauksen vaihevalinnan näytön mukaan.
+    ///
+    /// Projektin vaihe on ensisijainen; muuten käytetään PC:n omaa valintaa.
+    /// </summary>
+    private void InitSupplyPhase() {
+        var projectPhase = station.ProjectSupplyPhase;
+        SupplyPhaseBox.IsEnabled = projectPhase == null;
+        SupplyPhaseBox.SelectedIndex = (projectPhase ?? station.LocalSupplyPhase ?? station.EffectiveSupplyPhase) == 3 ? 1 : 0;
+    }
+    /// <summary>Vaihtaa sähkömittauksen syöttövaiheen (1 tai 3 vaihetta).</summary>
+    private void ChangeSupplyPhase(object sender,SelectionChangedEventArgs e) {
+        if(SupplyPhaseBox.SelectedIndex < 0 || station == null) return;
+        station.LocalSupplyPhase = SupplyPhaseBox.SelectedIndex == 1 ? 3 : 1;
+    }
     private void OpenManualValues(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=2;ManualEditor.IsExpanded=true;}
     private void ClearManualValues(object sender,RoutedEventArgs e){foreach(var entry in station.ManualInputs)entry.Text="";foreach(var entry in station.ManualCalculatedInputs)entry.Text="";}
     private void OpenSensorSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=1;}
