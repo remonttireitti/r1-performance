@@ -1,0 +1,79 @@
+using System.Text.Json;
+using R1.Core;
+int passed=0,failed=0;
+void Test(string name,Action check) {try{check();Console.WriteLine("PASS "+name);passed++;}catch(Exception e){Console.WriteLine("FAIL "+name+": "+e.Message);failed++;}}
+void Assert(bool condition,string text="assertion failed") {if(!condition)throw new Exception(text);}
+void Near(double? actual,double expected,double tolerance=1e-7) {Assert(actual!=null && Math.Abs(actual.Value-expected)<tolerance,$"{actual} != {expected}");}
+var body=File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"sample.json"));var data=Testo.Parse(body);
+Test("iOS fixture: all three probes and four independent channels",()=>{Assert(data.ProbeCount==3);Assert(data.Channels.Count==4);Assert(data.AppVersion=="32.1.8.108231");});
+Test("Finnish decimal temperature",()=>Near(data.Channels.Single(c=>c.Serial=="45948031").Value,18.3));
+Test("T549i zero pressure is valid",()=>Near(data.Channels.Single(c=>c.Kind==Kind.Pressure).Value,0));
+Test("T405i velocity",()=>Near(data.Channels.Single(c=>c.Kind==Kind.Velocity).Value,.05));
+Test("Unicode minus",()=>Near(Testo.Measure("s","T549i","PressureT549i","−0,13bar").Value,-.13));
+Test("Mangled degree symbol",()=>Near(Testo.Measure("s","T115i","LineTemperature","18,3�C").Value,18.3));
+Test("Invalid sensor value stays null",()=>Assert(Testo.Measure("s","T549i","Pressure","---bar").Value==null));
+Test("Pressure psi to bar",()=>Near(Testo.Measure("s","T549i","Pressure","100psi").Value,6.89475729));
+Test("Temperature Fahrenheit to Celsius",()=>Near(Testo.Measure("s","x","Temperature","68°F").Value,20));
+Test("Flow l/min to m3/h",()=>Near(Testo.Measure("s","x","Flow","10l/min").Value,.6));
+Test("Power kW to W",()=>Near(Testo.Measure("s","x","Power","1,5kW").Value,1500));
+Test("Temperature has no guessed role",()=>Assert(data.Channels.First(c=>c.Kind==Kind.Temperature).DefaultRole=="None"));
+Test("549i defaults to high pressure like Android",()=>Assert(data.Channels.Single(c=>c.Kind==Kind.Pressure).DefaultRole=="HighPressure"));
+var time=DateTimeOffset.Parse("2026-11-11T05:00:00Z");
+Test("Stale link, dropout only once and reconnect",()=>{var l=new Link();l.Observe(true,time);l.Expire(time.AddSeconds(16));l.Expire(time.AddSeconds(20));Assert(l.Dropouts==1);Assert(l.Stability(time.AddSeconds(20))=="katkennut");l.Observe(true,time.AddSeconds(21));Assert(l.Reconnects==1);l.Observe(false,time.AddSeconds(22));l.Observe(true,time.AddSeconds(23));Assert(l.Stability(time.AddSeconds(23))=="epävakaa");});
+Test("Invalid packet cannot fabricate zero power",()=>{try{PowerData.Parse("{\"hello\":1}");throw new Exception("accepted unrelated packet");}catch(FormatException){}});
+var power=PowerData.Parse("{\"tp\":3,\"p1\":1,\"p2\":1,\"p3\":1,\"u1\":230}");
+Test("1 phase / 3 phase",()=>{Near(power.EffectiveKw(true),3);Near(power.EffectiveKw(false),1);});
+var engine=new Measurement();
+var input=data.Channels.Select(c=>new Input(c,c.DefaultRole,true)).ToArray();
+var partial=engine.Build("PC-TEST",input,power,true,"R410A",new(),time,out var hint);
+Test("Partial sample is retained with explicit nulls",()=>{Near(partial.payload["p_high_barg"],0);Assert(partial.payload["t_suction_c"]==null);Assert(hint.Contains("Osittainen"));Assert(partial.calculated["cop"]==null);});
+Test("Stale readings excluded from payload",()=>{var r=engine.Build("PC-T",input.Select(i=>i with {Fresh=false}),null,true,"R410A",new(),time,out _);Assert(r.payload["p_high_barg"]==null);Near(r.payload["_status_pressure_connected"],0);});
+Test("Payload W conversion and key limit",()=>{Near(partial.payload["electrical_power_w"],3000);Assert(partial.payload.Count<=64);Assert(partial.payload.All(x=>x.Value==null || double.IsFinite(x.Value.Value)));});
+Test("Exact ingest request shape and timestamp",()=>{var req=new IngestRequest("PC-TEST",Measurement.Version,new(){partial});using var json=JsonDocument.Parse(JsonSerializer.Serialize(req));Assert(json.RootElement.GetProperty("hardware_id").GetString()=="PC-TEST");var reading=json.RootElement.GetProperty("readings")[0];Assert(reading.GetProperty("payload").GetProperty("t_suction_c").ValueKind==JsonValueKind.Null);Assert(reading.GetProperty("sample_id").GetString()!.Length<=100);Assert(DateTimeOffset.Parse(reading.GetProperty("recorded_at").GetString()!)==time);});
+Test("Finite and maximum-value filter",()=>{var v=new Dictionary<string,double?> { ["nan"]=double.NaN,["inf"]=double.PositiveInfinity,["huge"]=1000001,["zero"]=0};Measurement.Sanitize(v);Assert(v["nan"]==null && v["inf"]==null && v["huge"]==null);Near(v["zero"],0);});
+Test("64 field hard limit",()=>{try{Measurement.Sanitize(Enumerable.Range(0,65).ToDictionary(n=>n.ToString(),n=>(double?)n));throw new Exception("missing limit");}catch(InvalidOperationException){}});
+Test("Private LAN scan scope",()=>{Assert(TestoClient.ValidateHost("172.20.10.1")=="172.20.10.1");try{TestoClient.ValidateHost("8.8.8.8");throw new Exception("public address accepted");}catch(FormatException){}});
+Test("EN12900 polynomial",()=>Near(Thermo.Polynomial(new double[]{1,2,3,4,5,6,7,8,9,10},2,3),698));
+Test("Compressor gate and approximate generic COP",()=>{
+    var s=new Dictionary<string,double?> { ["LowPressure"]=7,["HighPressure"]=25,["SuctionTemperature"]=15,["DischargeTemperature"]=80,["LiquidTemperature"]=35};
+    var thermo=new Thermo();var r=thermo.Calculate("R410A",s,2,new(),out var reason);Assert(r["cop"]==null && reason.Contains("valmistaja"));
+    r=thermo.Calculate("R410A",s,2,new(){Manufacturer="Test fixture",DisplacementM3h=10},out reason);Assert(r["mass_flow_kg_s"] is >0 && r["cop"] is >0);Assert(reason.Contains("arvioita"));
+});
+Test("Shared Android refrigerant table embedded",()=>Assert(new Thermo().Fluids.Contains("R410A")));
+Test("Serial + DeviceId + channel role survives restart",()=>{
+    var path=Path.Combine(AppContext.BaseDirectory,"role-test-"+Guid.NewGuid()+".json");
+    try {
+        IProbeRoleStore store=new LocalProbeRoleStore(path);var c=data.Channels.First(c=>c.Kind==Kind.Temperature);store.Assign(c,"SuctionTemperature");
+        store=new LocalProbeRoleStore(path);Assert(store.RoleFor(c)=="SuctionTemperature");Assert(store.RoleFor(c with {Serial="other"})==null);Assert(store.RoleFor(c with {Model="other"})==null);
+        var other=data.Channels.First(x=>x.Model=="T405i" && x.Kind==Kind.Temperature);store.Assign(other,"SuctionTemperature");Assert(store.RoleFor(c)=="None");Assert(store.RoleFor(other)=="SuctionTemperature");
+    }finally{if(File.Exists(path))File.Delete(path);}
+});
+Test("Upload adapter uses exact device-key/header/contract (mock only)",()=>{
+    using var client=new Cloud(new StubHandler(async req=>{
+        Assert(req.RequestUri!.AbsolutePath=="/functions/v1/r1-monitor-ingest");Assert(req.Headers.GetValues("x-device-key").Single()==new string('a',64));Assert(!req.Headers.Contains("Authorization"));
+        using var json=JsonDocument.Parse(await req.Content!.ReadAsStringAsync());Assert(json.RootElement.GetProperty("hardware_id").GetString()=="PC-TEST");Assert(json.RootElement.GetProperty("readings").GetArrayLength()==1);Assert(!json.RootElement.TryGetProperty("project_id",out _));
+        return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent("{\"accepted\":1}")};
+    }));
+    Assert(client.Ingest("PC-TEST",new string('a',64),new(){partial}).GetAwaiter().GetResult().GetProperty("accepted").GetInt32()==1);
+});
+Test("Upload rejection has a clear Finnish reason (mock only)",()=>{
+    using var client=new Cloud(new StubHandler(_=>Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden){Content=new StringContent("{}") })));
+    try{client.Ingest("PC-TEST",new string('a',64),new(){partial}).GetAwaiter().GetResult();throw new Exception("missing rejection");}catch(HttpRequestException e){Assert(e.Message.Contains("laitetunnus") && e.Message.Contains("403"));}
+});
+Test("Multi-channel probe keeps separate serial-based roles",()=>{
+    var path=Path.Combine(AppContext.BaseDirectory,"role-test-"+Guid.NewGuid()+".json");
+    try {IProbeRoleStore store=new LocalProbeRoleStore(path);var temp=data.Channels.First(x=>x.Model=="T405i" && x.Kind==Kind.Temperature);var speed=data.Channels.First(x=>x.Kind==Kind.Velocity);store.Assign(temp,"EvapAirInTemperature");store.Assign(speed,"AirVelocity");store=new LocalProbeRoleStore(path);Assert(store.RoleFor(temp)=="EvapAirInTemperature" && store.RoleFor(speed)=="AirVelocity");Assert(store.IsRoleAssigned("AirVelocity"));}finally{if(File.Exists(path))File.Delete(path);}
+});
+if(args.Contains("--live")) {
+    var i=Array.IndexOf(args,"--live");var host=args.Length>i+1 ? args[i+1] : "192.168.50.61";
+    try {using var client=new TestoClient();var live=await client.Read(host);Console.WriteLine($"LIVE {host}: {live.ProbeCount} probes / {live.Channels.Count} channels / Testo {live.AppVersion}");foreach(var c in live.Channels)Console.WriteLine($"LIVE {c.Model} {c.Serial} {c.Name} = {c.Value} {c.Unit}");Test("Live iPhone endpoint returns all three connected probes",()=>Assert(live.ProbeCount>=3));}
+    catch(Exception e){Test("Live iPhone",()=>throw new Exception(e.Message));}
+}
+if(args.Contains("--scan")) {
+    var i=Array.IndexOf(args,"--scan");var prefix=args.Length>i+1 ? args[i+1] : "192.168.50";
+    try{using var client=new TestoClient();using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(40));var hosts=await client.Scan(prefix,timeout.Token);Console.WriteLine("SCAN "+prefix+".0/24 -> "+string.Join(", ",hosts));Test("LAN scan validates Testo endpoint",()=>Assert(hosts.Length>0));}catch(Exception e){Test("LAN scan",()=>throw new Exception(e.Message));}
+}
+Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
+public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);
+}
