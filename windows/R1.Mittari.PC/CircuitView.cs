@@ -37,7 +37,7 @@ public sealed class CircuitView : FrameworkElement {
     public string[]? ManualRoles {get=>(string[]?)GetValue(ManualRolesProperty);set=>SetValue(ManualRolesProperty,value);}
     private string SourceLabel(string label,string role)=>ManualRoles?.Contains(role)==true?label+" *":label;
     private static Brush B(string s)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString(s));
-    private static readonly Brush Ink=B("#24343C"),Paper=B("#FBFAF7"),Muted=B("#6A767C"),Line=B("#CBD2D6"),Low=B("#3D6F8A"),High=B("#8F4D3A"),Liquid=B("#8A6A32"),Secondary=B("#3F6F66");
+    private static readonly Brush Ink=B("#24343C"),Paper=B("#FBFAF7"),Muted=B("#6A767C"),Line=B("#CBD2D6"),Low=B("#3D6F8A"),High=B("#8F4D3A"),Liquid=B("#8A6A32"),Secondary=B("#3F6F66"),Supply=B("#B4472F"),Return=B("#2F628F"),Band=B("#EAF1F6");
     private static readonly Pen Outline=new(Ink,1.15);
     private readonly Thermo thermo=new();
     private sealed record Box(double W,double H,double InX,double InY,double OutX,double OutY);
@@ -111,13 +111,22 @@ public sealed class CircuitView : FrameworkElement {
     /// </summary>
     private void HydronicBand(DrawingContext dc,List<HydronicCircuit> circuits,double baseY) {
         foreach(var circuit in circuits) {
+            dc.DrawRoundedRectangle(Band,null,new(0,baseY+circuit.BandTop,circuit.Width,circuit.BandHeight),10,10);
             Text(dc,circuit.Title,circuit.TitleX,baseY+circuit.Top,10,Ink,false,true);
             TextLeft(dc,circuit.Medium,circuit.TitleX+circuit.Title.Length*6.4+10,baseY+circuit.Top,9,Muted);
-            Segment(dc,circuit.SupplyStartX,baseY+circuit.SupplyY,circuit.SupplyEndX,baseY+circuit.SupplyY,Secondary,1.4);
-            Arrow(dc,circuit.SupplyEndX,baseY+circuit.SupplyY,Secondary);
-            Segment(dc,circuit.ReturnStartX,baseY+circuit.ReturnY,circuit.ReturnEndX,baseY+circuit.ReturnY,Secondary,1.4);
-            Segment(dc,circuit.ReturnEndX,baseY+circuit.ReturnY,circuit.ReturnEndX,baseY+circuit.SupplyY,Secondary,1.4);
-            Arrow(dc,circuit.ReturnStartX+4,baseY+circuit.ReturnY,Secondary,true);
+            var supply=circuit.Symbols.Where(s=>s.Line=="supply").ToList();
+            var returned=circuit.Symbols.Where(s=>s.Line=="return").ToList();
+            var endX=circuit.SupplyEndX;
+            var cornerX=Math.Max(endX-14,circuit.SupplyStartX+60);
+            // Lämmin lähtöputki: katkeaa osien kohdalla, jotta osat näkyvät.
+            foreach(var segment in Hydronic.PipeSegments(circuit.SupplyStartX,cornerX,supply))
+                Segment(dc,segment.X1,baseY+circuit.SupplyY,segment.X2,baseY+circuit.SupplyY,Supply,1.6);
+            Corner(dc,cornerX,baseY+circuit.SupplyY,endX,baseY+circuit.ReturnY,14,Supply);
+            // Viileä paluuputki.
+            foreach(var segment in Hydronic.PipeSegments(circuit.ReturnStartX,cornerX,returned))
+                Segment(dc,segment.X1,baseY+circuit.ReturnY,segment.X2,baseY+circuit.ReturnY,Return,1.6);
+            Arrow(dc,cornerX-8,baseY+circuit.SupplyY,Supply);
+            Arrow(dc,circuit.ReturnStartX+8,baseY+circuit.ReturnY,Return,true);
             TextLeft(dc,circuit.SupplyLabel,circuit.SupplyStartX,baseY+circuit.SupplyY-12,8,Muted);
             TextLeft(dc,circuit.ReturnLabel,circuit.ReturnStartX,baseY+circuit.ReturnY-12,8,Muted);
             TextLeft(dc,circuit.EndLabel,circuit.EndLabelX,baseY+circuit.SupplyY+3,9,Ink);
@@ -129,26 +138,46 @@ public sealed class CircuitView : FrameworkElement {
             }
         }
     }
+    /// <summary>Putken kaarre: vaakasuora osuus muuttuu pystyksi ja takaisin.</summary>
+    private static void Corner(DrawingContext dc,double x1,double y1,double x2,double y2,double r,Brush brush,double width=1.6) {
+        var g=new StreamGeometry();
+        using(var c=g.Open()) {
+            c.BeginFigure(new(x1,y1),false,false);
+            c.QuadraticBezierTo(new(x2,y1),new(x2,y1+r),true,false);
+            c.LineTo(new(x2,y2-r),true,false);
+            c.QuadraticBezierTo(new(x2,y2),new(x1,y2),true,false);
+        }
+        dc.DrawGeometry(null,new Pen(brush,width),g);
+    }
     /// <summary>Piirin osan symboli omassa koordinaatistossa.</summary>
     private static void HydronicSymbol(DrawingContext dc,string kind) {
         switch(kind) {
             case "circulation_pump":
-                dc.DrawEllipse(Paper,Outline,new(19,19),16,16);
+                dc.DrawEllipse(Band,Outline,new(19,19),16,16);
                 Shape(dc,"M 12 11 L 27 19 L 12 27 Z");
                 break;
             case "three_way_valve":
-                Shape(dc,"M 4 7 L 24 15 L 4 23 Z M 44 7 L 24 15 L 44 23 Z",Paper);
+                Shape(dc,"M 4 7 L 24 15 L 4 23 Z M 44 7 L 24 15 L 44 23 Z",Band);
                 Segment(dc,24,15,24,2,Ink,1.15);
+                Segment(dc,20,6,24,2,Ink,1.15);
+                Segment(dc,28,6,24,2,Ink,1.15);
                 break;
             case "flow_resistance":
-                Shape(dc,"M 4 7 L 24 15 L 4 23 Z M 44 7 L 24 15 L 44 23 Z",Paper);
-                Segment(dc,6,24,42,6,Ink,.9);
-                Segment(dc,42,6,36,7,Ink,.9);
-                Segment(dc,42,6,39,11,Ink,.9);
+                Shape(dc,"M 4 7 L 24 15 L 4 23 Z M 44 7 L 24 15 L 44 23 Z",Band);
+                Segment(dc,8,24,40,6,Ink,.9);
+                Segment(dc,40,6,33,8,Ink,.9);
+                Segment(dc,40,6,38,12,Ink,.9);
                 break;
             default:
-                dc.DrawRoundedRectangle(Paper,Outline,new(4,4,46,72),23,23);
-                Segment(dc,4,40,50,40,Ink,.9);
+                dc.DrawRoundedRectangle(Band,Outline,new(4,4,46,72),23,23);
+                if(kind=="dhw_tank") {
+                    // Käyttöveden varaajassa on lämpöristukia.
+                    Segment(dc,6,34,48,34,Ink,.9);
+                    Segment(dc,6,46,48,46,Ink,.9);
+                } else {
+                    // Paisuntunesäiliössä on ilmakolmio.
+                    Segment(dc,6,26,48,26,Ink,.9);
+                }
                 break;
         }
     }

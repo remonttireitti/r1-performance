@@ -172,8 +172,18 @@ Test("Maalämpöpumpun kaaviossa on lämmityspiiri ja keruupiiri",()=>{
     Assert(circuits[0].Symbols.Any(s=>s.Kind=="buffer_tank"));
     Assert(circuits[0].Symbols.Any(s=>s.Kind=="flow_resistance"));
     Assert(circuits[1].Symbols.Any(s=>s.Kind=="circulation_pump"));
-    var supply=circuits[0].Symbols.Where(s=>!s.LabelAbove).OrderBy(s=>s.X).ToList();
+    // Keruupiirissä on vain kiertopumppu: nestelasi on kylmäaineputkessa ja
+    // läpivirtausvastus kuuluu lämmitysverkkoon.
+    Assert(circuits[1].Symbols.Count==1);
+    Assert(circuits[1].Symbols.All(s=>s.Kind!="buffer_tank"));
+    Assert(circuits[1].Symbols.All(s=>s.Kind!="flow_resistance"));
+    var supply=circuits[0].Symbols.Where(s=>s.Line=="supply").OrderBy(s=>s.X).ToList();
     for(var i=1;i<supply.Count;i++)Assert(supply[i].X>=supply[i-1].X+supply[i-1].W,"piirin osat menevät päällekkäin");
+    var returned=circuits[0].Symbols.Where(s=>s.Line=="return").ToList();
+    Assert(returned.Count==1);
+    Assert(returned[0].Kind=="buffer_tank");
+    Assert(returned[0].Label=="PAISUNTUNESÄILIÖ");
+    Assert(Math.Abs(returned[0].Y+returned[0].H/2-circuits[0].ReturnY)<0.001,"paisuntunesäiliö ei ole paluulinjalla");
     Assert(Hydronic.Build("air","air",1004).Count==0);
     Assert(Hydronic.Build("water","air",1004).Count==1);
 });

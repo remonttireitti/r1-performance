@@ -25,7 +25,11 @@ class HydronicTest {
         assertTrue(heating.any { it.kind == HydronicSymbolKind.CIRCULATION_PUMP })
         assertTrue(heating.any { it.kind == HydronicSymbolKind.FLOW_RESISTANCE })
         assertTrue(heating.any { it.kind == HydronicSymbolKind.BUFFER_TANK })
-        assertTrue(circuits[1].symbols.any { it.kind == HydronicSymbolKind.CIRCULATION_PUMP })
+        // Keruupiirissä on vain kiertopumppu: nestelasi on kylmäaineputkessa
+        // ja läpivirtausvastus kuuluu lämmitysverkkoon.
+        val source = circuits[1].symbols
+        assertEquals(1, source.size)
+        assertEquals(HydronicSymbolKind.CIRCULATION_PUMP, source[0].kind)
     }
 
     @Test
@@ -44,10 +48,16 @@ class HydronicTest {
     fun `osat eivat mene paallekkain ja piirit erilleen`() {
         val circuits = Hydronic.build("brine", "water", 1004.0)
         val heating = circuits[0]
-        val supply = heating.symbols.filter { !it.labelAbove }.sortedBy { it.x }
+        val supply = heating.symbols.filter { it.line == "supply" }.sortedBy { it.x }
         for (index in 1 until supply.size) {
             assertTrue(supply[index].x >= supply[index - 1].x + supply[index - 1].w)
         }
+        // Paisuntunesäiliö on paluulinjalla.
+        val returned = heating.symbols.filter { it.line == "return" }
+        assertEquals(1, returned.size)
+        assertEquals(HydronicSymbolKind.BUFFER_TANK, returned[0].kind)
+        assertEquals("PAISUNTUNESÄILIÖ", returned[0].label)
+        assertTrue(kotlin.math.abs(returned[0].y + returned[0].h / 2 - heating.returnY) < 0.001)
         val source = circuits[1]
         val heatingBottom = heating.symbols.maxOf { it.y + it.h }
         val sourceTop = source.symbols.minOf { it.y }

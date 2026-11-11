@@ -127,6 +127,9 @@ private val LowColor = Color(0xFF3D6F8A)
 private val HighColor = Color(0xFF8F4D3A)
 private val LiquidColor = Color(0xFF8A6A32)
 private val SecondaryColor = Color(0xFF3F6F66)
+private val SupplyColor = Color(0xFFB4472F)
+private val ReturnColor = Color(0xFF2F628F)
+private val BandColor = Color(0xFFEAF1F6)
 
 /** Piirikaavion mitat (PC-sovelluksen koordinaattitila). */
 private const val EvapX = 168.0
@@ -380,6 +383,13 @@ private fun DrawScope.electrical(input: SchematicInput) {
  * @param baseY kylmäpiirin alareunan koordinaatti
  */
 private fun DrawScope.drawHydronic(circuit: HydronicCircuit, baseY: Double) {
+    // Piirin taustavyöhyke.
+    drawRoundRect(
+        color = BandColor,
+        topLeft = Offset(0f, (baseY + circuit.bandTop).toFloat()),
+        size = Size(circuit.width.toFloat(), circuit.bandHeight.toFloat()),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f),
+    )
     text(circuit.title, circuit.titleX + circuit.title.length * 3.2, baseY + circuit.top, 10f, Ink, bold = true)
     textLeft(
         circuit.medium,
@@ -388,32 +398,35 @@ private fun DrawScope.drawHydronic(circuit: HydronicCircuit, baseY: Double) {
         9f,
         Muted,
     )
-    segment(
-        circuit.supplyStartX,
-        baseY + circuit.supplyY,
-        circuit.supplyEndX,
-        baseY + circuit.supplyY,
-        SecondaryColor,
-        1.4f,
-    )
-    arrow(circuit.supplyEndX, baseY + circuit.supplyY, SecondaryColor)
-    segment(
-        circuit.returnStartX,
-        baseY + circuit.returnY,
-        circuit.returnEndX,
-        baseY + circuit.returnY,
-        SecondaryColor,
-        1.4f,
-    )
-    segment(
-        circuit.returnEndX,
-        baseY + circuit.returnY,
-        circuit.returnEndX,
-        baseY + circuit.supplyY,
-        SecondaryColor,
-        1.4f,
-    )
-    arrow(circuit.returnStartX + 4, baseY + circuit.returnY, SecondaryColor, left = true)
+    val supply = circuit.symbols.filter { it.line == "supply" }
+    val returned = circuit.symbols.filter { it.line == "return" }
+    val endX = circuit.supplyEndX
+    val cornerX = maxOf(endX - 14.0, circuit.supplyStartX + 60.0)
+    // Lämmin lähtöputki: katkeaa osien kohdalla, jotta osat näkyvät.
+    for (segment in Hydronic.pipeSegments(circuit.supplyStartX, cornerX, supply)) {
+        segment(
+            segment.first,
+            baseY + circuit.supplyY,
+            segment.second,
+            baseY + circuit.supplyY,
+            SupplyColor,
+            1.6f,
+        )
+    }
+    corner(cornerX, baseY + circuit.supplyY, endX, baseY + circuit.returnY, 14.0, SupplyColor)
+    // Viileä paluuputki.
+    for (segment in Hydronic.pipeSegments(circuit.returnStartX, cornerX, returned)) {
+        segment(
+            segment.first,
+            baseY + circuit.returnY,
+            segment.second,
+            baseY + circuit.returnY,
+            ReturnColor,
+            1.6f,
+        )
+    }
+    arrow(cornerX - 8.0, baseY + circuit.supplyY, SupplyColor)
+    arrow(circuit.returnStartX + 8.0, baseY + circuit.returnY, ReturnColor, left = true)
     textLeft(circuit.supplyLabel, circuit.supplyStartX, baseY + circuit.supplyY - 12, 8f, Muted)
     textLeft(circuit.returnLabel, circuit.returnStartX, baseY + circuit.returnY - 12, 8f, Muted)
     textLeft(circuit.endLabel, circuit.endLabelX, baseY + circuit.supplyY + 3, 9f, Ink)
@@ -433,6 +446,19 @@ private fun DrawScope.drawHydronic(circuit: HydronicCircuit, baseY: Double) {
 }
 
 /**
+ * Putken kaarre: vaakasuora osuus muuttuu pystyksi ja takaisin.
+ */
+private fun DrawScope.corner(x1: Double, y1: Double, x2: Double, y2: Double, radius: Double, color: Color) {
+    val path = Path().apply {
+        moveTo(x1.toFloat(), y1.toFloat())
+        quadraticTo(x2.toFloat(), y1.toFloat(), x2.toFloat(), (y1 + radius).toFloat())
+        lineTo(x2.toFloat(), (y2 - radius).toFloat())
+        quadraticTo(x2.toFloat(), y2.toFloat(), x1.toFloat(), y2.toFloat())
+    }
+    drawPath(path, color = color, style = Stroke(width = 1.6f))
+}
+
+/**
  * Piirtää piirin osan symbolin omassa koordinaatistossa.
  *
  * @param kind osan laji
@@ -440,7 +466,7 @@ private fun DrawScope.drawHydronic(circuit: HydronicCircuit, baseY: Double) {
 private fun DrawScope.hydronicSymbol(kind: HydronicSymbolKind) {
     when (kind) {
         HydronicSymbolKind.CIRCULATION_PUMP -> {
-            drawCircle(color = Paper, radius = 16f, center = Offset(19f, 19f))
+            drawCircle(color = BandColor, radius = 16f, center = Offset(19f, 19f))
             drawCircle(
                 color = Ink,
                 radius = 16f,
@@ -467,9 +493,12 @@ private fun DrawScope.hydronicSymbol(kind: HydronicSymbolKind) {
                 lineTo(44f, 23f)
                 close()
             }
-            drawPath(bowtie, color = Paper)
+            drawPath(bowtie, color = BandColor)
             drawPath(bowtie, color = Ink, style = Stroke(width = 1.15f))
             segment(24.0, 15.0, 24.0, 2.0, Ink, 1.15f)
+            // Kolmas portti ylös ja sekoitussuunta.
+            segment(20.0, 6.0, 24.0, 2.0, Ink, 1.15f)
+            segment(28.0, 6.0, 24.0, 2.0, Ink, 1.15f)
         }
 
         HydronicSymbolKind.FLOW_RESISTANCE -> {
@@ -483,16 +512,16 @@ private fun DrawScope.hydronicSymbol(kind: HydronicSymbolKind) {
                 lineTo(44f, 23f)
                 close()
             }
-            drawPath(bowtie, color = Paper)
+            drawPath(bowtie, color = BandColor)
             drawPath(bowtie, color = Ink, style = Stroke(width = 1.15f))
-            segment(6.0, 24.0, 42.0, 6.0, Ink, 0.9f)
-            segment(42.0, 6.0, 36.0, 7.0, Ink, 0.9f)
-            segment(42.0, 6.0, 39.0, 11.0, Ink, 0.9f)
+            segment(8.0, 24.0, 40.0, 6.0, Ink, 0.9f)
+            segment(40.0, 6.0, 33.0, 8.0, Ink, 0.9f)
+            segment(40.0, 6.0, 38.0, 12.0, Ink, 0.9f)
         }
 
         else -> {
             drawRoundRect(
-                color = Paper,
+                color = BandColor,
                 topLeft = Offset(4f, 4f),
                 size = Size(46f, 72f),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(23f, 23f),
@@ -504,7 +533,14 @@ private fun DrawScope.hydronicSymbol(kind: HydronicSymbolKind) {
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(23f, 23f),
                 style = Stroke(width = 1.15f),
             )
-            segment(4.0, 40.0, 50.0, 40.0, Ink, 0.9f)
+            if (kind == HydronicSymbolKind.DHW_TANK) {
+                // Käyttöveden varaajassa on lämpöristukia.
+                segment(6.0, 34.0, 48.0, 34.0, Ink, 0.9f)
+                segment(6.0, 46.0, 48.0, 46.0, Ink, 0.9f)
+            } else {
+                // Paisuntunesäiliössä on ilmakolmio.
+                segment(6.0, 26.0, 48.0, 26.0, Ink, 0.9f)
+            }
         }
     }
 }
