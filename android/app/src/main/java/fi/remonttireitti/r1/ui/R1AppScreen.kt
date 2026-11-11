@@ -218,7 +218,7 @@ private fun MeasurementView(
 
     MeasurementActions(state = state, onStart = onStart, onStop = onStop)
 
-    TrendChartCard(history = state.history)
+    TrendCombinedChartCard(history = state.history)
 }
 
 /**

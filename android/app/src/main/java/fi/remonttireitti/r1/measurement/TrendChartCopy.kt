@@ -41,7 +41,7 @@ data class TrendScale(
             val margin = if (rawMax - rawMin == 0.0) {
                 maxOf(kotlin.math.abs(rawMax) * 0.05, 0.5)
             } else {
-                (rawMax - rawMin) * 0.1
+                (rawMax - rawMin) * 0.12
             }
             val min = rawMin - margin
             val max = rawMax + margin
@@ -64,6 +64,17 @@ object TrendChartCopy {
     const val SUBTITLE =
         "Kaikki online-mittarit näkyvät automaattisesti, laskennat mukaan lukien. " +
             "Käsin syötetyt arvot eivät kuulu trendiin."
+
+    /** Selite yhdistetyn kaavion yläpuolella. */
+    const val SUBTITLE_COMBINED =
+        "Kaikki mittarit ovat samassa kaaviossa, kukin omalla värillään ja omalla " +
+            "asteikollaan. Käsin syötetyt arvot eivät kuulu trendiin."
+
+    /** Selite yhdistetyn kaavion alla. */
+    const val EXPLANATION_COMBINED =
+        "Mittaripalkkia painamalla vain valittu mittari korostuu. Vaaka-akseli on aika, " +
+            "pystysuunnassa jokaisella mittarilla on oma asteikkonsa. Käsin syötetyt arvot " +
+            "eivät kuulu trendiin."
 
     /** Selite kaavion alla. */
     const val EXPLANATION =
@@ -133,6 +144,16 @@ object TrendChartCopy {
      */
     fun summary(sampleCount: Int, groupCount: Int): String =
         "Online-näytteitä $sampleCount · $groupCount mittariryhmää · käsin syötetyt arvot eivät mukana"
+
+    /**
+     * Yhdistetyn kaavion yhteenveto kaavion alla.
+     *
+     * @param sampleCount piirrettyjen näytteiden määrä
+     * @param metricCount mittareiden määrä
+     */
+    fun summaryCombined(sampleCount: Int, metricCount: Int): String =
+        "Online-näytteitä $sampleCount · $metricCount mittaria samassa kaaviossa · " +
+            "käsin syötetyt arvot eivät mukana"
 
     /**
      * Selkätekstiin liittyvä lähteiden määrä.

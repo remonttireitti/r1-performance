@@ -117,4 +117,35 @@ class SensorStatusTest {
         assertEquals(0.0, disabled["_status_electrical_connected"]!!, 1e-9)
         assertEquals(0.0, disabled["_status_electrical_enabled"]!!, 1e-9)
     }
+
+    @Test
+    fun `electrical meter is connected when the probe gives current`() {
+        val roles = mapOf("A#1" to ProbeRole.ElectricalCurrent)
+        val sensors = SensorSnapshot(electricalCurrentA = 12.3)
+
+        assertTrue(SensorStatus.electricalConnected(roles, sensors))
+    }
+
+    @Test
+    fun `electrical meter is connected when the probe gives voltage`() {
+        val roles = mapOf("A#2" to ProbeRole.ElectricalVoltage)
+        val sensors = SensorSnapshot(electricalVoltageV = 230.0)
+
+        assertTrue(SensorStatus.electricalConnected(roles, sensors))
+    }
+
+    @Test
+    fun `electrical meter is not connected without electrical roles`() {
+        val roles = mapOf("A#1" to ProbeRole.SuctionTemperature)
+        val sensors = SensorSnapshot(electricalCurrentA = 12.3)
+
+        assertFalse(SensorStatus.electricalConnected(roles, sensors))
+    }
+
+    @Test
+    fun `electrical meter is not connected when the probe gives no value`() {
+        val roles = mapOf("A#1" to ProbeRole.ElectricalCurrent)
+
+        assertFalse(SensorStatus.electricalConnected(roles, SensorSnapshot()))
+    }
 }

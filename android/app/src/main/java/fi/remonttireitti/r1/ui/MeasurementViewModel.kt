@@ -911,6 +911,10 @@ class MeasurementViewModel(
         val sample = engine.buildSample()
         val engineState = engine.state.value
         val uploadHint = engineState.sensors.partialUploadHint()
+        // Sähkömittari on yhdistetty, jos mittasalkku on yhteydessä tai jos
+        // Testo on kytketty sähkömittariksi ja antaa lukemia.
+        val electricalConnected = _state.value.powerConnected ||
+            SensorStatus.electricalConnected(_state.value.channelRoles, engineState.sensors)
         val reading = R1Reading(
             sampleId = "${deviceIdentity.hardwareId}-${sample.recordedAt}",
             recordedAt = sample.recordedAt,
@@ -925,8 +929,8 @@ class MeasurementViewModel(
                 statusFields = SensorStatus.buildStatusFields(
                     channelRoles = _state.value.channelRoles,
                     sensors = engineState.sensors,
-                    electricalConnected = _state.value.powerConnected,
-                    electricalEnabled = _state.value.powerConnected ||
+                    electricalConnected = electricalConnected,
+                    electricalEnabled = electricalConnected ||
                         engineState.electricalSource == ElectricalSource.Esp32,
                 ),
             ),

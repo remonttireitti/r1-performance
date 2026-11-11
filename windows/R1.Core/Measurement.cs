@@ -180,7 +180,11 @@ public sealed class Measurement {
             ["water_temp"]=new[]{"EvapInTemperature","EvapOutTemperature","CondInTemperature","CondOutTemperature"},["air_temp"]=new[]{"EvapAirInTemperature","EvapAirOutTemperature","CondAirInTemperature","CondAirOutTemperature"}
         };
         foreach(var g in groups) {var assigned=list.Where(i=>g.Value.Contains(i.Role)).ToList();if(assigned.Count==0)continue;payload["_status_"+g.Key+"_total"]=assigned.Count;payload["_status_"+g.Key+"_connected"]=assigned.Count(i=>i.Fresh && i.Channel.Value!=null);}
-        payload["_status_electrical_enabled"]=1;payload["_status_electrical_connected"]=kw!=null ? 1 : 0;
+        // Sähkömittarin yhteys perustuu anturiin, ei tehon saatavuuteen: Testo
+        // voi antaa vain vaihevirran, jolloin kokonaistehoa ei voi laskea,
+        // mutta mittari on silti yhdistetty.
+        var electricalConnected=power!=null || list.Any(i => i.Fresh && i.Channel.Value!=null && !i.Channel.Serial.StartsWith("MANUAL-",StringComparison.Ordinal) && (i.Role=="ElectricalPower"||i.Role=="ElectricalCurrent"||i.Role=="ElectricalVoltage"||i.Role=="ElectricalPowerFactor"));
+        payload["_status_electrical_enabled"]=1;payload["_status_electrical_connected"]=electricalConnected ? 1 : 0;
         var calculated=thermo.Calculate(fluid,values,kw,compressor,out var reason);
         var missing=new[]{"LowPressure","HighPressure","SuctionTemperature","DischargeTemperature","LiquidTemperature"}.Where(k=>values.GetValueOrDefault(k)==null).Select(k=>Roles.Find(k).Label).ToArray();
         hint=(missing.Length>0 ? "Osittainen näyte tallennetaan. Puuttuu: "+string.Join(", ",missing)+". " : "Kylmäpiirin anturit käytettävissä. ")+reason;

@@ -140,12 +140,12 @@ class TrendMetricTest {
     fun `trend scale adds a margin like the web ui`() {
         val scale = TrendScale.of(listOf(10.0, 20.0))
 
-        assertEquals(9.0, scale.min, 0.0001)
-        assertEquals(21.0, scale.max, 0.0001)
-        assertEquals(12.0, scale.span, 0.0001)
+        assertEquals(8.8, scale.min, 0.0001)
+        assertEquals(21.2, scale.max, 0.0001)
+        assertEquals(12.4, scale.span, 0.0001)
         // Ylin viiva on maksimi, alin minimi.
-        assertEquals(21.0, scale.gridValue(0), 0.0001)
-        assertEquals(9.0, scale.gridValue(TrendScale.GRIDLINES), 0.0001)
+        assertEquals(21.2, scale.gridValue(0), 0.0001)
+        assertEquals(8.8, scale.gridValue(TrendScale.GRIDLINES), 0.0001)
     }
 
     @Test

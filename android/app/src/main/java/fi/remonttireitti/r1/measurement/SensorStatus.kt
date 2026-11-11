@@ -48,6 +48,34 @@ object SensorStatus {
         ProbeRole.CondAirOutTemperature,
     )
 
+    /** Sähkömittarin roolit (teho, virta, jännite, tehokerroin). */
+    val electricalRoles: List<ProbeRole> = listOf(
+        ProbeRole.ElectricalPower,
+        ProbeRole.ElectricalCurrent,
+        ProbeRole.ElectricalVoltage,
+        ProbeRole.ElectricalPowerFactor,
+    )
+
+    /**
+     * Onko sähkömittari yhdistetty.
+     *
+     * Yhteys ratkeaa anturista, ei tehosta: Testo voi antaa vain vaihevirran,
+     * jolloin kokonaistehoa ei voi laskea, mutta mittari on silti kytketty.
+     *
+     * @param channelRoles kanavakohtaiset roolit (avain: `sarja#kanava`)
+     * @param sensors viimeisin anturilukema
+     */
+    fun electricalConnected(
+        channelRoles: Map<String, ProbeRole>,
+        sensors: SensorSnapshot,
+    ): Boolean {
+        if (channelRoles.values.none { it in electricalRoles }) return false
+        return sensors.electricalPowerKw != null ||
+            sensors.electricalCurrentA != null ||
+            sensors.electricalVoltageV != null ||
+            sensors.electricalPowerFactor != null
+    }
+
     /**
      * Laskee anturien tilan mittauspaketin payload-kentiksi.
      *
