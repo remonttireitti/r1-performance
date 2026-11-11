@@ -55,7 +55,7 @@ public partial class MainWindow : Window {
     private void OpenConnectionSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=0;}
     private void OpenUserSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=3;}
     private void OpenManualValues(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=2;ManualEditor.IsExpanded=true;}
-    private void ClearManualValues(object sender,RoutedEventArgs e){foreach(var entry in station.ManualInputs)entry.Text="";}
+    private void ClearManualValues(object sender,RoutedEventArgs e){foreach(var entry in station.ManualInputs)entry.Text="";foreach(var entry in station.ManualCalculatedInputs)entry.Text="";}
     private void OpenSensorSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=1;}
     private async void RemoveSavedUser(object sender,RoutedEventArgs e){if(MessageBox.Show("Poistetaanko tallennettu käyttäjä tältä PC:ltä? Pilvilähetys lopetetaan. PC:n paritus ja paikalliset mittaukset säilyvät.","Poista käyttäjä",MessageBoxButton.YesNo)==MessageBoxResult.Yes)await Guard(station.RemoveSavedUser);}
     private void ConnectHost(object sender,RoutedEventArgs e)=>_ = Guard(()=>{station.ApplyHost();return Task.CompletedTask;});

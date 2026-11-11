@@ -107,6 +107,20 @@ if(args.Contains("--timing")) {
         if(i<19)await Task.Delay(TimeSpan.FromSeconds(Math.Max(0,(i+1)*.5-start.Elapsed.TotalSeconds)));
     }
 }
+Test("Käsilaskettu arvo ohittaa lasketun arvon analyysissa eikä lähde lähetettävään näytteeseen",()=>{
+    var reading=new Reading("id","2026-11-11T05:00:00Z",new Dictionary<string,double?>(),new Dictionary<string,double?>{["cop"]=2.1});
+    var applied=ManualCalculated.Apply(reading,new Dictionary<string,double?>{["cop"]=3.4,["mass_flow_kg_s"]=0.12});
+    Assert(applied==2);
+    Near(reading.calculated["cop"],3.4);
+    Near(reading.calculated["mass_flow_kg_s"],0.12);
+    // Tyhjä arvo ei tee mitään ja tuntematon avain ohitetaan.
+    var other=new Reading("id2","2026-11-11T05:00:00Z",new Dictionary<string,double?>(),new Dictionary<string,double?>());
+    ManualCalculated.Apply(other,new Dictionary<string,double?>{["cop"]=null,["unknown_key"]=5});
+    Assert(other.calculated.Count==0);
+    // Käsinsyötettävät avaimet ovat laskennan tuloksia, ei anturiarvoja.
+    Assert(ManualCalculated.IsKnown("cop") && ManualCalculated.IsKnown("cooling_capacity_kw"));
+    Assert(!ManualCalculated.IsKnown("p_low_barg"));
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

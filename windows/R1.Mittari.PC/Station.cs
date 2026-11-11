@@ -39,10 +39,12 @@ public sealed class Station : Notify, IDisposable {
     public Reading? Current {get;private set;}
     private Reading? analysisReading;public Reading? DisplayReading=>analysisReading??Current;private readonly AssessmentEngine assessmentEngine=new();
     public ObservableCollection<ManualInput> ManualInputs {get;}=new();
+    public ObservableCollection<ManualCalculatedInput> ManualCalculatedInputs {get;}=new();
     private IEnumerable<ManualInput> ActiveManualInputs=>ManualInputs.Where(m=>m.Value!=null && (SelectedProjectConfiguration?.IsRelevantRole(m.Role.Id)??true) && (ElectricalEnabled||m.Role.Id!="ElectricalPower") && !(m.Role.Id=="ElectricalPower"&&PowerFresh&&(!HasProject||SupplyPhase!=null)) && !Rows.Any(r=>r.Role==m.Role.Id && r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow)));
+    private IEnumerable<ManualCalculatedInput> ActiveManualCalculated=>ManualCalculatedInputs.Where(m=>m.Value!=null);
     public string[] ManualRoles=>ActiveManualInputs.Select(m=>m.Role.Id).ToArray();
-    public string ManualSummary=>ActiveManualInputs.Any()?$"Analyysissä {ActiveManualInputs.Count()} käsinarvoa":"Käsinarvot";
-    public IReadOnlyList<Assessment> Assessments=>assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).ToArray(),ElectricalEnabled);
+    public string ManualSummary=>ActiveManualInputs.Any()||ActiveManualCalculated.Any()?$"Analyysissä {ActiveManualInputs.Count()+ActiveManualCalculated.Count()} käsinarvoa":"Käsinarvot";
+    public IReadOnlyList<Assessment> Assessments=>assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled);
     public string TestoChip=>"Testo "+(lastTesto is {} t&&DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15)?"●":"○");public string PowerChip=>"ESP32 "+(PowerFresh?"●":"○");public string CloudChip=>"Pilvi "+(secrets.UserRemoved||!IsPaired?"○":CloudStatus.Contains("epäonnistui")?"!":"●");
     public ObservableCollection<SensorRow> Rows {get;}=new();
     public ObservableCollection<string> FoundHosts {get;}=new();
@@ -125,6 +127,7 @@ public sealed class Station : Notify, IDisposable {
         diagnostics=readOnlyDiagnostics;
         Settings=Store.LoadSettings();Settings.SampleIntervalSeconds=Math.Clamp(Settings.SampleIntervalSeconds,.5,60);secrets=Store.LoadSecrets();pairedKeyAtStartup=secrets.DeviceKey;if(secrets.DeviceOwnerUserId=="" && secrets.UserId!="")secrets.DeviceOwnerUserId=secrets.UserId;intervalInput=new IntervalInput(Settings.SampleIntervalSeconds);measurementProvider=new UserOpenMeasurementProvider(cloud,()=>AccessToken());pending=Store.LoadQueue();HardwareId=Store.HardwareId;
         foreach(var role in Roles.All.Where(r=>r.Id!="None"))ManualInputs.Add(new ManualInput(role,Refresh));
+        foreach(var value in ManualCalculated.All)ManualCalculatedInputs.Add(new ManualCalculatedInput(value,Refresh));
         activeHost=Settings.Host; roleStore=new LocalProbeRoleStore(Path.Combine(Store.Root,"probe-roles.json"));measurementSelection=new LocalMeasurementSelectionStore(Path.Combine(Store.Root,"measurement-selection.json"));
         Subnets=TestoClient.LocalPrefixes();subnet=Subnets.FirstOrDefault(p=>Settings.Host.StartsWith(p+"."))??Subnets.FirstOrDefault()??"192.168.50";
         if(!Subnets.Contains(subnet)) Subnets=Subnets.Append(subnet).ToArray();
@@ -189,7 +192,11 @@ public sealed class Station : Notify, IDisposable {
         if(!diagnostics && !refreshingSession && HasUser && (lastSessionCheck==null || now-lastSessionCheck>TimeSpan.FromMinutes(1)))_ = RestoreSession();
         foreach(var r in Rows){r.Link.Expire(now);r.Refresh();}
         Current=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)),ElectricalEnabled && PowerFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? power : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial);Current.payload["_status_electrical_enabled"]=ElectricalEnabled?1:0;analysisReading=Current;
-        var manual=ActiveManualInputs.ToArray();if(manual.Length>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&PowerFresh&&(!HasProject||SupplyPhase!=null)?power:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _);
+        var manual=ActiveManualInputs.ToArray();var manualCalculated=ActiveManualCalculated.ToArray();
+        // Käsinarvot koskevat vain analyysiä. Lähetettava näyte (Current) pidetään
+        // puhtaana, jotta käsinarvo ei päätyisi anturimittauksena pilveen.
+        if(manual.Length>0||manualCalculated.Length>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&PowerFresh&&(!HasProject||SupplyPhase!=null)?power:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _);
+        if(manualCalculated.Length>0)ManualCalculated.Apply(analysisReading,manualCalculated.ToDictionary(m=>m.Key,m=>m.Value));
         Hint=partial;Refresh();
         if(LiveMeasurementPolicy.CanCapture(paused,diagnostics,HasFreshSource && ProjectReady) && sampleCadence.IsDue(sampleClock.Elapsed)) {
             try {
