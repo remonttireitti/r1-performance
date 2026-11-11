@@ -18,6 +18,9 @@ import fi.remonttireitti.r1.data.SupabaseClient
 import fi.remonttireitti.r1.data.SupabaseException
 import fi.remonttireitti.r1.device.DeviceIdentity
 import fi.remonttireitti.r1.measurement.AirDuct
+import fi.remonttireitti.r1.measurement.Assessment
+import fi.remonttireitti.r1.measurement.AssessmentEngine
+import fi.remonttireitti.r1.measurement.AssessmentInput
 import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
@@ -160,6 +163,15 @@ data class AppState(
     /** Laitteen laajuus (yrityskohtainen / käyttäjäkohtainen). */
     val deviceScope: String = "",
 
+    /** Alareunan kello. */
+    val clockText: String = "",
+
+    /** Arvio ja diagnoosi (sama logiikka kuin PC-sovelluksessa). */
+    val assessments: List<Assessment> = emptyList(),
+
+    /** Piirikaavion mittarien kyllästyslämpö (bar(g), high = lauhdutus). */
+    val saturationAtGauge: ((Double, Boolean) -> Double?)? = null,
+
     /** Aktiivisen mittauksen tila. */
     val measuring: Boolean = false,
     val sensors: SensorSnapshot = SensorSnapshot(),
@@ -287,6 +299,22 @@ class MeasurementViewModel(
 
     /** Mittausmoottori (laskenta ja näytteen muodostus). */
     val engine = MeasurementEngine(CopCalculator(properties))
+
+    init {
+        // Piirikaavion mittarit näyttävät kyllästyslämpö paineelle, kuten
+        // PC-sovelluksessa.
+        _state.value = _state.value.copy(
+            saturationAtGauge = { barGauge, high ->
+                runCatching {
+                    properties.saturationTemperature(
+                        _state.value.refrigerant.ifBlank { "R410A" },
+                        barGauge + 1.01325,
+                        bubble = high,
+                    )
+                }.getOrNull()
+            },
+        )
+    }
 
     private var syncJob: Job? = null
     private var sensorJob: Job? = null
@@ -736,9 +764,39 @@ class MeasurementViewModel(
     /** Kopioi historian käyttöliittymän tilaan. */
     private fun publishHistory() {
         val points = engine.history.points()
-        if (_state.value.history != points) {
-            _state.value = _state.value.copy(history = points)
+        val assessments = AssessmentEngine.evaluate(assessmentInput(), properties)
+        if (_state.value.history != points || _state.value.assessments != assessments) {
+            _state.value = _state.value.copy(history = points, assessments = assessments)
         }
+    }
+
+    /**
+     * Kerää arvioita varten tarvittavat arvot.
+     *
+     * Syöttövaihe on oletukseltaan TXV, koska Android-sovellus ei vielä
+     * valitse projektia.
+     */
+    private fun assessmentInput(): AssessmentInput {
+        val engineState = engine.state.value
+        val cop = engineState.cop
+        return AssessmentInput(
+            fluid = engineState.refrigerant.ifBlank { "R410A" },
+            expansion = "txv",
+            electricalEnabled = true,
+            manualRoleCount = 0,
+            compressorKnown = false,
+            lowPressureBarG = engineState.sensors.pLowBarG,
+            highPressureBarG = engineState.sensors.pHighBarG,
+            suctionTempC = engineState.sensors.tSuctionC,
+            dischargeTempC = engineState.sensors.tDischargeC,
+            liquidTempC = engineState.sensors.tLiquidC,
+            evapSaturationC = cop?.evaporationTempC,
+            condSaturationC = cop?.condensingTempC,
+            superheatK = cop?.superheatK,
+            subcoolingK = cop?.subcoolingK,
+            cop = cop?.cop,
+            electricalPowerW = cop?.electricalPowerKw?.times(1000.0),
+        )
     }
 
     /**
@@ -763,9 +821,11 @@ class MeasurementViewModel(
         val status = testoConnection.status()
         val quality = sensorLinks.snapshot()
         val current = _state.value
+        val clock = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
         if (current.testoStatusText == status.text &&
             current.testoConnected == status.connected &&
-            current.channelQuality == quality
+            current.channelQuality == quality &&
+            current.clockText == clock
         ) {
             return
         }
@@ -773,6 +833,7 @@ class MeasurementViewModel(
             testoStatusText = status.text,
             testoConnected = status.connected,
             channelQuality = quality,
+            clockText = clock,
         )
     }
 

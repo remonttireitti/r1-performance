@@ -1,0 +1,507 @@
+package fi.remonttireitti.r1.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Piirikaavion anturitunnisteen kiinnityskohta.
+ */
+enum class SchematicAnchor {
+    /** Höyrystin. */
+    EVAPORATOR,
+
+    /** Lauhdutin. */
+    CONDENSER,
+
+    /** Imukaasu (kompressorin ja höyrystimen välissä). */
+    SUCTION,
+
+    /** Kuumakaasu (kompressorin ja lauhduttimen välissä). */
+    DISCHARGE,
+
+    /** Nestelinja (paisuntaventtiilin jälkeen). */
+    LIQUID,
+
+    /** Kompressori. */
+    COMPRESSOR,
+}
+
+/**
+ * Yksi anturitunniste piirikaaviossa.
+ *
+ * @param label tunnisteen nimi
+ * @param value mitattu arvo (null = ei mitattu)
+ * @param anchor mihin kohtaan tunniste kiinnitetään
+ */
+data class SchematicProbe(
+    val label: String,
+    val value: Double?,
+    val anchor: SchematicAnchor,
+)
+
+/**
+ * Piirikaavion syötteet.
+ *
+ * @param fluid kylmäaine
+ * @param lowPressureBarG matalapaine (bar(g))
+ * @param highPressureBarG korkeapaine (bar(g))
+ * @param electricalPowerW sähköteho (W)
+ * @param cop laskettu COP
+ * @param coolingKw jäähdytysteho (kW)
+ * @param heatingKw lämpöteho (kW)
+ * @param probes anturitunnisteet
+ * @param saturationAtGauge kyllästyslämpö paineelle (bar(g), high = lauhdutus)
+ */
+data class SchematicInput(
+    val fluid: String = "R410A",
+    val lowPressureBarG: Double? = null,
+    val highPressureBarG: Double? = null,
+    val electricalPowerW: Double? = null,
+    val cop: Double? = null,
+    val coolingKw: Double? = null,
+    val heatingKw: Double? = null,
+    val probes: List<SchematicProbe> = emptyList(),
+    val saturationAtGauge: ((barGauge: Double, high: Boolean) -> Double?)? = null,
+)
+
+/**
+ * Kylmäpiirin piirikaavio.
+ *
+ * Sama vektoriporttaus kuin R1 Mittari PC -sovelluksessa: kompressori,
+ * höyrystin, lauhdutin, paisuntaventtiili, virtasuunnat, painemittarit,
+ * sähkömittari ja anturitunnisteet.
+ *
+ * @param input kaavion arvot
+ * @param modifier asettelu
+ */
+@Composable
+fun CircuitSchematic(input: SchematicInput, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val width = 1004.0f
+        val height = 590.0f
+        val scale = minOf(size.width / width, size.height / height)
+        if (scale <= 0f) return@Canvas
+        drawContext.canvas.save()
+        drawContext.canvas.translate((size.width - width * scale) / 2f, (size.height - height * scale) / 2f)
+        drawContext.canvas.scale(scale, scale)
+        drawSchematic(input)
+        drawContext.canvas.restore()
+    }
+}
+
+/** Piirikaavion värit (samat kuin PC-sovelluksessa). */
+private val Ink = Color(0xFF24343C)
+private val Paper = Color(0xFFFBFAF7)
+private val Muted = Color(0xFF6A767C)
+private val Line = Color(0xFFCBD2D6)
+private val LowColor = Color(0xFF3D6F8A)
+private val HighColor = Color(0xFF8F4D3A)
+private val LiquidColor = Color(0xFF8A6A32)
+
+/** Piirikaavion mitat (PC-sovelluksen koordinaattitila). */
+private const val EvapX = 168.0
+private const val CompX = 472.0
+private const val CondX = 700.0
+private const val PipeY = 318.0
+private const val BottomY = 494.0
+private const val CompY = 282.0
+
+/**
+ * Piirtää koko kaavion.
+ *
+ * @param input kaavion arvot
+ */
+private fun DrawScope.drawSchematic(input: SchematicInput) {
+    drawRect(color = Paper)
+
+    // Putkisto: imukaasu, kuumakaasu ja nestelinja.
+    segment(304.0, PipeY, CompX, PipeY, LowColor, 2f)
+    segment(CompX + 72, PipeY, CondX, PipeY, HighColor, 2f)
+    segment(CondX + 68, 396.0, CondX + 68, BottomY, LiquidColor, 2f)
+    segment(CondX + 68, BottomY, 236.0, BottomY, LiquidColor, 2f)
+    segment(236.0, BottomY, 236.0, 396.0, LiquidColor, 2f)
+
+    // Sivuputkien liitännät (höyrystin ja lauhdutin).
+    segment(134.0, 292.0, EvapX, 292.0, Muted, 1.5f)
+    segment(EvapX, 348.0, 134.0, 348.0, Muted, 1.5f)
+    segment(CondX + 170, 292.0, CondX + 136, 292.0, Muted, 1.5f)
+    segment(CondX + 136, 348.0, CondX + 170, 348.0, Muted, 1.5f)
+
+    // Kierto- ja virtasuuntanuolet.
+    arrow(326.0, PipeY, LowColor)
+    arrow(CompX + 94, PipeY, HighColor)
+    arrow(CondX + 68, BottomY, LiquidColor, left = true)
+
+    // Höyrystin, kompressori, lauhdutin ja paisuntaventtiili.
+    coil(EvapX, 240.0, "Höyrystin")
+    compressor(CompX, CompY)
+    coil(CondX, 240.0, "Lauhdutin")
+    expansionValve(468.0, 468.0)
+    text("TXV", 502.0, 468.0 + 52 + 15, 10f, Muted)
+
+    // Mittarit.
+    gauge(340.0, 112.0, "IMUPAINE", input.lowPressureBarG, high = false, input)
+    gauge(676.0, 112.0, "KORKEAPAINE", input.highPressureBarG, high = true, input)
+
+    // Anturitunnisteet.
+    input.probes.forEach { probe ->
+        val anchor = when (probe.anchor) {
+            SchematicAnchor.SUCTION -> Triple(388.0, PipeY, false)
+            SchematicAnchor.DISCHARGE -> Triple(622.0, PipeY, false)
+            SchematicAnchor.LIQUID -> Triple(578.0, BottomY, true)
+            SchematicAnchor.EVAPORATOR -> Triple(150.0, 292.0, false)
+            SchematicAnchor.CONDENSER -> Triple(880.0, 292.0, false)
+            SchematicAnchor.COMPRESSOR -> Triple(CompX + 36, CompY + 36, false)
+        }
+        probe(probe.label, probe.value, anchor.first, anchor.second, anchor.third)
+    }
+
+    // Sähkömittari.
+    electrical(input)
+
+    // Yläreunan teksti: kylmäaine ja yksiköt.
+    text("${input.fluid} · bar(g) / °C", 502.0, 21.0, 11f, Muted, bold = true)
+}
+
+/**
+ * Piirtää kelkan (höyrystin tai lauhdutin).
+ *
+ * @param x vasen reuna
+ * @param y yläreuna
+ * @param name otsikko
+ */
+private fun DrawScope.coil(x: Double, y: Double, name: String) {
+    drawRect(
+        color = Paper,
+        topLeft = Offset((x + 1).toFloat(), (y + 1).toFloat()),
+        size = Size(134f, 154f),
+        style = Stroke(width = 1.15f),
+    )
+    val coil = Path().apply {
+        moveTo((x + 18).toFloat(), (y + 36).toFloat())
+        lineTo((x + 118).toFloat(), (y + 36).toFloat())
+        lineTo((x + 118).toFloat(), (y + 52).toFloat())
+        lineTo((x + 18).toFloat(), (y + 52).toFloat())
+        lineTo((x + 18).toFloat(), (y + 68).toFloat())
+        lineTo((x + 118).toFloat(), (y + 68).toFloat())
+        lineTo((x + 118).toFloat(), (y + 84).toFloat())
+        lineTo((x + 18).toFloat(), (y + 84).toFloat())
+        lineTo((x + 18).toFloat(), (y + 100).toFloat())
+        lineTo((x + 118).toFloat(), (y + 100).toFloat())
+    }
+    drawPath(coil, color = Ink, style = Stroke(width = 1.15f))
+    text(name, x + 68, y + 23, 11f, Muted)
+}
+
+/** Piirtää kompressorin. */
+private fun DrawScope.compressor(x: Double, y: Double) {
+    val center = Offset((x + 36).toFloat(), (y + 36).toFloat())
+    drawCircle(color = Paper, radius = 26f, center = center)
+    drawCircle(color = Ink, radius = 26f, center = center, style = Stroke(width = 1.15f))
+    val triangle = Path().apply {
+        moveTo((x + 24).toFloat(), (y + 22).toFloat())
+        lineTo((x + 52).toFloat(), (y + 36).toFloat())
+        lineTo((x + 24).toFloat(), (y + 50).toFloat())
+        close()
+    }
+    drawPath(triangle, color = Ink, style = Stroke(width = 1.15f))
+    text("Kompressori", x + 36, y + 72 + 15, 10f, Muted)
+}
+
+/** Piirtää paisuntaventtiilin (TXV). */
+private fun DrawScope.expansionValve(x: Double, y: Double) {
+    val left = Path().apply {
+        moveTo((x + 8).toFloat(), (y + 16).toFloat())
+        lineTo((x + 34).toFloat(), (y + 26).toFloat())
+        lineTo((x + 8).toFloat(), (y + 36).toFloat())
+        close()
+    }
+    val right = Path().apply {
+        moveTo((x + 60).toFloat(), (y + 16).toFloat())
+        lineTo((x + 34).toFloat(), (y + 26).toFloat())
+        lineTo((x + 60).toFloat(), (y + 36).toFloat())
+        close()
+    }
+    drawPath(left, color = Paper, style = Stroke(width = 1.15f))
+    drawPath(right, color = Paper, style = Stroke(width = 1.15f))
+    segment(x + 34, y + 36, x + 34, y + 46, Ink, 1.15f)
+    drawCircle(color = Paper, radius = 3.2f, center = Offset((x + 34).toFloat(), (y + 49).toFloat()))
+    drawCircle(color = Ink, radius = 3.2f, center = Offset((x + 34).toFloat(), (y + 49).toFloat()), style = Stroke(width = 1.15f))
+}
+
+/**
+ * Piirtää painemittarin.
+ *
+ * @param cx keskipiste x
+ * @param cy keskipiste y
+ * @param caption otsikko
+ * @param value paine (bar(g))
+ * @param high true, kun kyseessä on korkeapaine
+ * @param input kaavion arvot
+ */
+private fun DrawScope.gauge(
+    cx: Double,
+    cy: Double,
+    caption: String,
+    value: Double?,
+    high: Boolean,
+    input: SchematicInput,
+) {
+    val accent = if (high) HighColor else LowColor
+    val max = if (high) 50.0 else 12.0
+    val step = if (high) 10.0 else 2.0
+    val radius = 68.0
+
+    text(caption, cx, cy - radius - 24, 11f, Muted, bold = true)
+
+    // Kaaret.
+    arc(cx, cy, radius, Line, 1f)
+    arc(cx, cy, radius - 10, accent, 1f)
+
+    // Asteikko.
+    var mark = 0.0
+    while (mark <= max + 0.001) {
+        val ratio = mark / max
+        val outer = polar(cx, cy, radius + 1, ratio)
+        val inner = polar(cx, cy, radius - 7, ratio)
+        segment(inner.first, inner.second, outer.first, outer.second, Ink, 1f)
+        val label = polar(cx, cy, radius + 13, ratio)
+        text(mark.toInt().toString(), label.first, label.second, 11f, Ink)
+        val saturation = input.saturationAtGauge?.invoke(mark, high)
+        if (saturation != null && ratio > 0.08 && ratio < 0.92) {
+            val innerLabel = polar(cx, cy, radius - 20, ratio)
+            text("${saturation.toInt()}°", innerLabel.first, innerLabel.second, 9f, Muted)
+        }
+        mark += step
+    }
+
+    // Neula.
+    if (value != null) {
+        val ratio = (value / max).coerceIn(0.0, 1.0)
+        val tip = polar(cx, cy, radius - 16, ratio)
+        segment(cx, cy, tip.first, tip.second, Ink, 1.5f)
+    }
+    drawCircle(color = Ink, radius = 3.2f, center = Offset(cx.toFloat(), cy.toFloat()))
+    drawCircle(color = Ink, radius = 6.2f, center = Offset(cx.toFloat(), cy.toFloat()), style = Stroke(width = 0.8f))
+
+    // Arvo ja kyllästyslämpö.
+    drawRect(
+        color = Paper,
+        topLeft = Offset((cx - 42).toFloat(), (cy + 12).toFloat()),
+        size = Size(84f, 23f),
+        style = Stroke(width = 0.8f),
+    )
+    text(value?.let { "${fmt(it, 2)} bar" } ?: "—", cx, cy + 24, 15f, Ink, mono = true, bold = true)
+    val saturation = value?.let { input.saturationAtGauge?.invoke(it, high) }
+    text(
+        (if (high) "Kupla " else "Kaste ") + (saturation?.let { "${fmt(it, 1)} °C" } ?: "—"),
+        cx,
+        cy + radius + 22,
+        10f,
+        Muted,
+    )
+}
+
+/**
+ * Piirtää sähkömittarin alueen.
+ *
+ * @param input kaavion arvot
+ */
+private fun DrawScope.electrical(input: SchematicInput) {
+    val cx = CompX + 36
+    drawRect(
+        color = Paper,
+        topLeft = Offset((cx - 126).toFloat(), 378f),
+        size = Size(252f, 76f),
+        style = Stroke(width = 0.8f),
+    )
+    text("SÄHKÖ · ESP32 / PZEM", cx, 387.0, 11f, Muted, bold = true)
+    val kw = input.electricalPowerW?.let { it / 1000.0 }
+    text(
+        kw?.let { "${fmt(it, 2)} kW" } ?: "ei mitattu",
+        cx,
+        402.0,
+        13f,
+        if (kw == null) Muted else Ink,
+        mono = true,
+    )
+    text(
+        if (input.cop != null) "COP ${fmt(input.cop, 2)}" else "COP ei mitattu",
+        cx,
+        418.0,
+        11f,
+        if (input.cop == null) Muted else Ink,
+        mono = true,
+    )
+    text(
+        if (input.coolingKw != null) "Jäähdytysteho ${fmt(input.coolingKw, 2)} kW" else "Jäähdytysteho ei mitattu",
+        cx,
+        434.0,
+        11f,
+        if (input.coolingKw == null) Muted else Ink,
+        mono = true,
+    )
+}
+
+/**
+ * Piirtää anturitunnisteen.
+ *
+ * @param label tunnisteen nimi
+ * @param value arvo (null = ei mitattu)
+ * @param x kiinnityskohta x
+ * @param y kiinnityskohta y
+ * @param below true, kun tunniste piirretään alaspäin
+ */
+private fun DrawScope.probe(label: String, value: Double?, x: Double, y: Double, below: Boolean) {
+    val tagY = if (below) y + 22 else y - 62
+    val tone = if (below) LiquidColor else LowColor
+    segment(x, y, x, if (below) tagY else tagY + 28, tone, 1f)
+    val dot = Offset(x.toFloat(), (if (below) y + 8 else y - 8).toFloat())
+    drawCircle(color = Paper, radius = 3.4f, center = dot)
+    drawCircle(color = Ink, radius = 3.4f, center = dot, style = Stroke(width = 1.15f))
+    drawRect(
+        color = Paper,
+        topLeft = Offset((x - 43).toFloat(), tagY.toFloat()),
+        size = Size(86f, 30f),
+        style = Stroke(width = 0.8f),
+    )
+    text(label, x, tagY + 9, 10f, Muted)
+    text(
+        value?.let { "${fmt(it, 1)} °C" } ?: "ei mitattu",
+        x,
+        tagY + 23,
+        if (value == null) 12f else 15f,
+        if (value == null) Muted else Ink,
+        mono = true,
+    )
+}
+
+/**
+ * Piirtää viivan.
+ *
+ * @param x1 alku x
+ * @param y1 alku y
+ * @param x2 loppu x
+ * @param y2 loppu y
+ * @param color väri
+ * @param width leveys
+ */
+private fun DrawScope.segment(x1: Double, y1: Double, x2: Double, y2: Double, color: Color, width: Float) {
+    drawLine(
+        color = color,
+        start = Offset(x1.toFloat(), y1.toFloat()),
+        end = Offset(x2.toFloat(), y2.toFloat()),
+        strokeWidth = width,
+    )
+}
+
+/**
+ * Piirtää virtasuuntanuolen.
+ *
+ * @param x sijainti x
+ * @param y sijainti y
+ * @param color väri
+ * @param left true, kun nuoli osoittaa vasemmalle
+ */
+private fun DrawScope.arrow(x: Double, y: Double, color: Color, left: Boolean = false) {
+    val path = Path().apply {
+        moveTo((x + if (left) 5 else -5).toFloat(), (y - 3).toFloat())
+        lineTo((x + if (left) -5 else 5).toFloat(), y.toFloat())
+        lineTo((x + if (left) 5 else -5).toFloat(), (y + 3).toFloat())
+        close()
+    }
+    drawPath(path, color = color)
+}
+
+/**
+ * Piirtää mittarin kaaren.
+ *
+ * @param cx keskipiste x
+ * @param cy keskipiste y
+ * @param radius säde
+ * @param color väri
+ * @param width leveys
+ */
+private fun DrawScope.arc(cx: Double, cy: Double, radius: Double, color: Color, width: Float) {
+    val start = polar(cx, cy, radius, 0.0)
+    val end = polar(cx, cy, radius, 1.0)
+    val path = Path().apply {
+        moveTo(start.first.toFloat(), start.second.toFloat())
+        lineTo(end.first.toFloat(), end.second.toFloat())
+    }
+    drawPath(path, color = color, style = Stroke(width = width))
+}
+
+/**
+ * Kaaren piste (asteikon suunta).
+ *
+ * @param cx keskipiste x
+ * @param cy keskipiste y
+ * @param radius säde
+ * @param ratio 0..1 (0 = alhaalla oikealla, 1 = ylhään vasemmalla)
+ */
+private fun polar(cx: Double, cy: Double, radius: Double, ratio: Double): Pair<Double, Double> {
+    val angle = (225.0 - 270.0 * ratio) * Math.PI / 180.0
+    return Pair(cx + radius * cos(angle), cy - radius * sin(angle))
+}
+
+/**
+ * Piirtää tekstin (keskitetty).
+ *
+ * @param value teksti
+ * @param x keskipiste x
+ * @param y keskipiste y
+ * @param size koko pikseleinä
+ * @param color väri
+ * @param mono true, kun käytetään monospace-fonttia
+ * @param bold true, kun käytetään lihavointia
+ */
+private fun DrawScope.text(
+    value: String,
+    x: Double,
+    y: Double,
+    size: Float,
+    color: Color,
+    mono: Boolean = false,
+    bold: Boolean = false,
+) {
+    val paint = android.graphics.Paint().apply {
+        isAntiAlias = true
+        textSize = size
+        this.color = android.graphics.Color.argb(
+            (color.alpha * 255).toInt(),
+            (color.red * 255).toInt(),
+            (color.green * 255).toInt(),
+            (color.blue * 255).toInt(),
+        )
+        typeface = android.graphics.Typeface.create(
+            if (mono) "monospace" else "sans-serif",
+            if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL,
+        )
+        textAlign = android.graphics.Paint.Align.CENTER
+    }
+    drawContext.canvas.nativeCanvas.drawText(value, x.toFloat(), y.toFloat(), paint)
+}
+
+/**
+ * Muotoilee luvun suomalaisella desimaalipilkulla.
+ *
+ * @param value arvo
+ * @param digits desimaalit
+ */
+private fun fmt(value: Double, digits: Int): String {
+    val safe = if (value.isFinite()) value else 0.0
+    return String.format(Locale("fi", "FI"), "%.${digits}f", safe)
+}

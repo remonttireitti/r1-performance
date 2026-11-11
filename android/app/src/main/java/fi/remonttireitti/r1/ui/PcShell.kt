@@ -1,0 +1,494 @@
+package fi.remonttireitti.r1.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import fi.remonttireitti.r1.measurement.Assessment
+import fi.remonttireitti.r1.ui.theme.R1Colors
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
+
+/**
+ * Sovelluksen päänäkymät.
+ *
+ * Välilehdet ovat samat kuin R1 Mittari PC -sovelluksessa.
+ */
+enum class AppTab(val label: String) {
+    /** Mittaus: piirikaavio, laskentatulokset ja arvio. */
+    Measurement("MITTAUS"),
+
+    /** Asetukset: yhteydet, anturit, mittaus ja käyttäjä. */
+    Settings("ASETUKSET"),
+}
+
+/**
+ * Asetusten alinäkymät.
+ *
+ * Vastataan PC-sovelluksen asetusvälilehtiä. Tabletilla on lisänä kylmäaineen
+ * ja raporttien näkymät, joita PC-sovelluksessa hoidetaan mittauksen yhteydessä.
+ */
+enum class SettingsTab(val label: String) {
+    /** Testo, sähkömittaus ja pilvisynkki. */
+    Connections("YHTEYDET"),
+
+    /** Anturikanavat ja niiden roolit. */
+    Sensors("ANTURIT"),
+
+    /** Mittausasetukset ja laskennan lähteet. */
+    Measurement("MITTAUS"),
+
+    /** Kylmäaineen määrä. */
+    Charge("KYLMÄAINE"),
+
+    /** Tyhjennys- ja tiiveyskoe. */
+    Reports("RAPORTIT"),
+
+    /** Käyttäjä ja laite. */
+    User("KÄYTTÄJÄ"),
+}
+
+/**
+ * Yläreuna: logo, nimet ja tilanapit.
+ *
+ * Näyttää saman rakenteen kuin PC-sovelluksen yläreuna: vasemmalla logo ja
+ * sovelluksen nimi, oikealla Testo-, sähkö- ja pilvitilan napit.
+ *
+ * @param state sovelluksen tila
+ */
+@Composable
+fun PcHeader(state: AppState) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(R1Colors.Header)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(R1Colors.Primary),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "R1",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column {
+            Text(
+                "R1 MITTARI",
+                style = MaterialTheme.typography.titleMedium,
+                color = R1Colors.HeaderText,
+            )
+            Text(
+                "MITTAUSASEMA / 1.0",
+                style = MaterialTheme.typography.labelSmall,
+                color = R1Colors.HeaderSub,
+            )
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        HeaderChip(
+            label = "Testo",
+            detail = state.testoStatusText,
+            ok = state.testoConnected,
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        HeaderChip(
+            label = "Sähkö",
+            detail = if (state.powerConnected) "ESP32" else "ei yhteyttä",
+            ok = state.powerConnected,
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        HeaderChip(
+            label = "Pilvi",
+            detail = if (state.cloudConnected) "yhteydessä" else "ei yhteyttä",
+            ok = state.cloudConnected,
+        )
+    }
+}
+
+/** Yläreunan tilanappi (Testo, sähkö, pilvi). */
+@Composable
+private fun HeaderChip(label: String, detail: String, ok: Boolean) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(R1Colors.HeaderSurface)
+            .border(1.dp, R1Colors.Border, RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (ok) R1Colors.PrimaryText else R1Colors.HeaderSub,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            detail,
+            style = MaterialTheme.typography.labelSmall,
+            color = R1Colors.HeaderSub,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Päänäkymän välilehdet.
+ *
+ * @param selected valittu välilehti
+ * @param onSelect välilehden vaihto
+ */
+@Composable
+fun PcTabStrip(selected: AppTab, onSelect: (AppTab) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(R1Colors.BgSurface),
+    ) {
+        AppTab.entries.forEach { entry ->
+            TabButton(
+                label = entry.label,
+                active = entry == selected,
+                onClick = { onSelect(entry) },
+            )
+        }
+    }
+}
+
+/**
+ * Asetusten alinäkymien valikko.
+ *
+ * @param selected valittu alinäkymä
+ * @param onSelect alinäkymän vaihto
+ */
+@Composable
+fun SettingsTabStrip(selected: SettingsTab, onSelect: (SettingsTab) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(R1Colors.BgSurface)
+            .border(1.dp, R1Colors.Border, RoundedCornerShape(10.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        SettingsTab.entries.forEach { entry ->
+            TabButton(
+                label = entry.label,
+                active = entry == selected,
+                onClick = { onSelect(entry) },
+            )
+        }
+    }
+}
+
+/** Välilehkipainike. */
+@Composable
+private fun TabButton(label: String, active: Boolean, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) R1Colors.BgSubtle else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (active) R1Colors.PrimaryText else R1Colors.TextMuted,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(if (active) R1Colors.Primary else Color.Transparent),
+        )
+    }
+}
+
+/**
+ * Alareuna: mittauksen tila ja kello.
+ *
+ * @param state sovelluksen tila
+ */
+@Composable
+fun PcStatusBar(state: AppState) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(R1Colors.BgSurface)
+            .border(1.dp, R1Colors.Border, RoundedCornerShape(0.dp))
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            if (state.measuring) "Mittaus käynnissä" else "Ei mittausta",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (state.measuring) R1Colors.PrimaryText else R1Colors.TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            state.clockText,
+            style = MaterialTheme.typography.labelSmall,
+            color = R1Colors.HeaderSub,
+            fontFamily = FontFamily.Monospace,
+        )
+    }
+}
+
+/**
+ * Piirikaavio.
+ *
+ * Vaalea "paperi" -alue, kuten PC-sovelluksessa.
+ *
+ * @param state sovelluksen tila
+ * @param modifier asettelu
+ */
+@Composable
+fun SchematicPanel(state: AppState, modifier: Modifier = Modifier) {
+    Card(
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = R1Colors.Paper),
+        border = BorderStroke(1.dp, R1Colors.PaperBorder),
+        modifier = modifier,
+    ) {
+        Column(modifier = Modifier.padding(8.dp)) {
+            CircuitSchematic(input = schematicInput(state))
+        }
+    }
+}
+
+/**
+ * Piirikaavion syötteet sovelluksen tilasta.
+ *
+ * @param state sovelluksen tila
+ */
+fun schematicInput(state: AppState): SchematicInput {
+    val sensors = state.sensors
+    val cop = state.cop
+    val probes = listOf(
+        SchematicProbe("IMUPAINE", null, SchematicAnchor.SUCTION),
+        SchematicProbe("IMUKAASU", sensors.tSuctionC, SchematicAnchor.SUCTION),
+        SchematicProbe("KUUMAKAASU", sensors.tDischargeC, SchematicAnchor.DISCHARGE),
+        SchematicProbe("NESTELINJA", sensors.tLiquidC, SchematicAnchor.LIQUID),
+        SchematicProbe("HÖYRYSTIN ILMA SISÄÄN", sensors.evapAirInC, SchematicAnchor.EVAPORATOR),
+        SchematicProbe("HÖYRYSTIN ILMA ULOS", sensors.evapAirOutC, SchematicAnchor.EVAPORATOR),
+        SchematicProbe("LAUHDUTIN ILMA SISÄÄN", sensors.condAirInC, SchematicAnchor.CONDENSER),
+        SchematicProbe("LAUHDUTIN ILMA ULOS", sensors.condAirOutC, SchematicAnchor.CONDENSER),
+        SchematicProbe("KENNON LÄMPÖTILA", sensors.tCoilC, SchematicAnchor.COMPRESSOR),
+    )
+    return SchematicInput(
+        fluid = state.refrigerant,
+        lowPressureBarG = sensors.pLowBarG,
+        highPressureBarG = sensors.pHighBarG,
+        electricalPowerW = cop?.electricalPowerKw?.times(1000.0) ?: state.manualPowerKw?.times(1000.0),
+        cop = cop?.cop,
+        coolingKw = cop?.coolingCapacityKw,
+        heatingKw = state.condCapacityKw,
+        probes = probes,
+        saturationAtGauge = state.saturationAtGauge,
+    )
+}
+
+/**
+ * Laskentatulokset.
+ *
+ * Samat rivit kuin PC-sovelluksessa: sähköteho, COP, tulistus, alijäähdytys,
+ * höyrystyminen, lauhtuminen, massavirta ja kylmäteho.
+ *
+ * @param state sovelluksen tila
+ * @param modifier asettelu
+ */
+@Composable
+fun ResultsPanel(state: AppState, modifier: Modifier = Modifier) {
+    val cop = state.cop
+    val rows = listOf(
+        "Sähköteho" to (cop?.electricalPowerKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
+        "COP" to (cop?.cop?.let { fiNumber(it, 2) } ?: "—"),
+        "Tulistus" to (cop?.superheatK?.let { "${fiNumber(it, 2)} K" } ?: "—"),
+        "Alijäähdytys" to (cop?.subcoolingK?.let { "${fiNumber(it, 2)} K" } ?: "—"),
+        "Höyrystyminen" to (cop?.evaporationTempC?.let { "${fiNumber(it, 2)} °C" } ?: "—"),
+        "Lauhtuminen" to (cop?.condensingTempC?.let { "${fiNumber(it, 2)} °C" } ?: "—"),
+        "Massavirta" to (cop?.massFlowKgS?.let { "${fiNumber(it, 4)} kg/s" } ?: "—"),
+        "Kylmäteho" to (cop?.coolingCapacityKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
+        "Ilmapuolen teho" to (state.evapCapacityKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
+        "Ilmapuolen COP" to (state.sideCop?.let { fiNumber(it, 2) } ?: "—"),
+        "Lauhdutinpuolen teho" to (state.condCapacityKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
+    )
+
+    Card(
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = R1Colors.BgSurface),
+        border = BorderStroke(1.dp, R1Colors.Border),
+        modifier = modifier,
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                "LASKENTATULOKSET",
+                style = MaterialTheme.typography.labelLarge,
+                color = R1Colors.Text,
+            )
+            val methods = listOfNotNull(
+                state.evapCapacityMethod?.let { "Höyrystin: $it" },
+                state.condCapacityMethod?.let { "Lauhdutin: $it" },
+            )
+            if (methods.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    methods.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.TextSubtle,
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            rows.forEach { (label, value) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = R1Colors.TextMuted,
+                        modifier = Modifier.width(150.dp),
+                    )
+                    Text(
+                        value,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = R1Colors.Text,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.weight(1f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Arvio ja diagnoosi.
+ *
+ * Samat arviot kuin PC-sovelluksessa: vakavuus, käsinarvot ja mittauksen
+ * rajaukset.
+ *
+ * @param assessments arviot
+ * @param modifier asettelu
+ */
+@Composable
+fun DiagnosticsPanel(assessments: List<Assessment>, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "ARVIO / DIAGNOOSI",
+                style = MaterialTheme.typography.labelLarge,
+                color = R1Colors.Text,
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                "Suuntaa antava · ei valmistajan säätö- tai täyttöohje",
+                style = MaterialTheme.typography.labelSmall,
+                color = R1Colors.HeaderSub,
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        assessments.forEach { assessment ->
+            Card(
+                shape = RoundedCornerShape(8.dp),
+                colors = CardDefaults.cardColors(containerColor = R1Colors.BgSurface),
+                border = BorderStroke(3.dp, parseHex(assessment.accent)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(
+                        assessment.severity,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = parseHex(assessment.accent),
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        assessment.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = R1Colors.Text,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        assessment.explanation,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = R1Colors.TextMuted,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Muuntaa heksavärin Compose-väriksi.
+ *
+ * @param hex heksaväri, esimerkiksi "#D3A176"
+ */
+fun parseHex(hex: String): Color = try {
+    Color(android.graphics.Color.parseColor(hex))
+} catch (error: IllegalArgumentException) {
+    R1Colors.TextMuted
+}
+
+/**
+ * Muotoilee luvun suomalaisella tavalla (pilkku desimaalierottimena).
+ *
+ * @param value arvo
+ * @param digits desimaalit
+ */
+fun fiNumber(value: Double, digits: Int): String {
+    val symbols = DecimalFormatSymbols(Locale("fi", "FI"))
+    val format = DecimalFormat("0." + "0".repeat(digits), symbols)
+    return format.format(value)
+}

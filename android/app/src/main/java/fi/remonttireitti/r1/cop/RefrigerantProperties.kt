@@ -32,6 +32,37 @@ class RefrigerantProperties(private val tables: RefrigerantTables) {
         return curve[index]
     }
 
+    /**
+     * Paine (bar abs), jolla kylläistilän lämpö on annettu lämpö.
+     *
+     * Taulukko interpoloidaan lineaarisesti kahden pisteen välillä, jotta
+     * lämpö saadaan käänteiseksi paineeksi ( sama logiikka kuin PC:ssa).
+     *
+     * @param fluid kylmäaine
+     * @param temperatureC kylläislämpö (C)
+     * @param bubble true = kuplaluvatus (neste), false = kastepisara (höyry)
+     * @return paine (bar abs) tai null, jos lämpö on taulukon ulkopuolella
+     */
+    fun saturationPressureForTemperature(
+        fluid: String,
+        temperatureC: Double,
+        bubble: Boolean,
+    ): Double? {
+        val t = table(fluid)
+        val curve = if (bubble) t.bubbleC else t.dewC
+        for (index in 0 until curve.size - 1) {
+            val start = curve[index]
+            val end = curve[index + 1]
+            val inside = (temperatureC >= start && temperatureC <= end) ||
+                (temperatureC <= start && temperatureC >= end)
+            if (!inside) continue
+            if (end == start) return t.pBarAbs[index]
+            val ratio = (temperatureC - start) / (end - start)
+            return t.pBarAbs[index] + ratio * (t.pBarAbs[index + 1] - t.pBarAbs[index])
+        }
+        return null
+    }
+
     /** Höyryn entalpia kylläistilassa (kJ/kg). */
     fun saturatedVaporEnthalpy(fluid: String, pBarAbs: Double): Double {
         val t = table(fluid)

@@ -1,9 +1,8 @@
 package fi.remonttireitti.r1.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -13,50 +12,68 @@ import androidx.compose.ui.unit.sp
 /**
  * Sovelluksen värit.
  *
- * Värit on haettu bc-smartappin verkkosovelluksen teemasta, jotta tabletti
- * ja työpöytä näyttävät samalta:
+ * Värit ovat samat kuin R1 Mittari PC -sovelluksessa, jotta tabletti ja
+ * mittausasema näyttävät samalta:
  *
- *   --bg-page: #e2e8f0   --bg-surface: #ffffff   --bg-muted: #f1f5f9
- *   --border: #b8c5d6   --text: #0f172a         --primary: #2563eb
+ *   --bg-page: #10161B   --bg-surface: #191F25   --border: #343D46
+ *   --text: #E5EBEF      --muted: #9BAAB6        --accent: #176D83
  */
 object R1Colors {
-    val BgPage = Color(0xFFE2E8F0)
-    val BgSurface = Color(0xFFFFFFFF)
-    val BgMuted = Color(0xFFF1F5F9)
-    val BgSubtle = Color(0xFFE8EEF5)
-    val BgInset = Color(0xFFDDE4EE)
+    /** Ikkunan tausta. */
+    val BgPage = Color(0xFF10161B)
 
-    val Border = Color(0xFFB8C5D6)
-    val BorderStrong = Color(0xFF94A3B8)
+    /** Paneelien tausta. */
+    val BgSurface = Color(0xFF191F25)
 
-    val Text = Color(0xFF0F172A)
-    val TextSecondary = Color(0xFF1E293B)
-    val TextMuted = Color(0xFF475569)
-    val TextSubtle = Color(0xFF64748B)
+    /** Upotettu alue (kortit, syöttökentät). */
+    val BgMuted = Color(0xFF141A20)
 
-    val Primary = Color(0xFF2563EB)
-    val PrimaryHover = Color(0xFF1D4ED8)
+    /** Hieman vaaleampi pinta. */
+    val BgSubtle = Color(0xFF1E262E)
 
-    val Success = Color(0xFF15803D)
-    val Warning = Color(0xFFC2410C)
-    val Danger = Color(0xFFDC2626)
+    /** Syvimmät upotukset. */
+    val BgInset = Color(0xFF0C1014)
+
+    val Border = Color(0xFF343D46)
+    val BorderStrong = Color(0xFF48545D)
+
+    val Text = Color(0xFFE5EBEF)
+    val TextSecondary = Color(0xFFCFD8DE)
+    val TextMuted = Color(0xFF9BAAB6)
+    val TextSubtle = Color(0xFF8DA0AD)
+
+    /** Tehosväri: sama turkoosi kuin PC-sovelluksessa. */
+    val Primary = Color(0xFF176D83)
+    val PrimaryHover = Color(0xFF1E8499)
+    val PrimaryText = Color(0xFF65B8AA)
+
+    val Success = Color(0xFF65B8AA)
+    val Warning = Color(0xFFD3A176)
+    val Danger = Color(0xFFD65B55)
 
     /** Tilojen taustavärit ("pillerit"). */
-    val OkBg = Color(0xFFE7F6EC)
-    val WarnBg = Color(0xFFFDF1DC)
-    val BadBg = Color(0xFFFDECEC)
+    val OkBg = Color(0xFF17302B)
+    val WarnBg = Color(0xFF33291C)
+    val BadBg = Color(0xFF3A2220)
 
-    /** Tumma otsikko- ja navigointialue. */
-    val Header = Color(0xFF12263F)
-    val HeaderSub = Color(0xFF9DB4CE)
-    val HeaderText = Color(0xFFFFFFFF)
-    val HeaderTextSoft = Color(0xFFCBD5E1)
-    val HeaderSurface = Color(0xFF1B3355)
+    /** Yläreunan tumma alue. */
+    val Header = Color(0xFF0B0F13)
+    val HeaderSub = Color(0xFF8DA0AD)
+    val HeaderText = Color(0xFFE5EBEF)
+    val HeaderTextSoft = Color(0xFFCFD8DE)
+    val HeaderSurface = Color(0xFF191F25)
+
+    /** Piirikaavion paperi ja piirrosvärit (vaalea alue). */
+    val Paper = Color(0xFFFBFAF7)
+    val PaperBorder = Color(0xFF48545D)
+    val Ink = Color(0xFF24343C)
+    val InkMuted = Color(0xFF6A767C)
+    val InkLine = Color(0xFFCBD2D6)
 
     /** Kylmäpiirin värit (kaavion osalta). */
-    val Suction = Color(0xFF2563EB)
-    val Discharge = Color(0xFFDC2626)
-    val Liquid = Color(0xFF0D9488)
+    val Suction = Color(0xFF3D6F8A)
+    val Discharge = Color(0xFF8F4D3A)
+    val Liquid = Color(0xFF8A6A32)
     val Neutral = Color(0xFF64748B)
 }
 
@@ -113,11 +130,11 @@ private val R1Typography = Typography(
     ),
 )
 
-private val R1ColorScheme = lightColorScheme(
+private val R1ColorScheme = darkColorScheme(
     primary = R1Colors.Primary,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDBEAFE),
-    onPrimaryContainer = R1Colors.PrimaryHover,
+    primaryContainer = Color(0xFF13414F),
+    onPrimaryContainer = R1Colors.PrimaryText,
     secondary = R1Colors.TextSecondary,
     onSecondary = Color.White,
     background = R1Colors.BgPage,
@@ -135,8 +152,8 @@ private val R1ColorScheme = lightColorScheme(
 /**
  * Sovelluksen teema.
  *
- * Tablettia käytetään hyvin valossa ympäristössä, joten käytetään aina
- * kirkasta teemaa – sama kuin bc-smartappin verkko-UI.
+ * Värit ja typografia ovat samat kuin R1 Mittari PC -sovelluksessa, jotta
+ * tabletti ja mittausasema näyttävät samalta.
  */
 @Composable
 fun R1Theme(content: @Composable () -> Unit) {

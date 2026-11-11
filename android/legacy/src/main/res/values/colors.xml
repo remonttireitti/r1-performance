@@ -2,37 +2,38 @@
 <!--
     R1 Mittari -legacyversion värit (Galaxy Tab 3, Android 4.4).
 
-    Yksityinen väripaletti: tumma sininen otsikko, vaalea tausta ja
-    valkoiset kortit, joissa mittauksen luvut erottuvat selvästi.
+    Sama tumma paletti kuin R1 Mittari PC -sovelluksessa, jotta vanha tabletti
+    ja mittausasema näyttävät samalta: tausta #10161B, paneeli #191F25,
+    reunus #343D46, teksti #E5EBEF ja korostus #176D83.
 -->
 <resources>
     <!-- Taustat -->
-    <color name="r1_bg">#EEF2F7</color>
-    <color name="r1_surface">#FFFFFF</color>
-    <color name="r1_surface_alt">#F8FAFC</color>
-    <color name="r1_border">#D9E1EC</color>
+    <color name="r1_bg">#10161B</color>
+    <color name="r1_surface">#191F25</color>
+    <color name="r1_surface_alt">#141A20</color>
+    <color name="r1_border">#343D46</color>
 
     <!-- Otsikko -->
-    <color name="r1_header">#12263F</color>
-    <color name="r1_header_sub">#9DB4CE</color>
+    <color name="r1_header">#0B0F13</color>
+    <color name="r1_header_sub">#8DA0AD</color>
 
     <!-- Korostus -->
-    <color name="r1_primary">#1D63D6</color>
-    <color name="r1_primary_dark">#154AA6</color>
-    <color name="r1_accent">#0EA5A5</color>
+    <color name="r1_primary">#176D83</color>
+    <color name="r1_primary_dark">#15647A</color>
+    <color name="r1_accent">#65B8AA</color>
 
     <!-- Tekstit -->
-    <color name="r1_text">#0F172A</color>
-    <color name="r1_text_muted">#5A6B80</color>
-    <color name="r1_text_subtle">#8A99AC</color>
+    <color name="r1_text">#E5EBEF</color>
+    <color name="r1_text_muted">#9BAAB6</color>
+    <color name="r1_text_subtle">#8DA0AD</color>
     <color name="r1_text_on_dark">#FFFFFF</color>
 
     <!-- Tilat -->
-    <color name="r1_ok">#15803D</color>
-    <color name="r1_ok_bg">#E7F6EC</color>
-    <color name="r1_warn">#B45309</color>
-    <color name="r1_warn_bg">#FDF1DC</color>
-    <color name="r1_bad">#C62828</color>
-    <color name="r1_bad_bg">#FDECEC</color>
-    <color name="r1_neutral_bg">#EEF2F7</color>
+    <color name="r1_ok">#65B8AA</color>
+    <color name="r1_ok_bg">#17302B</color>
+    <color name="r1_warn">#D3A176</color>
+    <color name="r1_warn_bg">#33291C</color>
+    <color name="r1_bad">#D65B55</color>
+    <color name="r1_bad_bg">#3A2220</color>
+    <color name="r1_neutral_bg">#191F25</color>
 </resources>

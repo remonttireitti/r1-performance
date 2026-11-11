@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -69,33 +70,12 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** Sovelluksen näkymät (sivupalkin valikot). */
-enum class AppTab(val label: String) {
-    /** Mittaus: COP, tehot, kylmäaine ja varoitukset. */
-    Measurement("Mittaus"),
-
-    /** Anturit: kanavat, roolit ja ilmanvirtauksen mittauskohta. */
-    Sensors("Anturit"),
-
-    /** Kylmäaine: vaaka, lisäykset ja talteenotot. */
-    Charge("Kylmäaine"),
-
-    /** Raportit: tyhjennys ja tiiveyskoe. */
-    Reports("Raportit"),
-
-    /** Yhteydet: Testo Smart, mittasalkku ja synkki. */
-    Connections("Yhteydet"),
-
-    /** Asetukset: kylmäaine, laitetyyppi ja syöttö. */
-    Settings("Asetukset"),
-}
-
 /**
  * Tablet-sovelluksen päänäkymä.
  *
- * Rakenne jäljittelee bc-smartappin verkko-UI:tä: vasemmalla navigointi,
- * oikealla sisältö paneeleina. Jokainen osa-alue on omassa näkymässään, jotta
- * mittausnäkymä pysyy siistinä eikä anturilukemat heilu koko ajan.
+ * Rakenne on sama kuin R1 Mittari PC -sovelluksessa: yläreuna, välilehdet
+ * (MITTAUS, ASETUKSET), mittausnäkymä (piirikaavio, laskentatulokset,
+ * arvio ja trendi) sekä alapalkki.
  */
 @Composable
 fun R1AppScreen(
@@ -130,197 +110,171 @@ fun R1AppScreen(
     }
 
     var tab by remember { mutableStateOf(AppTab.Measurement) }
+    var settingsTab by remember { mutableStateOf(SettingsTab.Connections) }
 
-    Row(modifier = Modifier.fillMaxSize().background(R1Colors.BgPage)) {
-        Sidebar(state = state, tab = tab, onTabChange = { tab = it }, onLogout = onLogout)
-        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            TopBar(state = state, tab = tab)
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                when (tab) {
-                    AppTab.Measurement -> {
-                        MeasurementPanel(
+    Column(modifier = Modifier.fillMaxSize().background(R1Colors.BgPage)) {
+        PcHeader(state = state)
+        PcTabStrip(selected = tab, onSelect = { tab = it })
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            when (tab) {
+                AppTab.Measurement -> MeasurementView(
+                    state = state,
+                    onStart = onStartMeasurement,
+                    onStop = onStopMeasurement,
+                )
+                AppTab.Settings -> {
+                    SettingsTabStrip(selected = settingsTab, onSelect = { settingsTab = it })
+                    when (settingsTab) {
+                        SettingsTab.Connections -> ConnectionPanel(
                             state = state,
-                            onStart = onStartMeasurement,
-                            onStop = onStopMeasurement,
+                            onTestoHostChange = onTestoHostChange,
                         )
-                        // Käyrä heti mittaripaneelin alle - sama näkymä kuin
-                        // bc-smartappin verkko-UI:ssa (mittarit + kaavio).
-                        TrendChartCard(history = state.history)
+                        SettingsTab.Sensors -> ProbePanel(
+                            state = state,
+                            onChannelRoleChange = onChannelRoleChange,
+                            onAirDuctChange = onAirDuctChange,
+                        )
+                        SettingsTab.Measurement -> {
+                            ConfigPanel(
+                                state = state,
+                                onRefrigerantChange = onRefrigerantChange,
+                                onDeviceTypeChange = onDeviceTypeChange,
+                                onSupplyPhaseChange = onSupplyPhaseChange,
+                            )
+                            ElectricalPanel(
+                                state = state,
+                                onElectricalSourceChange = onElectricalSourceChange,
+                                onManualPowerChange = onManualPowerChange,
+                                onReferenceCopChange = onReferenceCopChange,
+                            )
+                        }
+                        SettingsTab.Charge -> ChargePanel(
+                            state = state,
+                            onScaleWeightChange = onScaleWeightChange,
+                            onScaleZeroChange = onScaleZeroChange,
+                            onChargeChange = onChargeChange,
+                        )
+                        SettingsTab.Reports -> ReportPanel(
+                            state = state,
+                            onKindChange = onReportKindChange,
+                            onConfigChange = onReportConfigChange,
+                            onStart = onStartReport,
+                            onStop = onStopReport,
+                            onSave = onSaveReport,
+                            onDelete = onDeleteReport,
+                            onExport = onExportReport,
+                        )
+                        SettingsTab.User -> DeviceInfoCard(state = state, onSwitchUser = onLogout)
                     }
-                    AppTab.Sensors -> ProbePanel(
-                        state = state,
-                        onChannelRoleChange = onChannelRoleChange,
-                        onAirDuctChange = onAirDuctChange,
-                    )
-                    AppTab.Charge -> ChargePanel(
-                        state = state,
-                        onScaleWeightChange = onScaleWeightChange,
-                        onScaleZeroChange = onScaleZeroChange,
-                        onChargeChange = onChargeChange,
-                    )
-                    AppTab.Reports -> ReportPanel(
-                        state = state,
-                        onKindChange = onReportKindChange,
-                        onConfigChange = onReportConfigChange,
-                        onStart = onStartReport,
-                        onStop = onStopReport,
-                        onSave = onSaveReport,
-                        onDelete = onDeleteReport,
-                        onExport = onExportReport,
-                    )
-                    AppTab.Connections -> ConnectionPanel(
-                        state = state,
-                        onTestoHostChange = onTestoHostChange,
-                    )
-                    AppTab.Settings -> {
-                        ConfigPanel(
-                            state = state,
-                            onRefrigerantChange = onRefrigerantChange,
-                            onDeviceTypeChange = onDeviceTypeChange,
-                            onSupplyPhaseChange = onSupplyPhaseChange,
-                        )
-                        ElectricalPanel(
-                            state = state,
-                            onElectricalSourceChange = onElectricalSourceChange,
-                            onManualPowerChange = onManualPowerChange,
-                            onReferenceCopChange = onReferenceCopChange,
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        PcStatusBar(state = state)
+    }
+}
+
+/**
+ * Mittausnäkymä.
+ *
+ * Piirikaavio ja laskentatulokset rinnakkain (leveällä näytöllä allekkain),
+ * alla arvio, trendi ja mittausnapit.
+ *
+ * @param state sovelluksen tila
+ * @param onStart mittauksen aloitus
+ * @param onStop mittauksen lopetus
+ */
+@Composable
+private fun MeasurementView(
+    state: AppState,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val wide = maxWidth >= 720.dp
+        if (wide) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SchematicPanel(state = state, modifier = Modifier.weight(1f))
+                ResultsPanel(state = state, modifier = Modifier.width(300.dp))
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SchematicPanel(state = state)
+                ResultsPanel(state = state)
+            }
+        }
+    }
+
+    DiagnosticsPanel(assessments = state.assessments)
+
+    MeasurementActions(state = state, onStart = onStart, onStop = onStop)
+
+    TrendChartCard(history = state.history)
+}
+
+/**
+ * Mittauksen käynnistys ja pysäytys sekä laskennan varoitukset.
+ *
+ * @param state sovelluksen tila
+ * @param onStart mittauksen aloitus
+ * @param onStop mittauksen lopetus
+ */
+@Composable
+private fun MeasurementActions(
+    state: AppState,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+) {
+    PanelCard(title = "Mittaus") {
+        if (state.measuring && !state.hasSensorData) {
+            Text(
+                "Ei anturidataa - Testo Smart -yhteyttä ei ole. Mittaus käynnissä, " +
+                    "mutta arvot eivät päivity.",
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.Warning,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Button(
+                onClick = if (state.measuring) onStop else onStart,
+                shape = RoundedCornerShape(6.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (state.measuring) R1Colors.Danger else R1Colors.Primary,
+                ),
+                modifier = Modifier.height(42.dp),
+            ) {
+                Text(if (state.measuring) "Pysäytä mittaus" else "Aloita mittaus")
+            }
+
+            state.cop?.warnings?.takeIf { it.isNotEmpty() }?.let { warnings ->
+                Column(modifier = Modifier.weight(1f)) {
+                    warnings.take(3).forEach { warning ->
+                        Text(
+                            "• $warning",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = R1Colors.Warning,
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
 }
 
-/**
- * Yläreuna: näkymän nimi ja nopea tilayhteenveto.
- *
- * Palkki pysyy paikallaan, joten mittauksen tila on aina näkyvissä
- * riippumatta siitä, mikä näkymä on auki.
- */
-@Composable
-private fun TopBar(state: AppState, tab: AppTab) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(R1Colors.BgSurface)
-            .border(1.dp, R1Colors.Border)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                tab.label,
-                style = MaterialTheme.typography.titleLarge,
-                color = R1Colors.Text,
-            )
-            Text(
-                "R1 Mittari · kylmäpiirin suorituskyky",
-                style = MaterialTheme.typography.bodySmall,
-                color = R1Colors.TextMuted,
-            )
-        }
-        StatusChip(
-            label = if (state.measuring) "Mittaus käynnissä" else "Ei mittausta",
-            ok = state.measuring,
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        StatusChip(
-            label = "Testo · ${state.testoStatusText}",
-            ok = state.testoConnected,
-        )
-    }
-}
-
-/** Pieni tila-"pilleri" yläreunassa. */
-@Composable
-private fun StatusChip(label: String, ok: Boolean) {
-    val bg = if (ok) R1Colors.OkBg else R1Colors.BgMuted
-    val fg = if (ok) R1Colors.Success else R1Colors.TextMuted
-    Text(
-        label,
-        style = MaterialTheme.typography.labelSmall,
-        color = fg,
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    )
-}
-
-/** Vasen navigointipalkki. */
-@Composable
-private fun Sidebar(
-    state: AppState,
-    tab: AppTab,
-    onTabChange: (AppTab) -> Unit,
-    onLogout: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .width(230.dp)
-            .fillMaxHeight()
-            .background(R1Colors.Header)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            "R1 Mittari",
-            style = MaterialTheme.typography.titleLarge,
-            color = R1Colors.HeaderText,
-        )
-        Text(
-            "Kylmäpiirin suorituskyky",
-            style = MaterialTheme.typography.bodySmall,
-            color = R1Colors.HeaderSub,
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        AppTab.entries.forEach { entry ->
-            SidebarItem(
-                label = entry.label,
-                active = entry == tab,
-                onClick = { onTabChange(entry) },
-            )
-        }
-
-        Spacer(modifier = Modifier.weight(1f))
-
-        DeviceInfoCard(state = state, onSwitchUser = onLogout)
-    }
-}
-
-/** Navigointiin kuuluva rivi. */
-@Composable
-private fun SidebarItem(
-    label: String,
-    active: Boolean = false,
-    onClick: () -> Unit = {},
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) R1Colors.Primary else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (active) R1Colors.HeaderText else R1Colors.HeaderTextSoft,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-        )
-    }
-}
 
 /**
  * Laitteen tunnukset ja käyttäjähallinta.
@@ -712,206 +666,6 @@ private fun ConnectionTile(
                     style = MaterialTheme.typography.bodySmall,
                     color = R1Colors.TextSubtle,
                 )
-            }
-        }
-    }
-}
-
-/** Mittauksen ohjaus ja COP-lukema. */
-@Composable
-private fun MeasurementPanel(
-    state: AppState,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
-) {
-    PanelCard(title = "Mittaus") {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            KpiTile(
-                label = "COP",
-                value = state.cop?.cop?.let { formatNumber(it, 2) } ?: "—",
-                unit = "",
-                accent = copAccent(state.cop?.cop),
-                modifier = Modifier.weight(1f),
-            )
-            KpiTile(
-                label = "Kylmäteho",
-                value = state.cop?.coolingCapacityKw?.let { formatNumber(it, 2) } ?: "—",
-                unit = "kW",
-                modifier = Modifier.weight(1f),
-            )
-            KpiTile(
-                label = "Sähköteho",
-                value = state.cop?.electricalPowerKw?.let { formatNumber(it, 2) } ?: "—",
-                unit = "kW",
-                modifier = Modifier.weight(1f),
-            )
-            KpiTile(
-                label = "Ilmapuolen teho",
-                value = state.evapCapacityKw?.let { formatNumber(it, 2) } ?: "—",
-                unit = "kW",
-                modifier = Modifier.weight(1f),
-            )
-            KpiTile(
-                label = "Ilmapuolen COP",
-                value = state.sideCop?.let { formatNumber(it, 2) } ?: "—",
-                unit = "",
-                accent = copAccent(state.sideCop),
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            KpiTile(
-                label = "Lauhdutinpuolen teho",
-                value = state.condCapacityKw?.let { formatNumber(it, 2) } ?: "—",
-                unit = "kW",
-                modifier = Modifier.weight(1f),
-            )
-            KpiTile(
-                label = "Lauhduttimen lämmönluovutus",
-                value = state.condSideCop?.let { formatNumber(it, 2) } ?: "—",
-                unit = "",
-                modifier = Modifier.weight(1f),
-            )
-            KpiTile(
-                label = "Ilman kosteus",
-                value = airHumidity(state)?.let { formatNumber(it, 0) } ?: "—",
-                unit = "%",
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        // Näytetään käyttäjälle, miten tehot laskettiin.
-        val methods = listOfNotNull(
-            state.evapCapacityMethod?.let { "Höyrystin: $it" },
-            state.condCapacityMethod?.let { "Lauhdutin: $it" },
-        )
-        if (methods.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                methods.joinToString(" · "),
-                style = MaterialTheme.typography.labelSmall,
-                color = R1Colors.TextSubtle,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Mittaus käynnistyy myös ilman anturidataa - käyttäjälle kerrotaan,
-        // ettei arvot päivity.
-        if (state.measuring && !state.hasSensorData) {
-            Text(
-                "Ei anturidataa - Testo Smart -yhteyttä ei ole. Mittaus käynnissä, " +
-                    "mutta arvot eivät päivity.",
-                style = MaterialTheme.typography.bodySmall,
-                color = R1Colors.Warning,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Button(
-                onClick = if (state.measuring) onStop else onStart,
-                shape = RoundedCornerShape(6.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (state.measuring) R1Colors.Danger else R1Colors.Primary,
-                ),
-                modifier = Modifier.height(42.dp),
-            ) {
-                Text(if (state.measuring) "Pysäytä mittaus" else "Aloita mittaus")
-            }
-
-            state.cop?.warnings?.takeIf { it.isNotEmpty() }?.let { warnings ->
-                Column(modifier = Modifier.weight(1f)) {
-                    warnings.take(3).forEach { warning ->
-                        Text(
-                            "• $warning",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = R1Colors.Warning,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** COP-lukeman väri riippuen arvosta. */
-@Composable
-private fun copAccent(cop: Double?): Color = when {
-    cop == null -> R1Colors.TextMuted
-    cop < 2.0 -> R1Colors.Danger
-    cop < 3.0 -> R1Colors.Warning
-    else -> R1Colors.Success
-}
-
-/**
- * Ilman suhteellinen kosteus (%) näytettävässä muodossa.
- *
- * Käytetään ensin höyrystinpuolen sisään tuloa, sitten yleistä kosteusta ja
- * lopuksi lauhdutinpuolen sisään tuloa.
- */
-private fun airHumidity(state: AppState): Double? =
-    state.sensors.evapAirInHumidityPct
-        ?: state.sensors.humidityPct
-        ?: state.sensors.condAirInHumidityPct
-
-/** KPI-tiili. */
-@Composable
-private fun KpiTile(
-    label: String,
-    value: String,
-    unit: String,
-    modifier: Modifier = Modifier,
-    accent: Color = R1Colors.Text,
-) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = R1Colors.BgMuted),
-        border = androidx.compose.foundation.BorderStroke(1.dp, R1Colors.Border),
-        modifier = modifier,
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(accent),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = R1Colors.TextSubtle,
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        value,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = accent,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    if (unit.isNotEmpty()) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            unit,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = R1Colors.TextSubtle,
-                            modifier = Modifier.padding(bottom = 3.dp),
-                        )
-                    }
-                }
             }
         }
     }

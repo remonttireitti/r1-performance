@@ -1,0 +1,311 @@
+package fi.remonttireitti.r1.measurement
+
+import fi.remonttireitti.r1.cop.RefrigerantProperties
+import java.util.Locale
+
+/**
+ * Arvon tarkkuusaste.
+ *
+ * Sama jaottelu kuin R1 Mittari PC -sovelluksessa.
+ */
+enum class AssessmentLevel {
+    /** Vertailuarvo (ei hälytystä). */
+    Reference,
+
+    /** Tieto (esimerkiksi käsinarvojen käyttö). */
+    Note,
+
+    /** Rajoitus (mittaus ei riitä arvioon). */
+    Limitation,
+
+    /** Huomio (arvo poikkeaa vertailusta). */
+    Warning,
+}
+
+/**
+ * Yksi arvio tai diagnoosivihje.
+ *
+ * @param level tarkkuusaste
+ * @param title otsikko
+ * @param explanation selitys
+ */
+data class Assessment(
+    val level: AssessmentLevel,
+    val title: String,
+    val explanation: String,
+) {
+    /** Tason näyttönimi. */
+    val severity: String
+        get() = when (level) {
+            AssessmentLevel.Warning -> "HUOMIO"
+            AssessmentLevel.Limitation -> "RAJAUS"
+            AssessmentLevel.Note -> "TIETO"
+            AssessmentLevel.Reference -> "VERTAILU"
+        }
+
+    /** Korostusväri (sama kuin PC-sovelluksessa). */
+    val accent: String
+        get() = when (level) {
+            AssessmentLevel.Warning -> "#D3A176"
+            AssessmentLevel.Limitation -> "#92A4B1"
+            AssessmentLevel.Note -> "#94BEB3"
+            AssessmentLevel.Reference -> "#7CA99C"
+        }
+}
+
+/**
+ * Arvioinnin lähtöarvot.
+ *
+ * @param fluid kylmäaine
+ * @param expansion paisuntaventtiilin tyyppi ("txv" tai "eev")
+ * @param electricalEnabled onko sähkömittaus käytössä
+ * @param manualRoleCount käsinarvojen määrä analyysissä
+ * @param compressorKnown onko kompressorin tiedot tiedossa
+ * @param lowPressureBarG matalapaine (bar(g))
+ * @param highPressureBarG korkeapaine (bar(g))
+ * @param suctionTempC imukaasun lämpötila (C)
+ * @param dischargeTempC kuumakaasun lämpötila (C)
+ * @param liquidTempC nestelinjan lämpötila (C)
+ * @param evapSaturationC höyrystyminen (C)
+ * @param condSaturationC lauhtuminen (C)
+ * @param superheatK tulistus (K)
+ * @param subcoolingK alijäähdytys (K)
+ * @param cop laskettu COP
+ * @param electricalPowerW sähköteho (W)
+ */
+data class AssessmentInput(
+    val fluid: String = "R410A",
+    val expansion: String = "txv",
+    val electricalEnabled: Boolean = true,
+    val manualRoleCount: Int = 0,
+    val compressorKnown: Boolean = false,
+    val lowPressureBarG: Double? = null,
+    val highPressureBarG: Double? = null,
+    val suctionTempC: Double? = null,
+    val dischargeTempC: Double? = null,
+    val liquidTempC: Double? = null,
+    val evapSaturationC: Double? = null,
+    val condSaturationC: Double? = null,
+    val superheatK: Double? = null,
+    val subcoolingK: Double? = null,
+    val cop: Double? = null,
+    val electricalPowerW: Double? = null,
+)
+
+/**
+ * Arvio- ja diagnoosilogiikka.
+ *
+ * Sama logiikka kuin R1 Mittari PC -sovelluksessa: seulontasääntöjä, ei
+ * valmistajan säätö- tai täyttöohjetta eikä viallisen osan diagnoosia.
+ */
+object AssessmentEngine {
+
+    /** Ilmakehän paine (bar). */
+    private const val ATMOSPHERE = 1.01325
+
+    /**
+     * Muodostaa arviot mittauksen perusteella.
+     *
+     * @param input arvioinnin lähtöarvot
+     * @param properties kylmäaineen termodynamiikka
+     * @return enintään kuusi arviota, vakavin ensin
+     */
+    fun evaluate(input: AssessmentInput, properties: RefrigerantProperties): List<Assessment> {
+        val result = mutableListOf<Assessment>()
+
+        val required = listOf(
+            "p_low_barg" to "imupaine",
+            "p_high_barg" to "korkeapaine",
+            "t_suction_c" to "imukaasu",
+            "t_discharge_c" to "kuumakaasu",
+            "t_liquid_c" to "nestelinja",
+        )
+        val missing = required
+            .filter { (key, _) ->
+                when (key) {
+                    "p_low_barg" -> input.lowPressureBarG == null
+                    "p_high_barg" -> input.highPressureBarG == null
+                    "t_suction_c" -> input.suctionTempC == null
+                    "t_discharge_c" -> input.dischargeTempC == null
+                    else -> input.liquidTempC == null
+                }
+            }
+            .map { it.second }
+
+        if (missing.isNotEmpty()) {
+            result.add(
+                Assessment(
+                    AssessmentLevel.Limitation,
+                    "Arvio on osittainen",
+                    "Puuttuu: " + missing.joinToString(", ") +
+                        ". Puuttuvaa lukemaa ei korvata nollalla eikä sen perusteella " +
+                        "tehdä vikapäätelmää.",
+                ),
+            )
+        }
+
+        if ((input.lowPressureBarG != null && input.evapSaturationC == null) ||
+            (input.highPressureBarG != null && input.condSaturationC == null)
+        ) {
+            result.add(
+                Assessment(
+                    AssessmentLevel.Warning,
+                    "Kyllästyslämpö ei voida laskea",
+                    "Paine on kylmäaineen taulukkoalueen ulkopuolella tai kylmäaine puuttuu. " +
+                        "Tarkista valinta ja bar(g)/bar(a); arvoa ei ekstrapoloida.",
+                ),
+            )
+        }
+
+        if (input.manualRoleCount > 0) {
+            result.add(
+                Assessment(
+                    AssessmentLevel.Note,
+                    "Analyysissä ${input.manualRoleCount} käsinarvoa",
+                    "Käsinarvot täydentävät vain puuttuvia anturiarvoja. Ne ovat tämän " +
+                        "käynnistyskerran analyysiarvoja, eivät todiste anturiyhteydestä eikä " +
+                        "niitä lähetetä anturidatana.",
+                ),
+            )
+        }
+
+        input.superheatK?.let { superheat ->
+            val eev = input.expansion == "eev"
+            val low = if (eev) 2.0 else 4.0
+            val high = if (eev) 8.0 else 12.0
+            val outside = superheat < low || superheat > high
+            val explanation = if (superheat < 0) {
+                "Negatiivinen laskennallinen tulistus: tarkista kylmäaine, paine ja " +
+                    "anturin mittauspaikka. Lukema ei yksin osoita venttiilivikaa."
+            } else {
+                "Yleinen vertailu ${f(low)}–${f(high)} K, ei säätöohje. " +
+                    if (outside) {
+                        "Arvo poikkeaa vertailusta: tarkista kuorma, anturipaikat ja " +
+                            "valmistajan tavoite."
+                    } else {
+                        "Arvo on vertailualueella; varmista silti valmistajan tavoite ja " +
+                            "käyttötila."
+                    }
+            }
+            result.add(
+                Assessment(
+                    if (outside) AssessmentLevel.Warning else AssessmentLevel.Reference,
+                    "Tulistus ${f(superheat)} K · ${if (eev) "EEV" else "TXV"}",
+                    explanation,
+                ),
+            )
+        }
+
+        input.subcoolingK?.let { subcooling ->
+            val outside = subcooling < 3 || subcooling > 10
+            val explanation = if (subcooling < 0) {
+                "Negatiivinen alijäähdytys: tarkista nestelinjan mittauspaikka, " +
+                    "kylmäaine ja paine. Tulos ei yksin osoita kylmäainevajetta."
+            } else {
+                "Yleinen tarkistusalue 3–10 K, ei täyttöohje. " +
+                    if (outside) {
+                        "Vertaa valmistajan tavoitearvoon ja käyttöolosuhteisiin."
+                    } else {
+                        "Arvo on vertailualueella; tämä ei yksin varmista oikeaa " +
+                            "kylmäainetäyttöä."
+                    }
+            }
+            result.add(
+                Assessment(
+                    if (outside) AssessmentLevel.Warning else AssessmentLevel.Reference,
+                    "Alijäähdytys ${f(subcooling)} K",
+                    explanation,
+                ),
+            )
+        }
+
+        val low = input.lowPressureBarG
+        val high = input.highPressureBarG
+        if (low != null && high != null && low + ATMOSPHERE > 0) {
+            val ratio = (high + ATMOSPHERE) / (low + ATMOSPHERE)
+            val range = ratioRange(input.fluid, properties)
+            val outside = ratio < 1.15 ||
+                (range != null && (ratio < range.first * 0.8 || ratio > range.second * 1.15))
+            val explanation = if (ratio < 1.15) {
+                "Paine-ero on pieni: kompressori voi olla pysähtynyt tai järjestelmä " +
+                    "tasaantumassa. Tarkista käyntitila ennen vian arviointia."
+            } else if (range != null) {
+                "${input.fluid}:n suuntaa-antava vertailu ${f(range.first)}–${f(range.second)} " +
+                    "(höyrystyminen 0–7 °C, lauhtuminen 35–55 °C). Käyttötila ja kuorma " +
+                    "vaikuttavat."
+            } else {
+                "Painesuhde käyttää absoluuttipaineita. Kylmäaineelle ei ole tämän " +
+                    "käyttöalueen vertailua."
+            }
+            result.add(
+                Assessment(
+                    if (outside) AssessmentLevel.Warning else AssessmentLevel.Reference,
+                    "Painesuhde ${f(ratio)}",
+                    explanation,
+                ),
+            )
+        }
+
+        if (input.electricalEnabled && input.cop == null) {
+            val reason = when {
+                input.electricalPowerW == null || input.electricalPowerW <= 50 ->
+                    "Sähköteho puuttuu tai kuorma on liian pieni luotettavaan COP-arvioon."
+                !input.compressorKnown ->
+                    "Projektin kompressori- ja suoritusarvot puuttuvat."
+                else ->
+                    "Lämpötehon laskentaan tarvittavat mittaukset tai kompressorin " +
+                        "suoritusarvot puuttuvat."
+            }
+            result.add(
+                Assessment(
+                    AssessmentLevel.Limitation,
+                    "COP ei ole arvioitavissa",
+                    reason + " Puuttuva COP ei tarkoita nollahyötysuhdetta.",
+                ),
+            )
+        }
+
+        if (result.isEmpty()) {
+            result.add(
+                Assessment(
+                    AssessmentLevel.Limitation,
+                    "Ei riittävästi vertailutietoja",
+                    "Tarkista mittauspisteet, projektin kylmäaine ja laitteen käyttötila.",
+                ),
+            )
+        }
+
+        return result.sortedByDescending { it.level.ordinal }.take(6)
+    }
+
+    /**
+     * Kylmäaineelle suuntaa-antava painesuhteen vaihteluväli.
+     *
+     * Lasketaan höyrystymislämpöjen 0–7 °C ja lauhtumislämpöjen 35–55 °C
+     * kautta, kuten PC-sovelluksessa.
+     *
+     * @param fluid kylmäaine
+     * @param properties kylmäaineen termodynamiikka
+     */
+    private fun ratioRange(fluid: String, properties: RefrigerantProperties): Pair<Double, Double>? {
+        val ratios = mutableListOf<Double>()
+        for (evap in listOf(0.0, 3.0, 5.0, 7.0)) {
+            for (cond in listOf(35.0, 40.0, 45.0, 50.0, 55.0)) {
+                val low = properties.saturationPressureForTemperature(fluid, evap, bubble = false)
+                val high = properties.saturationPressureForTemperature(fluid, cond, bubble = true)
+                if (low == null || high == null || low <= 0) continue
+                ratios.add(high / low)
+            }
+        }
+        if (ratios.isEmpty()) return null
+        return ratios.min() to ratios.max()
+    }
+
+    /**
+     * Muotoilee luvun suomalaisella desimaalipilkulla.
+     *
+     * @param value arvo
+     */
+    private fun f(value: Double): String =
+        String.format(Locale("fi", "FI"), "%.1f", if (value.isFinite()) value else 0.0)
+}

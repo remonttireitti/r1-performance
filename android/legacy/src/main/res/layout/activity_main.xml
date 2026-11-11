@@ -40,7 +40,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="R1 Mittari"
+                android:text="R1 MITTARI"
                 android:textColor="@color/r1_text_on_dark"
                 android:textSize="22sp"
                 android:textStyle="bold" />
@@ -48,7 +48,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Kylmäpiirin suorituskyky ja palveluraportit"
+                android:text="MITTAUSASEMA / 1.0"
                 android:textColor="@color/r1_header_sub"
                 android:textSize="12sp" />
         </LinearLayout>
