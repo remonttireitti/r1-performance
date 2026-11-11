@@ -362,17 +362,15 @@ fun SchematicPanel(state: AppState, modifier: Modifier = Modifier) {
 fun schematicInput(state: AppState): SchematicInput {
     val sensors = state.sensors
     val cop = state.cop
+    // Liousten lämpötilat näkyvät kaavion puolipaneeleissa, joten ne eivät
+    // ole enää erillisiä anturitunnisteita.
     val probes = listOf(
         SchematicProbe("IMUPAINE", null, SchematicAnchor.SUCTION),
         SchematicProbe("IMUKAASU", sensors.tSuctionC, SchematicAnchor.SUCTION),
         SchematicProbe("KUUMAKAASU", sensors.tDischargeC, SchematicAnchor.DISCHARGE),
         SchematicProbe("NESTELINJA", sensors.tLiquidC, SchematicAnchor.LIQUID),
-        SchematicProbe("HÖYRYSTIN ILMA SISÄÄN", sensors.evapAirInC, SchematicAnchor.EVAPORATOR),
-        SchematicProbe("HÖYRYSTIN ILMA ULOS", sensors.evapAirOutC, SchematicAnchor.EVAPORATOR),
-        SchematicProbe("LAUHDUTIN ILMA SISÄÄN", sensors.condAirInC, SchematicAnchor.CONDENSER),
-        SchematicProbe("LAUHDUTIN ILMA ULOS", sensors.condAirOutC, SchematicAnchor.CONDENSER),
-        SchematicProbe("KENNON LÄMPÖTILA", sensors.tCoilC, SchematicAnchor.COMPRESSOR),
     )
+    val evapAir = state.deviceType != DeviceType.WaterToWater
     return SchematicInput(
         fluid = state.refrigerant,
         lowPressureBarG = sensors.pLowBarG,
@@ -383,8 +381,25 @@ fun schematicInput(state: AppState): SchematicInput {
         heatingKw = state.condCapacityKw,
         probes = probes,
         saturationAtGauge = state.saturationAtGauge,
-        evapSide = if (state.deviceType == DeviceType.WaterToWater) "water" else "air",
+        evapSide = if (evapAir) "air" else "water",
         condSide = "water",
+        evapPanel = SchematicSidePanel(
+            medium = if (evapAir) "air" else "water",
+            inValue = if (evapAir) sensors.evapAirInC else sensors.evapInC,
+            outValue = if (evapAir) sensors.evapAirOutC else sensors.evapOutC,
+            coilValue = sensors.tCoilC,
+            flowValue = if (evapAir) sensors.evapAirFlowM3h else sensors.evapWaterFlowLpm,
+            flowUnit = if (evapAir) "m³/h" else "l/min",
+            flowCaption = if (evapAir) "ILMAMÄÄRÄ" else "VIRTAAMA",
+        ),
+        condPanel = SchematicSidePanel(
+            medium = "water",
+            inValue = sensors.condInC,
+            outValue = sensors.condOutC,
+            flowValue = sensors.condWaterFlowLpm,
+            flowUnit = "l/min",
+            flowCaption = "VIRTAAMA",
+        ),
     )
 }
 

@@ -58,6 +58,27 @@ data class SchematicProbe(
 )
 
 /**
+ * Lämmönvaihtimen puolen mittausarvot.
+ *
+ * @param medium väliaine (water, glycol, brine, air)
+ * @param inValue tulo (lämpötila)
+ * @param outValue lähtö (lämpötila)
+ * @param coilValue kennon lämpötila
+ * @param flowValue virtaama
+ * @param flowUnit virtaaman yksikkö
+ * @param flowCaption virtaaman otsikko
+ */
+data class SchematicSidePanel(
+    val medium: String,
+    val inValue: Double?,
+    val outValue: Double?,
+    val coilValue: Double? = null,
+    val flowValue: Double? = null,
+    val flowUnit: String = "l/min",
+    val flowCaption: String = "VIRTAAMA",
+)
+
+/**
  * Piirikaavion syötteet.
  *
  * @param fluid kylmäaine
@@ -84,6 +105,10 @@ data class SchematicInput(
     val evapSide: String = "air",
     /** Lauhdutinpuolen väliaine (water, glycol, brine, air). */
     val condSide: String = "water",
+    /** Höyrystinpuolen mittausarvot (liouksen lämpötilat ja virtaama). */
+    val evapPanel: SchematicSidePanel? = null,
+    /** Lauhdutinpuolen mittausarvot (liouksen lämpötilat ja virtaama). */
+    val condPanel: SchematicSidePanel? = null,
 )
 
 /**
@@ -192,8 +217,76 @@ private fun DrawScope.drawSchematic(input: SchematicInput) {
     // Sähkömittari.
     electrical(input)
 
+    // Lämmönvaihtimien puolipaneelit: liousten lämpötilat ja virtaama.
+    input.evapPanel?.let { sidePanel(80.0, it) }
+    input.condPanel?.let { sidePanel(CondX + 218.0, it) }
+
     // Yläreunan teksti: kylmäaine ja yksiköt.
     text("${input.fluid} · bar(g) / °C", 502.0, 21.0, 11f, Muted, bold = true)
+}
+
+/**
+ * Piirtää lämmönvaihtimen puolen mittauspaneelin.
+ *
+ * Sama paikka ja mitat kuin PC-sovelluksessa ja verkkokäyttöliittymässä.
+ *
+ * @param x paneelin keskipiste
+ * @param panel puolen mittausarvot
+ */
+private fun DrawScope.sidePanel(x: Double, panel: SchematicSidePanel) {
+    val medium = when (panel.medium) {
+        "water" -> "VESI"
+        "glycol" -> "GLYKOLI"
+        "brine" -> "KERUULIUOS"
+        else -> "ILMA"
+    }
+    text(medium, x, 247.0, 10f, Muted, bold = true)
+    temperatureBox(x, "SISÄÄN", panel.inValue, 272.0)
+    temperatureBox(x, "ULOS", panel.outValue, 328.0)
+    text("KENNON LÄMPÖTILA", x, 418.0, 9.5f, Muted)
+    text(
+        panel.coilValue?.let { "${fmt(it, 1)} °C" } ?: "ei mitattu",
+        x,
+        434.0,
+        if (panel.coilValue == null) 10f else 14f,
+        if (panel.coilValue == null) Muted else Ink,
+        mono = true,
+    )
+    text(panel.flowCaption, x, 464.0, 8.5f, Muted)
+    text(
+        panel.flowValue?.let { "${fmt(it, if (panel.flowUnit == "m³/h") 0 else 1)} ${panel.flowUnit}" } ?: "ei mitattu",
+        x,
+        479.0,
+        if (panel.flowValue == null) 10f else 12f,
+        if (panel.flowValue == null) Muted else Ink,
+        mono = true,
+    )
+}
+
+/**
+ * Piirtää lämpötilalaatikon paneeliin.
+ *
+ * @param x laatikon keskipiste
+ * @param caption otsikko
+ * @param value lämpötila
+ * @param top laatikon yläreuna
+ */
+private fun DrawScope.temperatureBox(x: Double, caption: String, value: Double?, top: Double) {
+    drawRect(
+        color = Paper,
+        topLeft = Offset((x - 63).toFloat(), top.toFloat()),
+        size = Size(126f, 35f),
+        style = Stroke(width = 0.8f),
+    )
+    text(caption, x, top + 13.0, 9.5f, Muted)
+    text(
+        value?.let { "${fmt(it, 1)} °C" } ?: "ei mitattu",
+        x,
+        top + 29.0,
+        if (value == null) 10f else 14f,
+        if (value == null) Muted else Ink,
+        mono = true,
+    )
 }
 
 /**
@@ -345,7 +438,7 @@ private fun DrawScope.electrical(input: SchematicInput) {
     drawRect(
         color = Paper,
         topLeft = Offset((cx - 126).toFloat(), 378f),
-        size = Size(252f, 76f),
+        size = Size(252f, 92f),
         style = Stroke(width = 0.8f),
     )
     text("SÄHKÖ · ESP32 / PZEM", cx, 387.0, 11f, Muted, bold = true)
@@ -372,6 +465,14 @@ private fun DrawScope.electrical(input: SchematicInput) {
         434.0,
         11f,
         if (input.coolingKw == null) Muted else Ink,
+        mono = true,
+    )
+    text(
+        if (input.heatingKw != null) "Lämpöteho ${fmt(input.heatingKw, 2)} kW" else "Lämpöteho ei mitattu",
+        cx,
+        448.0,
+        11f,
+        if (input.heatingKw == null) Muted else Ink,
         mono = true,
     )
 }
