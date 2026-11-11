@@ -35,9 +35,9 @@ public sealed class Secrets {
     public bool UserRemoved {get;set;}
 }
 public sealed class Storage {
-    public string Root {get;}=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"R1 Mittari PC");
+    public string Root {get;}
     public static readonly JsonSerializerOptions Json=new(){PropertyNameCaseInsensitive=true,WriteIndented=true};
-    public Storage()=>Directory.CreateDirectory(Root);
+    public Storage(string? root=null){Root=root??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"R1 Mittari PC");Directory.CreateDirectory(Root);}
     public string HardwareId {
         get {
             var guid=Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Cryptography","MachineGuid",null)?.ToString();
@@ -49,10 +49,13 @@ public sealed class Storage {
     public Secrets LoadSecrets()=>File.Exists(Path.Combine(Root,"auth.dpapi")) ? JsonSerializer.Deserialize<Secrets>(Encoding.UTF8.GetString(Dpapi.Unprotect(File.ReadAllBytes(Path.Combine(Root,"auth.dpapi")))) ,Json) ?? new() : new();
     public void SaveSettings(Settings s)=>Atomic("settings.json",Encoding.UTF8.GetBytes(JsonSerializer.Serialize(s,Json)));
     public void SaveSecrets(Secrets s)=>Atomic("auth.dpapi",Dpapi.Protect(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(s))));
-    public List<Reading> LoadQueue()=>File.Exists(Path.Combine(Root,"pending.json")) ? JsonSerializer.Deserialize<List<Reading>>(File.ReadAllText(Path.Combine(Root,"pending.json")),Json) ?? new() : new();
+    /// Lähetysjono: näytteet ja niiden projektit.
+    ///
+    /// Vanha jono (ilman projektia) luetaan sellaisenaan, jottei kesken
+    /// olevaa mittausta menetettäisi päivityksen yhteydessä.
+    public List<PendingSample> LoadQueue()=>PendingQueueFile.Load(Path.Combine(Root,"pending.json"));
     public void WriteIngestDiagnostics(object report)=>Atomic("latest-ingest.json",Encoding.UTF8.GetBytes(JsonSerializer.Serialize(report,Json)));
-    public void SaveQueue(List<Reading> q)=>Atomic("pending.json",Encoding.UTF8.GetBytes(JsonSerializer.Serialize(q)));
-    public void Archive(Reading r)=>File.AppendAllText(Path.Combine(Root,"measurements-"+DateTime.Now.ToString("yyyy-MM-dd")+".jsonl"),JsonSerializer.Serialize(r)+Environment.NewLine,Encoding.UTF8);
+    public void SaveQueue(List<PendingSample> q)=>Atomic("pending.json",Encoding.UTF8.GetBytes(JsonSerializer.Serialize(q,Json)));    public void Archive(Reading r)=>File.AppendAllText(Path.Combine(Root,"measurements-"+DateTime.Now.ToString("yyyy-MM-dd")+".jsonl"),JsonSerializer.Serialize(r)+Environment.NewLine,Encoding.UTF8);
     private void Atomic(string name,byte[] bytes) {var path=Path.Combine(Root,name);File.WriteAllBytes(path+".tmp",bytes);File.Move(path+".tmp",path,true);}
 }
 // Native Windows DPAPI avoids a third-party secret-store dependency. Blobs are CurrentUser-bound.

@@ -75,6 +75,8 @@ public sealed class Thermo {
 }
 public record Input(Channel Channel, string Role, bool Fresh, double? DuctAreaM2=null);
 public record Reading(string sample_id, string recorded_at, Dictionary<string,double?> payload, Dictionary<string,double?> calculated);
+/// Lähetysjonossa oleva näyte: näyte ja sen projekti tallennushetkellä.
+public record PendingSample(string? ProjectId, Reading Reading);
 /// Anturin rooli pilvessä: mittausavain, johon anturin arvo tallentuu.
 public sealed record ProbeRoleReport(string model, string serial, string role);
 public record IngestRequest(string hardware_id, string firmware_version, List<Reading> readings, string? project_id = null, List<ProbeRoleReport>? probe_roles = null);

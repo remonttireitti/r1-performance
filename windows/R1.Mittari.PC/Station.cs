@@ -35,7 +35,7 @@ public sealed class Station : Notify, IDisposable {
     private readonly bool diagnostics; private bool paused; private readonly DateTimeOffset startedAt=DateTimeOffset.UtcNow; private int successfulUploads,acceptedSamples,capturedSamples; private readonly Queue<string> recentSamples=new(); private const int UploadIntervalSeconds=10;
     private PowerData? power;private string? powerRemote;private string? testoVersion;private string? testoError;
     private bool started,editing,sending,authenticating;
-    private readonly List<Reading> pending;
+    private readonly List<PendingSample> pending;
     public Reading? Current {get;private set;}
     private Reading? analysisReading;public Reading? DisplayReading=>analysisReading??Current;private readonly AssessmentEngine assessmentEngine=new();
     public ObservableCollection<ManualInput> ManualInputs {get;}=new();
@@ -232,7 +232,7 @@ public sealed class Station : Notify, IDisposable {
         if(LiveMeasurementPolicy.CanCapture(paused,diagnostics,HasFreshSource && ProjectReady) && sampleCadence.IsDue(sampleClock.Elapsed)) {
             try {
                 if(pending.Count>=50000)throw new IOException("Lähetysjonossa on 50 000 näytettä. Synkronoi ennen jatkamista.");
-                Store.Archive(Current);pending.Add(Current);Store.SaveQueue(pending);lastCapture=now;sampleCadence.MarkCaptured(sampleClock.Elapsed,Settings.SampleIntervalSeconds);capturedSamples++;recentSamples.Enqueue(Current.recorded_at);while(recentSamples.Count>6)recentSamples.Dequeue();SampleCaptured?.Invoke(Current);
+                Store.Archive(Current);pending.Add(new PendingSample(ChosenMeasurement?.Id,Current));Store.SaveQueue(pending);lastCapture=now;sampleCadence.MarkCaptured(sampleClock.Elapsed,Settings.SampleIntervalSeconds);capturedSamples++;recentSamples.Enqueue(Current.recorded_at);while(recentSamples.Count>6)recentSamples.Dequeue();SampleCaptured?.Invoke(Current);
                 Message=$"Mittaus tallennettu · jonossa {pending.Count} näytettä · "+(IsPaired ? "automaattinen lähetys" : "parita PC pilvilähetystä varten");
             } catch(Exception e){paused=true;Message="Mittaus tauotettu: "+e.Message;Refresh();return;}
         }
@@ -254,21 +254,29 @@ public sealed class Station : Notify, IDisposable {
             // Anturiroolit mukana: pilvi näyttää saman roolin verkkokäyttöliittymässä
             // heti, kun rooli vaihtuu tässä ohjelmassa.
             var probeRoles=Measurement.ProbeRoleReports(Rows.Select(r=>r.Input(DateTimeOffset.UtcNow)));
+            // Näytteet lähetetään omaan projektiinsa: jokainen näyte tietää
+            // mihin projektiin se kuului tallennushetkellä. Näin offline-
+            // jonosta synkkitty näyte osuu oikeaan projektiin.
+            var groups=batch.GroupBy(s=>s.ProjectId).ToList();
+            var accepted=0;
             JsonElement res;
+            foreach(var group in groups) {
             try {
                 // Projektitunnus mukana: palvelin liittää tämän laitteen
                 // valittuun projektiin ja kopioii lukemat projektin näkymään.
-                res=await cloud.Ingest(HardwareId,secrets.DeviceKey,batch,life.Token,ChosenMeasurement?.Id,probeRoles);
+                res=await cloud.Ingest(HardwareId,secrets.DeviceKey,group.Select(s=>s.Reading).ToList(),life.Token,group.Key,probeRoles);
             }
-            catch(IngestHttpException rejected) when(ChosenMeasurement!=null&&(rejected.StatusCode==System.Net.HttpStatusCode.Forbidden||rejected.StatusCode==System.Net.HttpStatusCode.NotFound)) {
+            catch(IngestHttpException rejected) when(group.Key!=null&&(rejected.StatusCode==System.Net.HttpStatusCode.Forbidden||rejected.StatusCode==System.Net.HttpStatusCode.NotFound)) {
                 // Projekti ei kuulu tälle laitteelle: lähetetään ilman sitä,
                 // jottei näytteet jää jonoon turhaan.
-                res=await cloud.Ingest(HardwareId,secrets.DeviceKey,batch,life.Token,null,probeRoles);
+                res=await cloud.Ingest(HardwareId,secrets.DeviceKey,group.Select(s=>s.Reading).ToList(),life.Token,null,probeRoles);
             }
-            if(!res.TryGetProperty("accepted",out var count) || count.GetInt32()!=batch.Count)throw new IOException("Palvelin ei vahvistanut kaikkia näytteitä; jono säilytetään.");
+            if(!res.TryGetProperty("accepted",out var count) || count.GetInt32()!=group.Count())throw new IOException("Palvelin ei vahvistanut kaikkia näytteitä; jono säilytetään.");
+            accepted+=count.GetInt32();
+            }
             pending.RemoveRange(0,batch.Count);Store.SaveQueue(pending);
-            lastSuccessfulUpload=DateTimeOffset.UtcNow;successfulUploads++;acceptedSamples+=count.GetInt32();
-            CloudStatus="Automaattinen lähetys toimii";CloudDetail=$"HTTP {cloud.LastIngestResponse?.Status} · {count.GetInt32()} hyväksytty · jonossa {pending.Count}";
+            lastSuccessfulUpload=DateTimeOffset.UtcNow;successfulUploads++;acceptedSamples+=accepted;
+            CloudStatus="Automaattinen lähetys toimii";CloudDetail=$"HTTP {cloud.LastIngestResponse?.Status} · {accepted} hyväksytty · jonossa {pending.Count}";
             WriteIngestDiagnostics(true);
         }catch(Exception e){CloudStatus="Lähetys epäonnistui";CloudDetail=e.Message+(e is IngestHttpException ingest ? " "+ingest.ResponseBody : "");WriteIngestDiagnostics(false,e.Message);}
         finally{sending=false;Refresh();}
