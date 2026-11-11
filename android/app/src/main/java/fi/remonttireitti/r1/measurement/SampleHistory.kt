@@ -9,6 +9,7 @@ package fi.remonttireitti.r1.measurement
  * sama mittari löytyy molemmista käyttöliittymistä.
  *
  * @param tMillis pisteen ajankohta
+ * @param source arvon lähde ("device" = laite, "manual" = käsin syötetty)
  * @param cop laskettu COP
  * @param coolingKw jäähdytysteho (kW)
  * @param heatingKw lauhdutuspuolen lämpöteho (kW)
@@ -31,6 +32,7 @@ package fi.remonttireitti.r1.measurement
  */
 data class HistoryPoint(
     val tMillis: Long,
+    val source: String = TrendGroups.SOURCE_DEVICE,
     val cop: Double? = null,
     val coolingKw: Double? = null,
     val heatingKw: Double? = null,
@@ -120,11 +122,13 @@ class SampleHistory(val maxPoints: Int = 240) {
  *
  * Mittarit ovat samat kuin bc-smartappin verkko-UI:ssa
  * (R1_MEASUREMENT_DEFINITIONS): sama avain, sama nimi ja sama yksikkö.
- * Jokainen mittari on yksi sarja, joten kaaviossa on aina yksi viiva.
+ * Jokainen mittari kuuluu yhteen mittausryhmään, joten trendi piirtyy
+ * ryhmäkaavioina ilman erillistä mittarin valintaa.
  *
  * @param key mittarin avain (sama kuin verkko-UI:ssa)
  * @param label mittarin nimi (sama kuin verkko-UI:ssa)
  * @param unit mittarin yksikkö (sama kuin verkko-UI:ssa; COP:lla tyhjä)
+ * @param section mittausryhmä (sama kuin verkko-UI:ssa)
  */
 enum class TrendMetric(
     /** Mittarin avain. */
@@ -133,60 +137,62 @@ enum class TrendMetric(
     val label: String,
     /** Mittarin yksikkö. */
     val unit: String,
+    /** Mittausryhmä. */
+    val section: TrendSection,
 ) {
     /** Matalapaine. */
-    PLowBarG("p_low_barg", "Matalapaine", "bar(g)"),
+    PLowBarG("p_low_barg", "Matalapaine", "bar(g)", TrendSection.REFRIGERANT),
 
     /** Korkeapaine. */
-    PHighBarG("p_high_barg", "Korkeapaine", "bar(g)"),
+    PHighBarG("p_high_barg", "Korkeapaine", "bar(g)", TrendSection.REFRIGERANT),
 
     /** Imukaasun lämpötila. */
-    TSuctionC("t_suction_c", "Imukaasun lämpötila", "°C"),
+    TSuctionC("t_suction_c", "Imukaasun lämpötila", "°C", TrendSection.REFRIGERANT),
 
     /** Kuumakaasun lämpötila. */
-    TDischargeC("t_discharge_c", "Kuumakaasun lämpötila", "°C"),
+    TDischargeC("t_discharge_c", "Kuumakaasun lämpötila", "°C", TrendSection.REFRIGERANT),
 
     /** Nestelinjan lämpötila. */
-    TLiquidC("t_liquid_c", "Nestelinjan lämpötila", "°C"),
+    TLiquidC("t_liquid_c", "Nestelinjan lämpötila", "°C", TrendSection.REFRIGERANT),
 
     /** Kennon lämpötila. */
-    TCoilC("t_coil_c", "Kennon lämpötila · CH4", "°C"),
+    TCoilC("t_coil_c", "Kennon lämpötila · CH4", "°C", TrendSection.REFRIGERANT),
 
     /** Imupuolen neste sisään. */
-    EvapInC("evap_in_c", "Imupuolen neste sisään", "°C"),
+    EvapInC("evap_in_c", "Imupuolen neste sisään", "°C", TrendSection.EVAP),
 
     /** Imupuolen neste ulos. */
-    EvapOutC("evap_out_c", "Imupuolen neste ulos", "°C"),
+    EvapOutC("evap_out_c", "Imupuolen neste ulos", "°C", TrendSection.EVAP),
 
     /** Imupuolen ilma sisään. */
-    EvapAirInC("evap_air_in_c", "Imupuolen ilma sisään", "°C"),
+    EvapAirInC("evap_air_in_c", "Imupuolen ilma sisään", "°C", TrendSection.EVAP),
 
     /** Imupuolen ilma ulos. */
-    EvapAirOutC("evap_air_out_c", "Imupuolen ilma ulos", "°C"),
+    EvapAirOutC("evap_air_out_c", "Imupuolen ilma ulos", "°C", TrendSection.EVAP),
 
     /** Lauhdutuspuolen neste sisään. */
-    CondInC("cond_in_c", "Lauhdutuspuolen neste sisään", "°C"),
+    CondInC("cond_in_c", "Lauhdutuspuolen neste sisään", "°C", TrendSection.COND),
 
     /** Lauhdutuspuolen neste ulos. */
-    CondOutC("cond_out_c", "Lauhdutuspuolen neste ulos", "°C"),
+    CondOutC("cond_out_c", "Lauhdutuspuolen neste ulos", "°C", TrendSection.COND),
 
     /** Lauhdutuspuolen ilma sisään. */
-    CondAirInC("cond_air_in_c", "Lauhdutuspuolen ilma sisään", "°C"),
+    CondAirInC("cond_air_in_c", "Lauhdutuspuolen ilma sisään", "°C", TrendSection.COND),
 
     /** Lauhdutuspuolen ilma ulos. */
-    CondAirOutC("cond_air_out_c", "Lauhdutuspuolen ilma ulos", "°C"),
+    CondAirOutC("cond_air_out_c", "Lauhdutuspuolen ilma ulos", "°C", TrendSection.COND),
 
     /** Sähköteho watteina. */
-    ElectricalPowerW("electrical_power_w", "Sähköteho", "W"),
+    ElectricalPowerW("electrical_power_w", "Sähköteho", "W", TrendSection.ELECTRICAL),
 
     /** Jäähdytysteho. */
-    CoolingCapacityKw("cooling_capacity_kw", "Jäähdytysteho", "kW"),
+    CoolingCapacityKw("cooling_capacity_kw", "Jäähdytysteho", "kW", TrendSection.CALCULATED),
 
     /** Lämpöteho. */
-    HeatingCapacityKw("heating_capacity_kw", "Lämpöteho", "kW"),
+    HeatingCapacityKw("heating_capacity_kw", "Lämpöteho", "kW", TrendSection.CALCULATED),
 
     /** COP. */
-    Cop("cop", "COP", ""),
+    Cop("cop", "COP", "", TrendSection.CALCULATED),
     ;
 
     /**

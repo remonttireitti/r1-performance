@@ -44,7 +44,7 @@ import fi.remonttireitti.r1.measurement.SensorStability
 import fi.remonttireitti.r1.measurement.SensorStatus
 import fi.remonttireitti.r1.measurement.SupplyPhase
 import fi.remonttireitti.r1.measurement.TrendChartCopy
-import fi.remonttireitti.r1.measurement.TrendMetric
+import fi.remonttireitti.r1.measurement.TrendGroups
 import fi.remonttireitti.r1.measurement.hasData
 import fi.remonttireitti.r1.measurement.partialUploadHint
 import fi.remonttireitti.r1.power.PowerMeterUdpClient
@@ -111,9 +111,6 @@ class MainActivity : Activity() {
 
     /** Testo Smart -yhteyden tila (viimeisin data ja katkokset). */
     private val testoConnection = TestoConnectionState()
-
-    /** Kaaviossa näytettävä mittari. */
-    private var trendMetric: TrendMetric = TrendMetric.TSuctionC
 
     /** Viimeisin tiedonsiirtotapa (HTTP tai broadcast). */
     private var testoTransportLabel: String? = null
@@ -212,12 +209,14 @@ class MainActivity : Activity() {
     private lateinit var reportThreshold2: EditText
     private lateinit var reportStatus: TextView
     private lateinit var savedReports: TextView
-    private lateinit var trendChart: TrendChartView
-    private lateinit var trendMetricSpinner: Spinner
+    private lateinit var trendChartContainer: LinearLayout
     private lateinit var trendSubtitle: TextView
     private lateinit var trendLegend: TextView
     private lateinit var trendSourceCount: TextView
     private lateinit var trendExplanation: TextView
+
+    /** Ryhmäkaavioiden näkymät: ryhmän tunnus -> kaavio ja selkäteksti. */
+    private val trendGroupViews = linkedMapOf<String, TrendChartView>()
 
     // Näkymät (navigointipalkki).
     private lateinit var connectionSection: LinearLayout
@@ -301,8 +300,7 @@ class MainActivity : Activity() {
         reportThreshold2 = findViewById(R.id.reportThreshold2)
         reportStatus = findViewById(R.id.reportStatus)
         savedReports = findViewById(R.id.savedReports)
-        trendChart = findViewById(R.id.trendChart)
-        trendMetricSpinner = findViewById(R.id.trendMetricSpinner)
+        trendChartContainer = findViewById(R.id.trendChartContainer)
         trendSubtitle = findViewById(R.id.trendSubtitle)
         trendSubtitle.text = TrendChartCopy.SUBTITLE
         trendLegend = findViewById(R.id.trendLegend)
@@ -352,18 +350,8 @@ class MainActivity : Activity() {
         }
         saveReadingButton.setOnClickListener { saveReading() }
 
-        // Kaavion mittarin valinta: samat mittarit kuin verkko-UI:ssa.
-        trendMetricSpinner.adapter = spinnerAdapter(TrendMetric.entries.map { it.label })
-        trendMetricSpinner.setSelection(TrendMetric.entries.indexOf(trendMetric))
-        trendMetricSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                val metric = TrendMetric.entries[position]
-                if (metric != trendMetric) selectMetric(metric)
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-        }
-        updateTrendLegend()
+        // Kaavio: ryhmäkaaviot näkyvät automaattisesti (ei mittarin valintaa).
+        updateTrendCharts()
 
         // Sähkötehon lähde.
         electricalSourceSpinner.adapter = spinnerAdapter(ElectricalSource.entries.map { it.label })
@@ -517,20 +505,54 @@ class MainActivity : Activity() {
     /** Tilavärit pilleritaustaa varten. */
     private enum class Tone { OK, WARN, BAD, NEUTRAL }
 
-    /** Vaihdetaan kaaviossa näytettävä mittari. */
-    private fun selectMetric(metric: TrendMetric) {
-        trendMetric = metric
-        trendChart.setMetric(metric)
-        updateTrendLegend()
-    }
-
     /**
-     * Päivittää kaavion selkätekstin ja pistemäärän.
+     * Päivittää trendin ryhmäkaaviot.
+     *
+     * Kaikki online-mittarit näkyvät automaattisesti ryhminä, joissa on sama
+     * yksikkö - sama jaottelu kuin bc-smartappin verkko-UI:ssa. Käsin syötetyt
+     * arvot eivät kuulu trendiin.
      */
-    private fun updateTrendLegend() {
+    private fun updateTrendCharts() {
         val historyPoints = engine?.let { it.history.points() } ?: emptyList()
-        val pointCount = historyPoints.count { trendMetric.value(it) != null }
-        trendLegend.text = TrendChartCopy.legend(trendMetric, pointCount)
+        val groups = TrendGroups.build(historyPoints)
+        val ids = groups.map { it.id }
+
+        // Näkymät rakennetaan vain, kun ryhmien joukko muuttuu.
+        if (ids != trendGroupViews.keys.toList() || (groups.isEmpty() && trendChartContainer.childCount > 0)) {
+            trendGroupViews.clear()
+            trendChartContainer.removeAllViews()
+            for (group in groups) {
+                val title = TextView(this).apply {
+                    text = group.heading()
+                    setTextColor(color(R.color.r1_text))
+                    textSize = 13f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                }
+                trendChartContainer.addView(title)
+
+                val chart = TrendChartView(this)
+                chart.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    (200 * resources.displayMetrics.density).toInt(),
+                )
+                trendChartContainer.addView(chart)
+                trendGroupViews[group.id] = chart
+            }
+            if (groups.isEmpty()) {
+                trendChartContainer.addView(TextView(this).apply {
+                    text = TrendChartCopy.EMPTY
+                    setTextColor(color(R.color.r1_text_muted))
+                    textSize = 12f
+                })
+            }
+        }
+
+        for (group in groups) {
+            trendGroupViews[group.id]?.setGroup(group)
+        }
+
+        val sampleCount = groups.sumOf { group -> group.allPoints().size }
+        trendLegend.text = TrendChartCopy.summary(sampleCount, groups.size)
         trendSourceCount.text = TrendChartCopy.sourceCount(historyPoints.size)
     }
 
@@ -1738,9 +1760,7 @@ class MainActivity : Activity() {
 
         // Kaavio: uusi piste kerran sekunnin välein, piirros päivittyy heti.
         engine?.recordHistoryPoint()
-        val historyPoints = engine?.let { it.history.points() } ?: emptyList()
-        trendChart.setPoints(historyPoints, trendMetric)
-        updateTrendLegend()
+        updateTrendCharts()
 
         refreshChargeStatus()
         if (reportRecording || reportPoints.isNotEmpty()) refreshReportStatus()

@@ -2,21 +2,24 @@ package fi.remonttireitti.r1.legacy
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
 import android.view.View
-import fi.remonttireitti.r1.measurement.HistoryPoint
 import fi.remonttireitti.r1.measurement.TrendChartCopy
-import fi.remonttireitti.r1.measurement.TrendMetric
+import fi.remonttireitti.r1.measurement.TrendGroup
+import fi.remonttireitti.r1.measurement.TrendGroups
 import fi.remonttireitti.r1.measurement.TrendScale
+import fi.remonttireitti.r1.measurement.TrendSeries
 
 /**
  * Mittauksen trendikaavio (vanha Android, ei AndroidX:ää).
  *
  * Näkymä on sama kuin bc-smartappin verkko-UI:ssa ja modernissa
- * sovelluksessa: neljä vaakaviivaa arvoineen vasemmalla, aikaleimat
- * alhaalla ja selkäteksti mittarista.
+ * sovelluksessa: mittarit on jaettu ryhmiin, joissa on sama yksikkö, ja
+ * jokainen ryhmä piirtyy omana kaaviovirranaan. Kaaviossa on neljä
+ * vaakaviivaa arvoineen vasemmalla, aikaleimat alhaalla ja väritetyt viivat.
  */
 class TrendChartView @JvmOverloads constructor(
     context: Context,
@@ -24,8 +27,7 @@ class TrendChartView @JvmOverloads constructor(
     defStyleAttr: Int = 0,
 ) : View(context, attrs, defStyleAttr) {
 
-    private var points: List<HistoryPoint> = emptyList()
-    private var metric: TrendMetric = TrendMetric.TSuctionC
+    private var group: TrendGroup? = null
 
     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -43,12 +45,10 @@ class TrendChartView @JvmOverloads constructor(
         strokeWidth = 4f
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
-        color = color(R.color.r1_primary)
     }
 
     private val pointPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = color(R.color.r1_primary)
     }
 
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -58,21 +58,12 @@ class TrendChartView @JvmOverloads constructor(
     }
 
     /**
-     * Asettaa piirrettävät pisteet ja mittarin.
+     * Asettaa piirrettävän ryhmän.
      *
-     * @param points mittauksen historia (vanhin ensin)
-     * @param metric näytettävä mittari
+     * @param group ryhmä, jonka mittarit piirtyvät (null = ei mitään)
      */
-    fun setPoints(points: List<HistoryPoint>, metric: TrendMetric) {
-        val changed = this.points != points || this.metric != metric
-        this.points = points
-        this.metric = metric
-        if (changed) invalidate()
-    }
-
-    /** Asettaa näytettävän mittarin. */
-    fun setMetric(metric: TrendMetric) {
-        this.metric = metric
+    fun setGroup(group: TrendGroup?) {
+        this.group = group
         invalidate()
     }
 
@@ -93,7 +84,9 @@ class TrendChartView @JvmOverloads constructor(
 
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
 
-        if (points.isEmpty()) {
+        val group = this.group
+        val points = group?.allPoints().orEmpty()
+        if (group == null || points.isEmpty()) {
             canvas.drawText(
                 TrendChartCopy.EMPTY,
                 padding,
@@ -103,17 +96,9 @@ class TrendChartView @JvmOverloads constructor(
             return
         }
 
-        val series = points.mapNotNull { point ->
-            metric.value(point)?.let { point.tMillis to it }
-        }
-        if (series.isEmpty()) {
-            canvas.drawText(TrendChartCopy.EMPTY_FOR_METRIC, padding, height / 2f, textPaint)
-            return
-        }
-
-        val scale = TrendScale.of(series.map { it.second })
-        val timeStart = series.first().first.toDouble()
-        val timeEnd = series.last().first.toDouble()
+        val scale = TrendScale.of(points.map { it.value })
+        val timeStart = points.first().tMillis.toDouble()
+        val timeEnd = points.last().tMillis.toDouble()
         val timeSpan = (timeEnd - timeStart).takeIf { it > 0.0 } ?: 1.0
 
         // Neljä vaakaviivaa ja niiden arvot vasemmalla (ylhäältä alas).
@@ -129,22 +114,25 @@ class TrendChartView @JvmOverloads constructor(
             )
         }
 
-        drawSeries(
-            canvas = canvas,
-            series = series,
-            scale = scale,
-            timeStart = timeStart,
-            timeSpan = timeSpan,
-            plotLeft = plotLeft,
-            plotRight = plotRight,
-            plotTop = plotTop,
-            plotBottom = plotBottom,
-        )
+        group.series.forEachIndexed { index, series ->
+            drawSeries(
+                canvas = canvas,
+                series = series,
+                color = Color.parseColor(TrendGroups.colorFor(index)),
+                scale = scale,
+                timeStart = timeStart,
+                timeSpan = timeSpan,
+                plotLeft = plotLeft,
+                plotRight = plotRight,
+                plotTop = plotTop,
+                plotBottom = plotBottom,
+            )
+        }
 
         // Aikaleimat: aloitusaika vasemmalla, lopputaika oikealla.
-        val startText = TrendChartCopy.formatClock(series.first().first)
+        val startText = TrendChartCopy.formatClock(points.first().tMillis)
         canvas.drawText(startText, plotLeft, height - padding * 0.4f, textPaint)
-        val endText = TrendChartCopy.formatClock(series.last().first)
+        val endText = TrendChartCopy.formatClock(points.last().tMillis)
         canvas.drawText(
             endText,
             plotRight - textPaint.measureText(endText),
@@ -153,10 +141,24 @@ class TrendChartView @JvmOverloads constructor(
         )
     }
 
-    /** Piirtää sarjan: viiva ja pisteet. */
+    /**
+     * Piirtää sarjan: viiva ja pisteet.
+     *
+     * @param canvas piirtoalusta
+     * @param series piirrettävä sarja
+     * @param color viivan väri
+     * @param scale pysty-akselin asteikko
+     * @param timeStart ensimmäisen pisteen ajankohta
+     * @param timeSpan aikaikkunan pituus millisekunteina
+     * @param plotLeft piirtoalueen vasen reuna
+     * @param plotRight piirtoalueen oikea reuna
+     * @param plotTop piirtoalueen yläreuna
+     * @param plotBottom piirtoalueen alareuna
+     */
     private fun drawSeries(
         canvas: Canvas,
-        series: List<Pair<Long, Double>>,
+        series: fi.remonttireitti.r1.measurement.TrendSeries,
+        color: Int,
         scale: TrendScale,
         timeStart: Double,
         timeSpan: Double,
@@ -165,31 +167,34 @@ class TrendChartView @JvmOverloads constructor(
         plotTop: Float,
         plotBottom: Float,
     ) {
+        val points = series.points
+        if (points.isEmpty()) return
+
         val plotWidth = plotRight - plotLeft
         val plotHeight = plotBottom - plotTop
 
+        fun xOf(time: Long): Float = if (points.size == 1) {
+            plotLeft + plotWidth / 2f
+        } else {
+            plotLeft + plotWidth * ((time - timeStart) / timeSpan).toFloat()
+        }
+
+        fun yOf(value: Double): Float =
+            plotBottom - plotHeight * ((value - scale.min) / scale.span).toFloat()
+
+        linePaint.color = color
+        pointPaint.color = color
+
         val path = Path()
-        series.forEachIndexed { index, (time, value) ->
-            // Yksittäinen piste sijoitetaan keskelle, jotta kaavio ei näytä
-            // tyhjältä (sama kuin verkko-UI:ssa).
-            val x = if (series.size == 1) {
-                plotLeft + plotWidth / 2f
-            } else {
-                plotLeft + plotWidth * ((time - timeStart) / timeSpan).toFloat()
-            }
-            val y = plotBottom - plotHeight * ((value - scale.min) / scale.span).toFloat()
+        points.forEachIndexed { index, point ->
+            val x = xOf(point.tMillis)
+            val y = yOf(point.value)
             if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         canvas.drawPath(path, linePaint)
 
-        series.forEach { (time, value) ->
-            val x = if (series.size == 1) {
-                plotLeft + plotWidth / 2f
-            } else {
-                plotLeft + plotWidth * ((time - timeStart) / timeSpan).toFloat()
-            }
-            val y = plotBottom - plotHeight * ((value - scale.min) / scale.span).toFloat()
-            canvas.drawCircle(x, y, 4f * resources.displayMetrics.density, pointPaint)
+        points.forEach { point ->
+            canvas.drawCircle(xOf(point.tMillis), yOf(point.value), 4f * resources.displayMetrics.density, pointPaint)
         }
     }
 }

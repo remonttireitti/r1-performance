@@ -62,22 +62,20 @@ object TrendChartCopy {
 
     /** Selite kaavion yläpuolella. */
     const val SUBTITLE =
-        "Mittauksen aikana kerätyt pisteet. Sama näkymä kuin bc-smartappin verkko-UI:ssa."
+        "Kaikki online-mittarit näkyvät automaattisesti, laskennat mukaan lukien. " +
+            "Käsin syötetyt arvot eivät kuulu trendiin."
 
     /** Selite kaavion alla. */
     const val EXPLANATION =
-        "Mittauksen trendi näyttää valitun mittarin arvon mittausten edetessä. " +
-            "Vaaka-akseli on aika, pysty-akseli arvo. Yksi piste on yksi mittaushetki. " +
-            "Sama näkymä on R1 Mittari -sovelluksessa."
-
-    /** Mittarin valinnan otsikko. */
-    const val METRIC_LABEL = "Seurattava arvo"
+        "Mittauksen trendi näyttää kaikkien online-mittarien arvot mittauksen edetessä. " +
+            "Samat mittarit jaetaan ryhmiin, joten kaikilla kaavioilla on oma pystyscale. " +
+            "Vaaka-akseli on aika, pysty-akseli arvo. Käsin syötetyt arvot eivät kuulu trendiin."
 
     /** Tyhjä tila, kun mittauksesta ei ole pisteitä. */
     const val EMPTY = "Ei vielä mittauspisteitä - aloita mittaus"
 
-    /** Tyhjä tila, kun valitulle mittarille ei ole arvoja. */
-    const val EMPTY_FOR_METRIC = "Ei mittauspisteitä valitulle mittarille"
+    /** Tyhjä tila, kun ryhmällä ei ole arvoja. */
+    const val EMPTY_GROUP = "Ei mittauspisteitä tälle ryhmälle"
 
     /**
      * Muotoilee akselin arvon yhden desimaalin tarkkuudella.
@@ -117,6 +115,24 @@ object TrendChartCopy {
         val name = if (metric.unit.isBlank()) metric.label else "${metric.label} (${metric.unit})"
         return "$name · $pointCount pistettä"
     }
+
+    /**
+     * Ryhmän mittarien selkäteksti: nimet riviinä.
+     *
+     * @param group ryhmä
+     */
+    fun groupLegend(group: TrendGroup): String = group.series.joinToString("\n") { series ->
+        "· ${series.label()} · ${series.points.size} pistettä"
+    }
+
+    /**
+     * Trendin yhteenveto ryhmien alapuolella.
+     *
+     * @param sampleCount piirrettyjen näytteiden määrä
+     * @param groupCount ryhmien määrä
+     */
+    fun summary(sampleCount: Int, groupCount: Int): String =
+        "Online-näytteitä $sampleCount · $groupCount mittariryhmää · käsin syötetyt arvot eivät mukana"
 
     /**
      * Selkätekstiin liittyvä lähteiden määrä.

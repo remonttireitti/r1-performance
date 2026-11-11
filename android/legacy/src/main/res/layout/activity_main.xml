@@ -510,27 +510,12 @@
                     android:textColor="@color/r1_text_muted"
                     android:textSize="12sp" />
 
-                <TextView
+                <LinearLayout
+                    android:id="@+id/trendChartContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="Seurattava arvo"
-                    android:textColor="@color/r1_text"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <Spinner
-                    android:id="@+id/trendMetricSpinner"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:background="@drawable/r1_input" />
-
-                <fi.remonttireitti.r1.legacy.TrendChartView
-                    android:id="@+id/trendChart"
-                    android:layout_width="match_parent"
-                    android:layout_height="220dp"
-                    android:layout_marginTop="8dp" />
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
 
                 <TextView
                     android:id="@+id/trendLegend"

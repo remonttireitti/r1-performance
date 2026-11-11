@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
@@ -11,7 +13,11 @@ public partial class MainWindow : Window {
     private readonly Station station;
     private bool smoke;
     public MainWindow() {
-        InitializeComponent();Height=Math.Min(Height,SystemParameters.WorkArea.Height-24);Width=Math.Min(Width,SystemParameters.WorkArea.Width-24);var args=Environment.GetCommandLineArgs();var index=Array.IndexOf(args,"--smoke");smoke=index>=0;
+        InitializeComponent();
+        // Ikkunan koko sopeutetaan näytön työalueeseen: minimikoko ja sijainti
+        // lasketaan uudelleen, jotta koko näytön tila ei mene näytön ulkopuolelle.
+        FitToWorkArea();
+        var args=Environment.GetCommandLineArgs();var index=Array.IndexOf(args,"--smoke");smoke=index>=0;
         try{station=new Station(smoke);DataContext=station;}
         catch(Exception e){MessageBox.Show("R1 Mittari PC ei voinut avata paikallisia asetuksia. Tiedostoja ei poistettu.\n"+e.Message,"R1 Mittari PC");throw;}
         Loaded+=async(_,_)=> {
@@ -45,7 +51,87 @@ public partial class MainWindow : Window {
         };
         Closing+=(_,e)=> {if(!smoke && station.Running && MessageBox.Show("Mittaus on käynnissä. Pysäytetäänkö mittaus ja suljetaanko ohjelma? Lähettämättömät näytteet säilyvät.","R1 Mittari PC",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)e.Cancel=true;};
         Closed+=(_,_)=>station.Dispose();
+        StateChanged+=(_,_)=> {
+            // Koko näytön tila on aina näytön työalueen kokoinen: minimikoko
+            // ei saa estää sitä, ja ikkuna pidetään työalueen sisällä.
+            FitToWorkArea();
+        };
     }
+
+    /// <summary>
+    /// Sopeuttaa ikkunan koon ja sijainnin näytön työalueeseen.
+    ///
+    /// Kiinteä minimikoko sai ikkunan ulottumaan näytön ulkopuolelle, kun
+    /// näytön skaalaus oli suuri. Minimikoko lasketaan nyt työalueesta.
+    /// </summary>
+    private void FitToWorkArea() {
+        var area = WorkArea();
+        MinWidth = Math.Min(1080, Math.Max(480, area.Width - 24));
+        MinHeight = Math.Min(760, Math.Max(360, area.Height - 24));
+        if(WindowState != WindowState.Normal) {
+            Left = area.Left;
+            Top = area.Top;
+            return;
+        }
+        Width = Math.Min(Width, area.Width);
+        Height = Math.Min(Height, area.Height);
+        Left = Math.Max(area.Left, Math.Min(Left, area.Left + area.Width - Width));
+        Top = Math.Max(area.Top, Math.Min(Top, area.Top + area.Height - Height));
+    }
+
+    /// <summary>
+    /// Työalue (näytön ilman tehtäväpalkkia) jolle ikkuna on tällä hetkellä.
+    /// </summary>
+    private Rect WorkArea() {
+        try {
+            var handle = new WindowInteropHelper(this).Handle;
+            if(handle != IntPtr.Zero) {
+                var monitor = MonitorFromWindow(handle, 2);
+                if(monitor != IntPtr.Zero) {
+                    var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
+                    if(GetMonitorInfo(monitor, ref info)) {
+                        var source = PresentationSource.FromVisual(this);
+                        var scale = source?.CompositionTarget?.TransformToDevice;
+                        double sx = scale?.M11 ?? 1.0;
+                        double sy = scale?.M22 ?? 1.0;
+                        if(sx > 0 && sy > 0) {
+                            return new Rect(
+                                info.Work.Left / sx,
+                                info.Work.Top / sy,
+                                (info.Work.Right - info.Work.Left) / sx,
+                                (info.Work.Bottom - info.Work.Top) / sy);
+                        }
+                    }
+                }
+            }
+        }
+        catch {
+            // Työalueen laskenta epäonnistui: käytetään oletusta.
+        }
+        return SystemParameters.WorkArea;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     private void Capture(string folder,string name) {
         UpdateLayout();var content=(FrameworkElement)Content;var dpi=VisualTreeHelper.GetDpi(content);var visual=new DrawingVisual();
         using(var dc=visual.RenderOpen()){dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(16,22,27)),null,new Rect(0,0,content.ActualWidth,content.ActualHeight));dc.DrawRectangle(new VisualBrush(content),null,new Rect(0,0,content.ActualWidth,content.ActualHeight));}

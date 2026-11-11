@@ -175,16 +175,12 @@ class TrendMetricTest {
     @Test
     fun `chart copy texts match the web ui`() {
         assertEquals("Mittauksen trendi", TrendChartCopy.TITLE)
-        assertEquals("Seurattava arvo", TrendChartCopy.METRIC_LABEL)
         assertEquals("Ei vielä mittauspisteitä - aloita mittaus", TrendChartCopy.EMPTY)
+        assertEquals("Ei mittauspisteitä tälle ryhmälle", TrendChartCopy.EMPTY_GROUP)
         assertEquals(
-            "Ei mittauspisteitä valitulle mittarille",
-            TrendChartCopy.EMPTY_FOR_METRIC,
-        )
-        assertEquals(
-            "Mittauksen trendi näyttää valitun mittarin arvon mittausten edetessä. " +
-                "Vaaka-akseli on aika, pysty-akseli arvo. Yksi piste on yksi mittaushetki. " +
-                "Sama näkymä on R1 Mittari -sovelluksessa.",
+            "Mittauksen trendi näyttää kaikkien online-mittarien arvot mittauksen edetessä. " +
+                "Samat mittarit jaetaan ryhmiin, joten kaikilla kaavioilla on oma pystyscale. " +
+                "Vaaka-akseli on aika, pysty-akseli arvo. Käsin syötetyt arvot eivät kuulu trendiin.",
             TrendChartCopy.EXPLANATION,
         )
     }
