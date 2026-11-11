@@ -1,6 +1,7 @@
 package fi.remonttireitti.r1.data
 
 import fi.remonttireitti.r1.device.DeviceIdentity
+import fi.remonttireitti.r1.measurement.ProbeRoleReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -371,10 +372,12 @@ class SupabaseClient(
      *
      * @param deviceKey laitteen rekisteröinnissä saatu avain
      * @param readings lähetettävät näytteet
+     * @param probeRoles anturien roolit: pilvi näyttää saman roolin verkko-UI:ssa
      */
     suspend fun ingest(
         deviceKey: String,
         readings: List<R1Reading>,
+        probeRoles: List<ProbeRoleReport> = emptyList(),
     ): Result<IngestResponse> = withContext(Dispatchers.IO) {
         runCatching {
             if (readings.isEmpty()) {
@@ -384,6 +387,7 @@ class SupabaseClient(
                 hardwareId = deviceIdentity.hardwareId,
                 firmwareVersion = deviceIdentity.firmwareVersion,
                 readings = readings,
+                probeRoles = probeRoles,
             )
 
             val response = postIngest(deviceKey, payload)
@@ -408,12 +412,13 @@ class SupabaseClient(
      *
      * @param deviceKey laitteen rekisteröinnissä saatu avain
      */
-    suspend fun sendHeartbeat(deviceKey: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun sendHeartbeat(deviceKey: String, probeRoles: List<ProbeRoleReport> = emptyList()): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = IngestRequest(
                 hardwareId = deviceIdentity.hardwareId,
                 firmwareVersion = deviceIdentity.firmwareVersion,
                 readings = emptyList(),
+                probeRoles = probeRoles,
             )
 
             val response = postIngest(deviceKey, payload)

@@ -72,6 +72,39 @@ Test("Multi-channel probe keeps separate serial-based roles",()=>{
     var path=Path.Combine(AppContext.BaseDirectory,"role-test-"+Guid.NewGuid()+".json");
     try {IProbeRoleStore store=new LocalProbeRoleStore(path);var temp=data.Channels.First(x=>x.Model=="T405i" && x.Kind==Kind.Temperature);var speed=data.Channels.First(x=>x.Kind==Kind.Velocity);store.Assign(temp,"EvapAirInTemperature");store.Assign(speed,"AirVelocity");store=new LocalProbeRoleStore(path);Assert(store.RoleFor(temp)=="EvapAirInTemperature" && store.RoleFor(speed)=="AirVelocity");Assert(store.IsRoleAssigned("AirVelocity"));}finally{if(File.Exists(path))File.Delete(path);}
 });
+Test("Probe roles are reported to the cloud as measurement keys",()=>{
+    var temp=data.Channels.First(x=>x.Model=="T405i" && x.Kind==Kind.Temperature);
+    var reports=Measurement.ProbeRoleReports(new[]{new Input(temp,"DischargeTemperature",true)});
+    Assert(reports.Count==1);
+    Assert(reports[0].role=="t_discharge_c");
+    Assert(reports[0].model==temp.Model && reports[0].serial==temp.Serial);
+});
+Test("Probe roles skip channels without a cloud measurement key",()=>{
+    var speed=data.Channels.First(x=>x.Kind==Kind.Velocity);
+    Assert(Measurement.ProbeRoleReports(new[]{new Input(speed,"AirVelocity",true)}).Count==0);
+    Assert(Measurement.ProbeRoleReports(new[]{new Input(speed,"None",true)}).Count==0);
+});
+Test("One role per probe: the first measured channel wins",()=>{
+    var temp=data.Channels.First(x=>x.Model=="T405i" && x.Kind==Kind.Temperature);
+    var reports=Measurement.ProbeRoleReports(new[]{
+        new Input(temp,"SuctionTemperature",true),
+        new Input(temp,"DischargeTemperature",true),
+    });
+    Assert(reports.Count==1 && reports[0].role=="t_suction_c");
+});
+Test("Upload sends probe roles to the cloud",()=>{
+    var temp=data.Channels.First(x=>x.Model=="T405i" && x.Kind==Kind.Temperature);
+    using var client=new Cloud(new StubHandler(async req=>{
+        using var json=JsonDocument.Parse(await req.Content!.ReadAsStringAsync());
+        var roles=json.RootElement.GetProperty("probe_roles");
+        Assert(roles.GetArrayLength()==1);
+        Assert(roles[0].GetProperty("role").GetString()=="t_discharge_c");
+        Assert(roles[0].GetProperty("serial").GetString()==temp.Serial);
+        return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent("{\"accepted\":1}")};
+    }));
+    var roles=Measurement.ProbeRoleReports(new[]{new Input(temp,"DischargeTemperature",true)});
+    client.Ingest("PC-TEST",new string('a',64),new(){partial},probeRoles:roles).GetAwaiter().GetResult();
+});
 Test("Always-on capture begins at first fresh sample without start toggles",()=>{Assert(LiveMeasurementPolicy.CanCapture(false,false,true));Assert(!LiveMeasurementPolicy.CanCapture(false,false,false));});
 Test("Paired PC uploads automatically; pending queue can drain without source",()=>{Assert(LiveMeasurementPolicy.CanUpload(false,false,true));Assert(!LiveMeasurementPolicy.CanUpload(false,false,false));});
 Test("Temporary pause gates measurement and upload, default restart resumes",()=>{Assert(!LiveMeasurementPolicy.CanCapture(true,false,true));Assert(!LiveMeasurementPolicy.CanUpload(true,false,true));Assert(LiveMeasurementPolicy.CanCapture(false,false,true));Assert(LiveMeasurementPolicy.CanUpload(false,false,true));});

@@ -1,5 +1,6 @@
 package fi.remonttireitti.r1.data
 
+import fi.remonttireitti.r1.measurement.ProbeRoleReport
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -76,6 +77,7 @@ data class IngestRequest(
     @SerialName("hardware_id") val hardwareId: String,
     @SerialName("firmware_version") val firmwareVersion: String? = null,
     val readings: List<R1Reading> = emptyList(),
+    @SerialName("probe_roles") val probeRoles: List<ProbeRoleReport> = emptyList(),
 )
 
 /** Ingestin vastaus. */

@@ -1,0 +1,80 @@
+package fi.remonttireitti.r1.measurement
+
+import fi.remonttireitti.r1.testo.TestoChannelKeys
+import fi.remonttireitti.r1.testo.TestoLiveParser
+import kotlinx.serialization.Serializable
+
+/**
+ * Anturin rooli pilvessä: mittausavain, johon anturin arvo tallentuu.
+ *
+ * Laite on oman anturinsa roolin tietokanta: kun rooli vaihtuu sovelluksessa,
+ * verkkokäyttöliittymä näyttää uuden roolin ilman sivun uudelleenlatausta.
+ */
+@Serializable
+data class ProbeRoleReport(
+    val model: String,
+    val serial: String,
+    val role: String,
+)
+
+/**
+ * Anturiroolit lähetykseen.
+ *
+ * Jaettu molemmille sovellusversioille (moderni Compose-versio ja
+ * Galaxy Tab 3 -legacyversio), jotta molemmat raportoivat samat roolit.
+ */
+object ProbeRoles {
+
+    /**
+     * Roolin mittausavain. Vain avaimet, jotka verkkokäyttöliittymä tuntee,
+     * jotta rooli näkyy valikossa sellaisenaan. Null = ei omaa avainta.
+     */
+    fun payloadKey(role: ProbeRole): String? = when (role) {
+        ProbeRole.None -> null
+        ProbeRole.LowPressure -> "p_low_barg"
+        ProbeRole.HighPressure -> "p_high_barg"
+        ProbeRole.SuctionTemperature -> "t_suction_c"
+        ProbeRole.DischargeTemperature -> "t_discharge_c"
+        ProbeRole.LiquidTemperature -> "t_liquid_c"
+        ProbeRole.CoilTemperature -> "t_coil_c"
+        ProbeRole.EvapInTemperature -> "evap_in_c"
+        ProbeRole.EvapOutTemperature -> "evap_out_c"
+        ProbeRole.EvapAirInTemperature -> "evap_air_in_c"
+        ProbeRole.EvapAirOutTemperature -> "evap_air_out_c"
+        ProbeRole.CondInTemperature -> "cond_in_c"
+        ProbeRole.CondOutTemperature -> "cond_out_c"
+        ProbeRole.CondAirInTemperature -> "cond_air_in_c"
+        ProbeRole.CondAirOutTemperature -> "cond_air_out_c"
+        ProbeRole.ElectricalPower -> "electrical_power_w"
+        // Nopeus, virtaus, kosteus, kastepiste ja alipaine eivät ole
+        // verkkokäyttöliittymän mittausavaimia.
+        else -> null
+    }
+
+    /**
+     * Laitteen roolit lähetykseen: yksi rooli per anturi (malli + sarja).
+     *
+     * @param probes Testo Smart -anturit
+     * @param roles kanavakohtaiset roolit (avain: `sarja#kanava`)
+     */
+    fun reports(
+        probes: List<TestoLiveParser.ProbeChannel>,
+        roles: Map<String, ProbeRole>,
+    ): List<ProbeRoleReport> {
+        val result = mutableListOf<ProbeRoleReport>()
+        val seen = mutableSetOf<String>()
+        for (probe in probes) {
+            for (channel in probe.channels) {
+                if (channel.isBattery) continue
+                val key = TestoChannelKeys.key(probe.serial, channel.name)
+                val role = roles[key]
+                    ?: SensorMapper.guessRole(probe, channel.name, channel.kind)
+                    ?: continue
+                val payloadKey = payloadKey(role) ?: continue
+                if (!seen.add(probe.serial)) continue
+                result.add(ProbeRoleReport(probe.model, probe.serial, payloadKey))
+            }
+        }
+        return result
+    }
+}

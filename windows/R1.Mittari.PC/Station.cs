@@ -251,16 +251,19 @@ public sealed class Station : Notify, IDisposable {
         sending=true;
         try {
             var batch=pending.Take(100).ToList();
+            // Anturiroolit mukana: pilvi näyttää saman roolin verkkokäyttöliittymässä
+            // heti, kun rooli vaihtuu tässä ohjelmassa.
+            var probeRoles=Measurement.ProbeRoleReports(Rows.Select(r=>r.Input(DateTimeOffset.UtcNow)));
             JsonElement res;
             try {
                 // Projektitunnus mukana: palvelin liittää tämän laitteen
                 // valittuun projektiin ja kopioii lukemat projektin näkymään.
-                res=await cloud.Ingest(HardwareId,secrets.DeviceKey,batch,life.Token,ChosenMeasurement?.Id);
+                res=await cloud.Ingest(HardwareId,secrets.DeviceKey,batch,life.Token,ChosenMeasurement?.Id,probeRoles);
             }
             catch(IngestHttpException rejected) when(ChosenMeasurement!=null&&(rejected.StatusCode==System.Net.HttpStatusCode.Forbidden||rejected.StatusCode==System.Net.HttpStatusCode.NotFound)) {
                 // Projekti ei kuulu tälle laitteelle: lähetetään ilman sitä,
                 // jottei näytteet jää jonoon turhaan.
-                res=await cloud.Ingest(HardwareId,secrets.DeviceKey,batch,life.Token,null);
+                res=await cloud.Ingest(HardwareId,secrets.DeviceKey,batch,life.Token,null,probeRoles);
             }
             if(!res.TryGetProperty("accepted",out var count) || count.GetInt32()!=batch.Count)throw new IOException("Palvelin ei vahvistanut kaikkia näytteitä; jono säilytetään.");
             pending.RemoveRange(0,batch.Count);Store.SaveQueue(pending);

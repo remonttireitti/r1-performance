@@ -75,7 +75,9 @@ public sealed class Thermo {
 }
 public record Input(Channel Channel, string Role, bool Fresh, double? DuctAreaM2=null);
 public record Reading(string sample_id, string recorded_at, Dictionary<string,double?> payload, Dictionary<string,double?> calculated);
-public record IngestRequest(string hardware_id, string firmware_version, List<Reading> readings, string? project_id = null);
+/// Anturin rooli pilvessä: mittausavain, johon anturin arvo tallentuu.
+public sealed record ProbeRoleReport(string model, string serial, string role);
+public record IngestRequest(string hardware_id, string firmware_version, List<Reading> readings, string? project_id = null, List<ProbeRoleReport>? probe_roles = null);
 public sealed class Measurement {
     public const string Version="r1-pc/1.0.5";
     public static readonly Dictionary<string,string> Fields=new() {
@@ -87,6 +89,33 @@ public sealed class Measurement {
         ["EvapAirInDewPoint"]="evap_air_dewpoint_in_c",["EvapAirOutDewPoint"]="evap_air_dewpoint_out_c",["CondAirInDewPoint"]="cond_air_dewpoint_in_c",["CondAirOutDewPoint"]="cond_air_dewpoint_out_c"
     };
     private readonly Thermo thermo=new();
+    /// Roolin mittausavain pilvi-informaatiota varten.
+    /// Vain avaimet, jotka verkkokäyttöliittymä tuntee, jotta rooli näkyy
+    /// valikossa sellaisenaan.
+    private static readonly Dictionary<string,string> RoleKeys=new() {
+        ["LowPressure"]="p_low_barg",["HighPressure"]="p_high_barg",
+        ["SuctionTemperature"]="t_suction_c",["DischargeTemperature"]="t_discharge_c",["LiquidTemperature"]="t_liquid_c",["CoilTemperature"]="t_coil_c",
+        ["EvapInTemperature"]="evap_in_c",["EvapOutTemperature"]="evap_out_c",["EvapAirInTemperature"]="evap_air_in_c",["EvapAirOutTemperature"]="evap_air_out_c",
+        ["CondInTemperature"]="cond_in_c",["CondOutTemperature"]="cond_out_c",["CondAirInTemperature"]="cond_air_in_c",["CondAirOutTemperature"]="cond_air_out_c",
+        ["ElectricalPower"]="electrical_power_w"
+    };
+    /// Roolin mittausavain. Palauttaa null, jos roolilla ei ole omaa avainta.
+    public static string? RolePayloadKey(string role) => RoleKeys.GetValueOrDefault(role);
+    /// Anturit, joiden rooli on mitattu ja jolla on mittausavain.
+    /// Yhdelle anturille (malli + sarja) raportoidaan yksi rooli: sama
+    /// anturi muistaa roolinsa myös pilvessä.
+    public static List<ProbeRoleReport> ProbeRoleReports(IEnumerable<Input> input) {
+        var reports=new List<ProbeRoleReport>();
+        var seen=new HashSet<string>();
+        foreach(var i in input) {
+            if(i.Role=="None")continue;
+            var key=RolePayloadKey(i.Role);
+            if(key==null)continue;
+            if(!seen.Add(i.Channel.Model+"|"+i.Channel.Serial))continue;
+            reports.Add(new ProbeRoleReport(i.Channel.Model,i.Channel.Serial,key));
+        }
+        return reports;
+    }
     public Reading Build(string hardwareId, IEnumerable<Input> input, PowerData? power, bool threePhase, string fluid, Compressor compressor, DateTimeOffset now, out string hint) {
         var list=input.ToList();var values=new Dictionary<string,double?>();
         foreach(var i in list.Where(x=>x.Fresh && x.Role!="None" && x.Channel.Value!=null)) values[i.Role]=i.Channel.Value;

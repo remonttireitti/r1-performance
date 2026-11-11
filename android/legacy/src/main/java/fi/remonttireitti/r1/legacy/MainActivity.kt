@@ -37,6 +37,7 @@ import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.MeasurementEngine
 import fi.remonttireitti.r1.measurement.ProbeRole
+import fi.remonttireitti.r1.measurement.ProbeRoles
 import fi.remonttireitti.r1.measurement.SensorLinkTracker
 import fi.remonttireitti.r1.measurement.SensorMapper
 import fi.remonttireitti.r1.measurement.SensorSnapshot
@@ -1012,10 +1013,13 @@ class MainActivity : Activity() {
         )
 
         scope.launch {
-            var result = supabase.ingest(deviceKey, listOf(reading))
+            // Anturiroolit mukana: pilvi näyttää saman roolin verkko-UI:ssa heti,
+            // kun rooli vaihtuu tässä sovelluksessa.
+            val roleReports = ProbeRoles.reports(currentProbes(), probeRoles)
+            var result = supabase.ingest(deviceKey, listOf(reading), roleReports)
             if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
                 // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
-                result = supabase.ingest(prefs.deviceKey ?: deviceKey, listOf(reading))
+                result = supabase.ingest(prefs.deviceKey ?: deviceKey, listOf(reading), roleReports)
             }
             result
                 .onSuccess {
@@ -1088,9 +1092,10 @@ class MainActivity : Activity() {
         val deviceKey = prefs.deviceKey
         if (deviceKey.isNullOrBlank()) return false
 
-        var result = supabase.sendHeartbeat(deviceKey)
+        val roleReports = ProbeRoles.reports(currentProbes(), probeRoles)
+        var result = supabase.sendHeartbeat(deviceKey, roleReports)
         if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
-            result = supabase.sendHeartbeat(prefs.deviceKey ?: deviceKey)
+            result = supabase.sendHeartbeat(prefs.deviceKey ?: deviceKey, roleReports)
         }
         return result.isSuccess.also { ok ->
             if (ok) {
@@ -1102,13 +1107,19 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ anturit
 
     /**
+     * Nykyiset Testo Smart -anturit.
+     */
+    private fun currentProbes(): List<TestoLiveParser.ProbeChannel> =
+        testo.state.value.let { state ->
+            (state as? TestoHttpClient.State.Streaming)?.data?.probes ?: emptyList()
+        }
+
+    /**
      * Päivittää mittausarvot anturikanavien roolien perusteella.
      */
     private fun applyLiveData() {
         val current = engine ?: return
-        val probes = testo.state.value.let { state ->
-            (state as? TestoHttpClient.State.Streaming)?.data?.probes ?: emptyList()
-        }
+        val probes = currentProbes()
         if (probes.isEmpty()) return
 
         val snapshot = SensorMapper.map(

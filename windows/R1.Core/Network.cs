@@ -73,6 +73,6 @@ public sealed class Cloud : IDisposable {
         }
         return string.IsNullOrWhiteSpace(text) ? JsonSerializer.SerializeToElement(new {}) : JsonDocument.Parse(text).RootElement.Clone();
     }
-    public Task<JsonElement> Ingest(string hardware,string key,List<Reading> readings,CancellationToken ct=default,string? projectId=null)=>Request(HttpMethod.Post,"/functions/v1/r1-monitor-ingest",new IngestRequest(hardware,Measurement.Version,readings,projectId),deviceKey:key,ct:ct);
+    public Task<JsonElement> Ingest(string hardware,string key,List<Reading> readings,CancellationToken ct=default,string? projectId=null,List<ProbeRoleReport>? probeRoles=null)=>Request(HttpMethod.Post,"/functions/v1/r1-monitor-ingest",new IngestRequest(hardware,Measurement.Version,readings,projectId,probeRoles),deviceKey:key,ct:ct);
     public void Dispose()=>http.Dispose();
 }

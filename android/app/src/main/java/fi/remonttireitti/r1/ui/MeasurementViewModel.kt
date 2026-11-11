@@ -27,6 +27,7 @@ import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.HistoryPoint
 import fi.remonttireitti.r1.measurement.MeasurementEngine
 import fi.remonttireitti.r1.measurement.ProbeRole
+import fi.remonttireitti.r1.measurement.ProbeRoles
 import fi.remonttireitti.r1.measurement.ScaleState
 import fi.remonttireitti.r1.measurement.SensorMapper
 import fi.remonttireitti.r1.measurement.SensorLinkStatus
@@ -933,10 +934,13 @@ class MeasurementViewModel(
             calculated = R1PayloadMapper.buildCalculated(engineState.cop),
         )
 
-        var result = supabase.ingest(deviceKey, listOf(reading))
+        // Anturiroolit mukana: pilvi näyttää saman roolin verkko-UI:ssa heti,
+        // kun rooli vaihtuu tässä sovelluksessa.
+        val probeRoles = ProbeRoles.reports(_state.value.testoProbes, _state.value.channelRoles)
+        var result = supabase.ingest(deviceKey, listOf(reading), probeRoles)
         if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
             // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
-            result = supabase.ingest(deviceStore.deviceKey() ?: deviceKey, listOf(reading))
+            result = supabase.ingest(deviceStore.deviceKey() ?: deviceKey, listOf(reading), probeRoles)
         }
 
         result
@@ -1032,10 +1036,11 @@ class MeasurementViewModel(
             return
         }
 
-        var result = supabase.sendHeartbeat(deviceKey)
+        val probeRoles = ProbeRoles.reports(_state.value.testoProbes, _state.value.channelRoles)
+        var result = supabase.sendHeartbeat(deviceKey, probeRoles)
         if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
             // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
-            result = supabase.sendHeartbeat(deviceStore.deviceKey() ?: deviceKey)
+            result = supabase.sendHeartbeat(deviceStore.deviceKey() ?: deviceKey, probeRoles)
         }
 
         result
