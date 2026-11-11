@@ -1,4 +1,4 @@
-﻿# R1 Mittari PC
+# R1 Mittari PC
 
 Windows 10/11 x64 -mittausasema, .NET 8 WPF. Käännetään asennetulla .NET SDK 10.0.303:lla .NET 8 -kohteeksi. Julkaisu on yksi itsenäinen exe; käyttäjä ei tarvitse SDK:ta tai erillistä .NET-asennusta. Ei muuta Android-sovellusta tai laiteavainta. Ei automaattista tuotantorekisteröintiä kehitystestissä.
 
@@ -17,7 +17,15 @@ Avaa `windows\dist\R1 Mittari PC.exe` kaksoisnapsauttamalla. PowerShell:
 - `Anturiasetukset`: aseta paineiden, imu-/kuuma-/nestelinjan ja ilma-/vesipuolen roolit. Ei lämpötilaroolien arvausta. Yksi rooli kuuluu yhdelle kanavalle. T405i:n lämpötilalla ja ilman nopeudella voi olla eri roolit.
 - Roolit muistetaan **DeviceId + Serial + kanava** -identiteetillä, ei iPhonen IP:llä tai havaitsemisjärjestyksellä. Paikallinen `probe-roles.json` on sarjanumerolla indeksoitu; DeviceId on mallin tarkiste. `IProbeRoleStore` eristää tallennuksen myöhempää palvelinsynkkaa varten. Myös poissa oleva anturi säilyttää roolinsa; uusi anturi ei varasta sitä automaattiarvauksella.
 - Ilman nopeuden muuttaminen virtaukseksi vaatii ilmakanavan poikkipinta-alan m². Kompressorin laskenta-asetuksissa valitaan kylmäaine ja 1/3-vaihesyöttö. Kylmäpiirin COP vaatii 2 painetta, 3 lämpötilaa, kompressorin valmistajan ja suoritusarvot sekä sähkötehon. Puuttuvaa COP:ia ei keksitä.
-- **Aloita mittaus** tallentaa 10 s välein myös osittaiset näytteet paikalliseen arkistoon ja lähetysjonoon. Ilman **Lähetä bc-smartappiin** -valintaa mitään ei lähetetä. Esikatselu ei tallenna eikä lähetä. Pysäytys pysäyttää tallennuksen ja lähetyksen, mutta live-esikatselu jatkuu.
+- **Live-näkymä on mittaus.** Tallennus alkaa ensimmäisestä tuoreesta anturi- tai sähkömittausarvosta automaattisesti, oletuksena 2 s välein, myös osittaisin tiedoin. Mittausväli on muutettavissa Yhteydet-välilehdellä (0,5–60 s). Testo luetaan noin 1 s välein. Lähetysjono lähetetään tehokkaasti erissä 10 s välein, alkuperäiset näytteiden UTC-aikaleimat säilyttäen. Paritetun PC:n lähetysjono lähtee automaattisesti bc-smartappiin; aloituspainiketta tai lähetysvalintaa ei ole. Yhteydet-välilehden pieni **Tauota mittaus** pysäyttää tallennuksen ja lähetyksen vain tämän käynnistyskerran ajaksi. Uusi käynnistys on aina päällä. Ilman paritusta näytteet säilyvät paikallisessa jonossa.
+
+## Mittaus / projekti -valinta (valmisteltu seuraavaa web-rajapintaa varten)
+
+Mittaus luodaan jatkossa bc-smartappissa. Päänäkymän **Mittaus / projekti** -valitsin on valmisteltu näyttämään asiakas, kohde, laitetyyppi ja mittauksen nimi. `IOpenMeasurementProvider` eristää avoimien mittausten haun, `IMeasurementSelectionStore` valinnan pysyvyyden (`measurement-selection.json`). Haku on tarkoituksella tyhjä `PendingOpenMeasurementProvider`-stub: uuden laiteavainrajapinnan URL:ia tai sopimusta ei ole arvattu eikä käyttäjäistuntoa korvattu salaisilla palvelinavaimilla. Kun web-PR dokumentoi rajapinnan, vaihdetaan vain sovitin ja lisätään dokumentoitu projektikenttä ingest-pakettiin. Nykyinen lähetys käyttää yhä nykyistä laitereitityssopimusta, eikä valitsin muuta palvelinlinkkiä.
+
+Näytteenoton ajastus on monotoninen, 0,5 s perustikillä; valittavissa 0,5–60 s, oletus 2 s. Aikaleima on oikea UTC-näytteen muodostushetki, ei lähetyshetki. Viivästyneitä ajastintikkejä ei täytetä keksityillä historiallisilla arvoilla. Teston HTTP-luku tapahtuu normaalisti noin 1 s välein, joten 0,5 s tallennuksessa peräkkäiset Testo-arvot voivat olla sama viimeisin havainto. Tulevan ESP32:n nopeat UDP-lukemat voidaan näytteistää samalla 0,5 s syklillä.
+
+Ingest ottaa jo vastaan `readings`-taulukon, **1–100 näytettä/pyyntö** (tarkistettu nykyisestä `r1-monitor-ingest/index.ts`:stä ja todellisista hyväksytyistä moninäyte-eristä). 0,5 s näytteillä 10 s erä on noin 20 näytettä, joten nykyinen palvelin riittää tähän; palvelinkoodia ei muutettu. Pysyvä jono ja näytteiden omat aikaleimat säilyvät, vaikka lähetys viivästyy.
 
 ## PC:n paritus – käyttäjän tehtävä ennen ensimmäistä pilvilähetystä
 
@@ -27,7 +35,7 @@ PC:n oma hardware_id näkyy ikkunan yläreunassa ja Yhteydet-välilehdellä. Se 
 1. Avaa **Yhteydet ja projektit**.
 2. Syötä omat bc-smartappin sähköposti ja salasana. Paina **Kirjaudu ja parita PC** ja hyväksy PC:n rekisteröintivahvistus.
 3. Sovellus kirjautuu Supabase Authiin ja kutsuu `r1_register_device`-RPC:tä tämän PC:n hardware_id:llä. Käyttäjältä ei vaadita yritystä. Tabletin tunnuksia tai avainta ei kopioida.
-4. Valitse **Lähetä bc-smartappiin**, sitten **Aloita mittaus**. Yhteystilassa näkyy onnistuneen vastauksen HTTP 200 / hyväksyttyjen näytteiden määrä tai selvä suomenkielinen syy virheeseen.
+4. Mittaus ja lähetys alkavat automaattisesti anturidatasta. Yhteystilassa näkyy onnistuneen vastauksen HTTP 200 / hyväksyttyjen näytteiden määrä tai suomenkielinen syy virheeseen. Mittauksen tiivis tila kertoo ajan viimeisimmästä onnistuneesta lähetyksestä.
 
 **Vaihtoehto, jos RPC ei ole saatavilla tai käyttäjä ei halua kirjautua PC-sovelluksessa:**
 1. Kirjaudu normaaliin web-sovellukseen `https://bestcool.eu/etaseuranta/r1`.
@@ -35,20 +43,21 @@ PC:n oma hardware_id näkyy ikkunan yläreunassa ja Yhteydet-välilehdellä. Se 
 3. Kopioi webin kerran näyttämä 64-merkkinen laiteavain PC-sovelluksen **PC:n laiteavain** -kenttään, paina **Tallenna PC:n laiteavain**. Älä lähetä avainta keskusteluun tai tallenna repoon.
 4. Pelkkä laiteavain riittää ingest-lähetykseen, mutta projektien ja laitteiden listaus vaatii PC-sovelluksessa käyttäjäkirjautumisen.
 
-Jos PC-avain on uusittu webissä ja vanha hylätään, pysäytä mittaus ja syötä uusi PC-avain tai käytä **Uusi PC:n paritus** -painiketta kirjautuneena. Tämä uusii vain PC:n avaimen käyttäjän vahvistuksen jälkeen. Jono säilyy, eikä tabletin avain vaihdu. Automaattista avainten kierrätystä ei tehdä.
+Jos PC-avain on uusittu webissä ja vanha hylätään, tauota mittaus Yhteydet-välilehdeltä ja syötä uusi PC-avain tai käytä **Uusi PC:n paritus** -painiketta kirjautuneena. Tämä uusii vain PC:n avaimen käyttäjän vahvistuksen jälkeen. Jono säilyy, eikä tabletin avain vaihdu. Automaattista avainten kierrätystä ei tehdä.
 
 Projektivalinta on **vain katseluvalinta**. Nykyinen ingest-sopimus ei sisällä projektikenttää: palvelin reitittää hardware_id:n ja laitelinkkien perusteella (webin automaattilinkitys voi muuttaa tätä myöhemmin). Älä tulkitse alasvetovalintaa palvelinlinkin muutokseksi. Projektikoodi on erillään `Cloud.Ingest`-sovittimesta, joten myöhempi valinnainen projektikenttä voidaan lisätä siihen ilman mittausmoottorin muutosta. **Avaa webissä** avaa valitun projektin tai R1-listan bestcool.eu:ssa.
 
 ## Tietojen suojaus ja paikallinen tallennus
 
 `%LOCALAPPDATA%\R1 Mittari PC\`:
-- `settings.json`: Testo-osoite, kanava-alat, laskenta-asetukset; ei salaisuuksia.
+- `settings.json`: Testo-osoite, kanava-alat, laskenta-asetukset ja mittausväli (oletus 2 s); ei salaisuuksia.
 - `probe-roles.json`: paikalliset, sarjanumerokohtaiset roolit (`IProbeRoleStore`).
+- `latest-ingest.json`: viimeisin ingest-vastauksen HTTP-tila, alkuperäinen vastausrunko ja tämän käynnistyskerran onnistuneet lähetysmäärät. Ei sisällä avaimia tai pyyntöotsakkeita.
 - `auth.dpapi`: laitteen avain ja kirjautumisistunto, Windows CurrentUser DPAPI -salattu. Salasanaa ei tallenneta, tunnuksia ei tulosteta lokiin.
 - `pending.json`: atomisesti tallennettu lähetysjono, enintään 50 000 näytettä. Saavutettaessa mittaus pysähtyy näkyvällä virheellä eikä vanhoja näytteitä poisteta.
 - `measurements-YYYY-MM-DD.jsonl`: paikallisen mittauksen raakadata-arkisto. Päivänimi käyttää PC:n paikallista päivää; jokainen näyte sisältää UTC-aikaleiman. UI:n kello on Europe/Kiev (Kyiv).
 
-Jono säilyy uudelleenkäynnistyksessä. Lähetys tapahtuu enintään 100 näytteen erissä, idempotentilla sample_id:llä. Palvelimen `accepted`-vahvistuksen jälkeen erä poistetaan jonosta. HTTP-virheessä erä säilytetään ja yritys toistuu aikaisintaan 10 sekunnin kuluttua, kun mittaus ja lähetys ovat päällä. Pelkkää viimeisintä arvoa ei pudoteta virheessä. Sovellus käynnistyy aina esikatseluun, lähetys pois päältä.
+Jono säilyy uudelleenkäynnistyksessä. Lähetys tapahtuu enintään 100 näytteen erissä, idempotentilla sample_id:llä. Palvelimen `accepted`-vahvistuksen jälkeen erä poistetaan jonosta. HTTP-virheessä erä säilytetään ja yritys toistuu aikaisintaan 10 sekunnin kuluttua, kun mittaus ei ole tauolla ja PC on paritettu. Pelkkää viimeisintä arvoa ei pudoteta virheessä. Sovellus käynnistyy aina automaattiseen mittaukseen ja lähetykseen. Tuoretta lähdedataa odotettaessa ei luoda tyhjiä näytteitä; aiemmin kertynyt lähetysjono voidaan silti lähettää.
 
 Älä jaa auth.dpapi-tiedostoa. Roolit ja mittausarkistot eivät ole salattuja; käsittele niitä mittausasiakkaan tietoina. DPAPI suojaa levossa, ei saman Windows-käyttäjän jo valtuutettua prosessia vastaan.
 
@@ -74,6 +83,6 @@ Jono säilyy uudelleenkäynnistyksessä. Lähetys tapahtuu enintään 100 näytt
 .\windows\build.ps1
 ```
 
-Testit: iOS-näytteen kaikki kanavat, numerot/yksiköt, väärät arvot, roolien pysyvyys/tyyppirajaus/yksinomaisuus, monikanavainen serial, 15 s stale/dropout/reconnect, 1/3-vaihe, osittainen näyte, JSON/null- ja W-sopimus, 64 kentän raja, EN12900, kompressoritietojen vaatimus, mock-lähetyksen otsakkeet ja HTTP-virhe. Mock-lähetykset eivät ota yhteyttä tuotantoon.
+Testit: iOS-näytteen kaikki kanavat, numerot/yksiköt, väärät arvot, roolien pysyvyys/tyyppirajaus/yksinomaisuus, monikanavainen serial, 15 s stale/dropout/reconnect, 1/3-vaihe, osittainen näyte, JSON/null- ja W-sopimus, 64 kentän raja, EN12900, kompressoritietojen vaatimus, mock-lähetyksen otsakkeet ja HTTP-virhe. Mukana automaattikäynnistyksen, tilapäisen tauon, diagnostiikan lähetyskiellon ja 0,5–60 s mittausvälin regressiotestit. Mock-lähetykset eivät ota yhteyttä tuotantoon.
 
-`R1 Mittari PC.exe --smoke <kansio>` avaa oikean ikkunan 9 sekunniksi live-esikatseluun, tallentaa `r1pc-window.png` ja `live-window-check.json`, sitten sulkee sen. **Ei käynnistä mittausta, parita eikä lähetä mitään.** `windows/artifacts` ja `windows/dist` eivät kuulu gitiin.
+`R1 Mittari PC.exe --smoke <kansio>` avaa oikean ikkunan 9 sekunniksi vain luku -diagnostiikkaan (automaattinen tallennus ja lähetys erikseen estetty tässä testitilassa), tallentaa `r1pc-window.png` ja `live-window-check.json`, sitten sulkee sen. **Ei käynnistä mittausta, parita eikä lähetä mitään.** `windows/artifacts` ja `windows/dist` eivät kuulu gitiin.

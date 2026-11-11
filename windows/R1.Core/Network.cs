@@ -37,24 +37,32 @@ public sealed class TestoClient : IDisposable {
 }
 public record Project(string id,string name,string? device_id,string? refrigerant) { public override string ToString()=>name; }
 public record Device(string id,string hardware_id,string? name) { public override string ToString()=>name ?? hardware_id; }
+public record HttpSnapshot(int Status,string Body);
+public sealed class IngestHttpException(string message,HttpStatusCode status,string responseBody) : HttpRequestException(message,null,status) {
+    public string ResponseBody {get;}=responseBody;
+}
 public sealed class Cloud : IDisposable {
+    public HttpSnapshot? LastIngestResponse {get;private set;}
     public const string BaseUrl="https://qvqmemeexberatbqxivw.supabase.co";
     // Public client key, identical to Android. Never ship a service-role key.
     public const string PublishableKey="sb_publishable_Ljypp6-QPEgUWYpgeTEt_g_VeMh_HlD";
     private readonly HttpClient http;
     public Cloud(HttpMessageHandler? handler=null) { http=handler==null ? new HttpClient() : new HttpClient(handler);http.Timeout=TimeSpan.FromSeconds(20); }
     public async Task<JsonElement> Request(HttpMethod method,string path,object? body=null,string? token=null,string? deviceKey=null,CancellationToken ct=default) {
+        var isIngest=path=="/functions/v1/r1-monitor-ingest";if(isIngest)LastIngestResponse=null;
         using var req=new HttpRequestMessage(method,BaseUrl+path);
         req.Headers.Add("apikey",PublishableKey);
         if(token!=null) req.Headers.Authorization=new("Bearer",token);
         if(deviceKey!=null) {if(!System.Text.RegularExpressions.Regex.IsMatch(deviceKey,"^[a-fA-F0-9]{64}$"))throw new FormatException("Laiteavaimen on oltava 64 heksamerkkiä.");req.Headers.Add("x-device-key",deviceKey);}
         if(body!=null)req.Content=new StringContent(JsonSerializer.Serialize(body),Encoding.UTF8,"application/json");
         using var res=await http.SendAsync(req,ct);var text=await res.Content.ReadAsStringAsync(ct);
+        if(isIngest)LastIngestResponse=new((int)res.StatusCode,text);
         if(!res.IsSuccessStatusCode) {
             var message=(int)res.StatusCode switch {
                 401=>"Tunnus tai laiteavain hylättiin. Kirjaudu tai parita PC uudelleen.",403=>"Ei käyttöoikeutta tai laitetunnus ei vastaa avainta.",409=>"Laitetunnus on jo käytössä.",413=>"Mittauspaketti on liian suuri.",429=>"Liian monta pyyntöä. Odota hetki.",_=>"Palvelin hylkäsi pyynnön."
             };
-            // Server errors are not persisted; do not log request headers or auth responses.
+            // Preserve only ingest response bodies for diagnostics, never request headers or auth responses.
+            if(isIngest)throw new IngestHttpException($"{message} HTTP {(int)res.StatusCode}.",res.StatusCode,text);
             throw new HttpRequestException($"{message} HTTP {(int)res.StatusCode}.",null,res.StatusCode);
         }
         return string.IsNullOrWhiteSpace(text) ? JsonSerializer.SerializeToElement(new {}) : JsonDocument.Parse(text).RootElement.Clone();

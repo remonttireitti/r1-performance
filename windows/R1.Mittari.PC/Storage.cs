@@ -18,6 +18,7 @@ public sealed class Settings {
     public Dictionary<string,string> Areas {get;set;}=new();
     public string Fluid {get;set;}="R410A";
     public bool ThreePhase {get;set;}=true;
+    public double SampleIntervalSeconds {get;set;}=LiveMeasurementPolicy.DefaultIntervalSeconds;
     public Compressor Compressor {get;set;}=new();
 }
 public sealed class Secrets {
@@ -44,6 +45,7 @@ public sealed class Storage {
     public void SaveSettings(Settings s)=>Atomic("settings.json",Encoding.UTF8.GetBytes(JsonSerializer.Serialize(s,Json)));
     public void SaveSecrets(Secrets s)=>Atomic("auth.dpapi",Dpapi.Protect(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(s))));
     public List<Reading> LoadQueue()=>File.Exists(Path.Combine(Root,"pending.json")) ? JsonSerializer.Deserialize<List<Reading>>(File.ReadAllText(Path.Combine(Root,"pending.json")),Json) ?? new() : new();
+    public void WriteIngestDiagnostics(object report)=>Atomic("latest-ingest.json",Encoding.UTF8.GetBytes(JsonSerializer.Serialize(report,Json)));
     public void SaveQueue(List<Reading> q)=>Atomic("pending.json",Encoding.UTF8.GetBytes(JsonSerializer.Serialize(q)));
     public void Archive(Reading r)=>File.AppendAllText(Path.Combine(Root,"measurements-"+DateTime.Now.ToString("yyyy-MM-dd")+".jsonl"),JsonSerializer.Serialize(r)+Environment.NewLine,Encoding.UTF8);
     private void Atomic(string name,byte[] bytes) {var path=Path.Combine(Root,name);File.WriteAllBytes(path+".tmp",bytes);File.Move(path+".tmp",path,true);}

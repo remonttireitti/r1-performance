@@ -11,11 +11,11 @@ public partial class MainWindow : Window {
     private readonly Station station;
     private bool smoke;
     public MainWindow() {
-        InitializeComponent();
-        try{station=new Station();DataContext=station;}
+        InitializeComponent();var args=Environment.GetCommandLineArgs();var index=Array.IndexOf(args,"--smoke");smoke=index>=0;
+        try{station=new Station(smoke);DataContext=station;}
         catch(Exception e){MessageBox.Show("R1 Mittari PC ei voinut avata paikallisia asetuksia. Tiedostoja ei poistettu.\n"+e.Message,"R1 Mittari PC");throw;}
         Loaded+=async(_,_)=> {
-            station.Start();var args=Environment.GetCommandLineArgs();var index=Array.IndexOf(args,"--smoke");smoke=index>=0;
+            station.Start();
             if(smoke) {
                 // Reproducible, read-only live test of the real window; never starts recording or uploads.
                 var folder=index+1<args.Length ? args[index+1] : Environment.CurrentDirectory;
@@ -36,7 +36,7 @@ public partial class MainWindow : Window {
     }
     private async Task Guard(Func<Task> action) {try{await action();}catch(Exception e){station.Message=e.Message;}}
     private void ConnectHost(object sender,RoutedEventArgs e)=>_ = Guard(()=>{station.ApplyHost();return Task.CompletedTask;});
-    private void ToggleRun(object sender,RoutedEventArgs e)=>station.Toggle();
+    private void PauseMeasurement(object sender,RoutedEventArgs e)=>station.TogglePause();
     private async void ScanNetwork(object sender,RoutedEventArgs e)=>await Guard(station.Scan);
     private void CancelScan(object sender,RoutedEventArgs e)=>station.CancelScan();
     private void ChooseHost(object sender,SelectionChangedEventArgs e) {if(sender is ListBox {SelectedItem:string host}){station.Host=host;ConnectHost(sender,e);}}
@@ -49,6 +49,7 @@ public partial class MainWindow : Window {
     private async void RePair(object sender,RoutedEventArgs e) {
         if(MessageBox.Show("Uusitaanko tämän PC:n laiteavain? PC:n nykyinen avain lakkaa toimimasta. Tabletin avainta ei muuteta.","Uusi PC:n paritus",MessageBoxButton.YesNo)==MessageBoxResult.Yes)await Guard(station.RePair);
     }
+    private async void RefreshOpenMeasurements(object sender,RoutedEventArgs e)=>await Guard(station.RefreshOpenMeasurements);
     private async void RefreshProjects(object sender,RoutedEventArgs e)=>await Guard(station.RefreshProjects);
     private void OpenWeb(object sender,RoutedEventArgs e) {
         var url=station.SelectedProject is {} p ? "https://bestcool.eu/etaseuranta/r1/"+Uri.EscapeDataString(p.id) : "https://bestcool.eu/etaseuranta/r1";

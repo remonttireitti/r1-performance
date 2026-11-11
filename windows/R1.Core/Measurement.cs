@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Text.Json;
 
 namespace R1.Core;
@@ -63,7 +63,7 @@ public record Input(Channel Channel, string Role, bool Fresh, double? DuctAreaM2
 public record Reading(string sample_id, string recorded_at, Dictionary<string,double?> payload, Dictionary<string,double?> calculated);
 public record IngestRequest(string hardware_id, string firmware_version, List<Reading> readings);
 public sealed class Measurement {
-    public const string Version="r1-pc/1.0.0";
+    public const string Version="r1-pc/1.0.3";
     public static readonly Dictionary<string,string> Fields=new() {
         ["LowPressure"]="p_low_barg",["HighPressure"]="p_high_barg",["SuctionTemperature"]="t_suction_c",["DischargeTemperature"]="t_discharge_c",["LiquidTemperature"]="t_liquid_c",["CoilTemperature"]="t_coil_c",
         ["EvapInTemperature"]="evap_in_c",["EvapOutTemperature"]="evap_out_c",["CondInTemperature"]="cond_in_c",["CondOutTemperature"]="cond_out_c",

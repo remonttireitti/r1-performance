@@ -64,6 +64,20 @@ Test("Multi-channel probe keeps separate serial-based roles",()=>{
     var path=Path.Combine(AppContext.BaseDirectory,"role-test-"+Guid.NewGuid()+".json");
     try {IProbeRoleStore store=new LocalProbeRoleStore(path);var temp=data.Channels.First(x=>x.Model=="T405i" && x.Kind==Kind.Temperature);var speed=data.Channels.First(x=>x.Kind==Kind.Velocity);store.Assign(temp,"EvapAirInTemperature");store.Assign(speed,"AirVelocity");store=new LocalProbeRoleStore(path);Assert(store.RoleFor(temp)=="EvapAirInTemperature" && store.RoleFor(speed)=="AirVelocity");Assert(store.IsRoleAssigned("AirVelocity"));}finally{if(File.Exists(path))File.Delete(path);}
 });
+Test("Always-on capture begins at first fresh sample without start toggles",()=>{Assert(LiveMeasurementPolicy.CanCapture(false,false,true));Assert(!LiveMeasurementPolicy.CanCapture(false,false,false));});
+Test("Paired PC uploads automatically; pending queue can drain without source",()=>{Assert(LiveMeasurementPolicy.CanUpload(false,false,true));Assert(!LiveMeasurementPolicy.CanUpload(false,false,false));});
+Test("Temporary pause gates measurement and upload, default restart resumes",()=>{Assert(!LiveMeasurementPolicy.CanCapture(true,false,true));Assert(!LiveMeasurementPolicy.CanUpload(true,false,true));Assert(LiveMeasurementPolicy.CanCapture(false,false,true));Assert(LiveMeasurementPolicy.CanUpload(false,false,true));});
+Test("Smoke diagnostics never capture or upload even when paired",()=>{Assert(!LiveMeasurementPolicy.CanCapture(false,true,true));Assert(!LiveMeasurementPolicy.CanUpload(false,true,true));});
+Test("Ingest error response body preserved verbatim without exposing credentials",()=>{
+    const string body="{\"error\":\"Laitetunnus ei vastaa rekisteröityä laitetta\"}";
+    using var client=new Cloud(new StubHandler(_=>Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden){Content=new StringContent(body)})));
+    try{client.Ingest("PC-TEST",new string('a',64),new(){partial}).GetAwaiter().GetResult();throw new Exception("missing rejection");}catch(IngestHttpException e){Assert(e.ResponseBody==body);Assert(client.LastIngestResponse?.Status==403 && client.LastIngestResponse.Body==body);}
+});
+Test("Sample interval defaults to 2 s and accepts 0.5–60 s",()=>{Assert(LiveMeasurementPolicy.DefaultIntervalSeconds==2);Assert(LiveMeasurementPolicy.ValidateInterval(.5)==.5);Assert(LiveMeasurementPolicy.ValidateInterval(1)==1);Assert(LiveMeasurementPolicy.ValidateInterval(60)==60);foreach(var bad in new[]{0,61}){try{LiveMeasurementPolicy.ValidateInterval(bad);throw new Exception("invalid interval accepted");}catch(ArgumentOutOfRangeException){}}});
+Test("0.5 s monotonic sample ticks preserve cadence without drift",()=>{var clock=new SampleCadence();for(int i=0;i<10;i++){var t=TimeSpan.FromMilliseconds(i*500+10);Assert(clock.IsDue(t));clock.MarkCaptured(t,.5);Assert(!clock.IsDue(t+TimeSpan.FromSeconds(.25)));}});
+Test("Late sampler tick skips missed slots without fabricating historic timestamps",()=>{var clock=new SampleCadence();clock.MarkCaptured(TimeSpan.Zero,.5);Assert(clock.IsDue(TimeSpan.FromSeconds(3)));clock.MarkCaptured(TimeSpan.FromSeconds(3),.5);Assert(!clock.IsDue(TimeSpan.FromSeconds(3.1)));Assert(clock.IsDue(TimeSpan.FromSeconds(3.5)));});
+Test("New device-key measurement endpoint remains explicitly stubbed",()=>{IOpenMeasurementProvider provider=new PendingOpenMeasurementProvider();Assert(provider.ListAsync("PC-TEST").GetAwaiter().GetResult().Count==0);});
+Test("Measurement selection persists behind its storage interface",()=>{var path=Path.Combine(AppContext.BaseDirectory,"selection-test-"+Guid.NewGuid()+".json");try{IMeasurementSelectionStore store=new LocalMeasurementSelectionStore(path);store.ProjectId="project-test";store=new LocalMeasurementSelectionStore(path);Assert(store.ProjectId=="project-test");var item=new OpenMeasurement("project-test","Mittaus","Asiakas","Kohde","Ilmalämpöpumppu");Assert(item.Label.Contains("Asiakas") && item.Label.Contains("Kohde") && item.Label.Contains("Ilmalämpöpumppu"));}finally{if(File.Exists(path))File.Delete(path);}});
 if(args.Contains("--live")) {
     var i=Array.IndexOf(args,"--live");var host=args.Length>i+1 ? args[i+1] : "192.168.50.61";
     try {using var client=new TestoClient();var live=await client.Read(host);Console.WriteLine($"LIVE {host}: {live.ProbeCount} probes / {live.Channels.Count} channels / Testo {live.AppVersion}");foreach(var c in live.Channels)Console.WriteLine($"LIVE {c.Model} {c.Serial} {c.Name} = {c.Value} {c.Unit}");Test("Live iPhone endpoint returns all three connected probes",()=>Assert(live.ProbeCount>=3));}
@@ -72,6 +86,14 @@ if(args.Contains("--live")) {
 if(args.Contains("--scan")) {
     var i=Array.IndexOf(args,"--scan");var prefix=args.Length>i+1 ? args[i+1] : "192.168.50";
     try{using var client=new TestoClient();using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(40));var hosts=await client.Scan(prefix,timeout.Token);Console.WriteLine("SCAN "+prefix+".0/24 -> "+string.Join(", ",hosts));Test("LAN scan validates Testo endpoint",()=>Assert(hosts.Length>0));}catch(Exception e){Test("LAN scan",()=>throw new Exception(e.Message));}
+}
+if(args.Contains("--timing")) {
+    using var client=new TestoClient();var host="192.168.50.61";var start=System.Diagnostics.Stopwatch.StartNew();
+    Console.WriteLine("TESTO TIMING: one HTTP poll per 0.5 s, 20 observations; no source timestamp available.");
+    for(int i=0;i<20;i++) {
+        var live=await client.Read(host);Console.WriteLine($"POLL {start.Elapsed.TotalSeconds:F3}s "+string.Join("; ",live.Channels.Select(c=>$"{c.Serial}/{c.Name}={c.Value} {c.Unit}")));
+        if(i<19)await Task.Delay(TimeSpan.FromSeconds(Math.Max(0,(i+1)*.5-start.Elapsed.TotalSeconds)));
+    }
 }
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
