@@ -1,88 +1,55 @@
-# R1 Mittari PC
+﻿# R1 Mittari PC 1.0.5
 
-Windows 10/11 x64 -mittausasema, .NET 8 WPF. Käännetään asennetulla .NET SDK 10.0.303:lla .NET 8 -kohteeksi. Julkaisu on yksi itsenäinen exe; käyttäjä ei tarvitse SDK:ta tai erillistä .NET-asennusta. Ei muuta Android-sovellusta tai laiteavainta. Ei automaattista tuotantorekisteröintiä kehitystestissä.
+Windows 10/11 x64, .NET 8 WPF. Julkaisu `windows\dist\R1 Mittari PC.exe` on yksi itsenäinen exe; SDK:ta ei tarvita käyttäjällä. Nykyinen PC-identiteetti, paritus, jono ja anturiroolit säilyvät päivityksessä. Tuotantotietokantaan ei tehdä suoria kehityskirjoituksia.
 
-## Käynnistä
+## Päänäkymä
 
-Avaa `windows\dist\R1 Mittari PC.exe` kaksoisnapsauttamalla. PowerShell:
+Piirikaavio, sen oikealla puolella olevat laskentatulokset ja kaavion alla oleva **Arvio / diagnoosi** käyttävät pääosan ikkunasta. Yhteydet ovat pienet klikattavat Testo / ESP32 / Pilvi -tilat yläreunassa; lisätiedot avautuvat asetuksiin. Projektivalitsin on otsakkeessa, sen hiiren oikean painikkeen valikossa on **Päivitä mittaukset**.
 
-```powershell
-& 'C:\Users\Administrator\projects\r1-performance\windows\dist\R1 Mittari PC.exe'
-```
+Kaavion vektorisymbolit ja komponenttien virtausjärjestys on portattu bc-smartappin `r1Schematic` / `r1Circuit`-toteutuksesta. Projektin `circuit` ohjaa TXV/EEV:tä, nestesäiliötä, kuivainta, magneettiventtiiliä ja imusuodatinta. Paineissa on asteikko, osoitin ja kylmäaineen kyllästysasteikko. Paineiden ja kylmäainelämpöjen lisäksi näkyvät kummankin vaihtimen kennolämpö, ilma- tai nesteporttien tulo/lähtö, kosteus/kastepiste, virtaama/nopeus ja kompressorin ESP32/PZEM-mittari. Projektin laitetyyppi piilottaa siihen kuulumattomat pisteet. Puuttuva arvo on **ei mitattu**, ei nolla.
 
-- Pidä iPhone/iPadin **Testo Smart auki**, anturit yhdistettyinä ja lähiverkkolupa sallittuna. PC ja ESP32 samaan lähiverkkoon. WLAN-asiakaseristys/guest-verkko estää laitteiden välisen liikenteen.
-- `Yhteydet ja projektit`: Testo IPv4, oletus `192.168.50.61`, **Yhdistä osoitteeseen**. IP voi muuttua. Valitse PC:n lähiverkon etuliite ja **Etsi tästä /24-verkosta**, valitse löytynyt osoite. Haku koskee vain yksityisen verkon porttia 54000, 24 rinnakkaista yhteyttä, ei koko verkkoavaruuden pyyhkäisyä.
-- iPhone-hotspotissa osoite voi olla `172.20.10.1`; muuta osoite tai hae PC:n hotspot-verkon /24. Toimivuus riippuu iOS:n lähiverkkoliikenteen sallimisesta.
-- UDP kuuntelee **oikeasti porttia 47811** (ei satunnaista socket-porttia). Windows voi pyytää palomuurilupaa: salli tarvittaessa vain yksityisessä verkossa. Ohjelma ei muuta palomuuria automaattisesti.
-- `Anturiasetukset`: aseta paineiden, imu-/kuuma-/nestelinjan ja ilma-/vesipuolen roolit. Ei lämpötilaroolien arvausta. Yksi rooli kuuluu yhdelle kanavalle. T405i:n lämpötilalla ja ilman nopeudella voi olla eri roolit.
-- Roolit muistetaan **DeviceId + Serial + kanava** -identiteetillä, ei iPhonen IP:llä tai havaitsemisjärjestyksellä. Paikallinen `probe-roles.json` on sarjanumerolla indeksoitu; DeviceId on mallin tarkiste. `IProbeRoleStore` eristää tallennuksen myöhempää palvelinsynkkaa varten. Myös poissa oleva anturi säilyttää roolinsa; uusi anturi ei varasta sitä automaattiarvauksella.
-- Ilman nopeuden muuttaminen virtaukseksi vaatii ilmakanavan poikkipinta-alan m². Kompressorin laskenta-asetuksissa valitaan kylmäaine ja 1/3-vaihesyöttö. Kylmäpiirin COP vaatii 2 painetta, 3 lämpötilaa, kompressorin valmistajan ja suoritusarvot sekä sähkötehon. Puuttuvaa COP:ia ei keksitä.
-- **Live-näkymä on mittaus.** Tallennus alkaa ensimmäisestä tuoreesta anturi- tai sähkömittausarvosta automaattisesti, oletuksena 2 s välein, myös osittaisin tiedoin. Mittausväli on muutettavissa Yhteydet-välilehdellä (0,5–60 s). Testo luetaan noin 1 s välein. Lähetysjono lähetetään tehokkaasti erissä 10 s välein, alkuperäiset näytteiden UTC-aikaleimat säilyttäen. Paritetun PC:n lähetysjono lähtee automaattisesti bc-smartappiin; aloituspainiketta tai lähetysvalintaa ei ole. Yhteydet-välilehden pieni **Tauota mittaus** pysäyttää tallennuksen ja lähetyksen vain tämän käynnistyskerran ajaksi. Uusi käynnistys on aina päällä. Ilman paritusta näytteet säilyvät paikallisessa jonossa.
+PZEM-mittari näyttää kW, vaihekohtaiset V/A/PF ja kWh. Firmwaren `e` on **Wh**, joten näyttö muuntaa sen jakamalla 1000:lla. Fyysistä ESP32-dataa ei saatu tämän varmennuksen aikana; sen parseri/yksiköt on regressiotestattu synteettisillä paketeilla.
 
-## Mittaus / projekti -valinta (valmisteltu seuraavaa web-rajapintaa varten)
+## Asetukset
 
-Mittaus luodaan jatkossa bc-smartappissa. Päänäkymän **Mittaus / projekti** -valitsin on valmisteltu näyttämään asiakas, kohde, laitetyyppi ja mittauksen nimi. `IOpenMeasurementProvider` eristää avoimien mittausten haun, `IMeasurementSelectionStore` valinnan pysyvyyden (`measurement-selection.json`). Haku on tarkoituksella tyhjä `PendingOpenMeasurementProvider`-stub: uuden laiteavainrajapinnan URL:ia tai sopimusta ei ole arvattu eikä käyttäjäistuntoa korvattu salaisilla palvelinavaimilla. Kun web-PR dokumentoi rajapinnan, vaihdetaan vain sovitin ja lisätään dokumentoitu projektikenttä ingest-pakettiin. Nykyinen lähetys käyttää yhä nykyistä laitereitityssopimusta, eikä valitsin muuta palvelinlinkkiä.
+- **Yhteydet:** tallennettu Testo-osoite ja rajattu /24-haku, ESP32 UDP 47811, PC:n paritus / laiteavain. Tallennetut tiedot ovat tiiviitä yhteenvetoja; avaa **Muuta** vasta tarvittaessa. Testo Smart on pidettävä auki samassa lähiverkossa, lähiverkkolupa sallittuna. Oletusosoite on 192.168.50.61; hotspotissa osoite voi muuttua. Ohjelma ei muuta palomuuria.
+- **Anturit:** roolit muistetaan sarjanumero + malli + kanava -identiteetillä, ei IP:llä. Höyrystin- ja lauhdutinkennolle on erilliset roolit; vanhaa CH4-roolia ei siirretä arvaamalla. T405i:n nopeuden muuttaminen m³/h:ksi tarvitsee kanavan pinta-alan m².
+- **Mittaus:** tauko, mittausväli, käsinarvot ja projektin vain luku -asetukset. Kelvollinen väli 0,5–60 s päivittyy ja tallentuu heti; pilkku ja piste hyväksytään, virheellinen luonnos ei muuta viimeistä kelvollista väliä. Olemassa oleva käyttäjän väli säilytetään (uuden asennuksen oletus 2 s). Testo luetaan noin 1 s välein, lähetys tehdään 10 s erissä.
+- **Käyttäjä:** kirjaudu kerran. Istunto ja vaihtuva refresh token säilyvät Windows CurrentUser DPAPI -salattuina ja uusiutuvat automaattisesti. Salasanaa ei tallenneta. **Kirjaudu ulos / poista käyttäjä** poistaa paikallisen käyttäjäistunnon ja lopettaa pilvilähetyksen; paritus ja paikalliset mittaukset säilyvät. Parituksen muuttaminen vaatii tauon ja erillisen vahvistuksen; tavallinen käynnistys ei uusi laiteavainta.
 
-Näytteenoton ajastus on monotoninen, 0,5 s perustikillä; valittavissa 0,5–60 s, oletus 2 s. Aikaleima on oikea UTC-näytteen muodostushetki, ei lähetyshetki. Viivästyneitä ajastintikkejä ei täytetä keksityillä historiallisilla arvoilla. Teston HTTP-luku tapahtuu normaalisti noin 1 s välein, joten 0,5 s tallennuksessa peräkkäiset Testo-arvot voivat olla sama viimeisin havainto. Tulevan ESP32:n nopeat UDP-lukemat voidaan näytteistää samalla 0,5 s syklillä.
+Mittaus ja lähetys alkavat automaattisesti tuoreesta anturidatasta. Tauko koskee vain nykyistä käynnistyskertaa. Osittainen näyte säilytetään; puuttuvia antureita ei korvata arvatulla arvolla. Vain yksi sovellusprosessi saa käyttää samaa jonoa/istuntoa kerrallaan.
 
-Ingest ottaa jo vastaan `readings`-taulukon, **1–100 näytettä/pyyntö** (tarkistettu nykyisestä `r1-monitor-ingest/index.ts`:stä ja todellisista hyväksytyistä moninäyte-eristä). 0,5 s näytteillä 10 s erä on noin 20 näytettä, joten nykyinen palvelin riittää tähän; palvelinkoodia ei muutettu. Pysyvä jono ja näytteiden omat aikaleimat säilyvät, vaikka lähetys viivästyy.
+## Projektiasetukset ja nykyinen palvelinsopimus
 
-## PC:n paritus – käyttäjän tehtävä ennen ensimmäistä pilvilähetystä
+Avoimet projektit luetaan tallennetun käyttäjän bearer-istunnolla ja Supabasen RLS-oikeuksilla (`r1_projects`, status=active). Valitusta projektista luetaan rivi `select=*`, mukaan lukien kylmäaine, laitetyyppi, vaihtimien puolet, electrical_enabled ja circuit. Valinta säilyy `measurement-selection.json`:ssa. Projektin asetuksia ei muuteta PC:llä; **Muokkaa webissä** avaa projektin. Paikallinen kylmäaine / sähkö / kompressorivaraeditori näkyy vain ilman projektia, ja kylmäaine valitaan siinä vain kerran.
 
-PC:n oma hardware_id näkyy ikkunan yläreunassa ja Yhteydet-välilehdellä. Se on `PC-` + Windows MachineGuidin SHA-256-tiivisteen 16 ensimmäistä heksamerkkiä (konekohtainen; uudelleenasennus voi muuttaa tunnusta).
+**Palvelinrajaus varmistettu 11.11.2026:** r1_projects sisältää circuit-sarakkeen, mutta ei vielä sähkösyötön vaihemäärän eikä kompressorin valmistaja/malli/tilavuus/hyötysuhde/suoritusarvokenttiä. Näitä puuttuvia projektitietoja ei oteta paikallisista asetuksista eikä arvata. Tämän vuoksi projektin massavirta/COP jää puuttuvaksi, kun suoritusarvot puuttuvat. Tuleva web-PR tarvitsee kentät ja sovitun kenttäsopimuksen; nykyinen valinnainen lukusovitin tukee supply_phase- ja compressor-objektia, mutta niitä ei luotu tuotantoon tässä työssä.
 
-**Ensisijainen, sama RPC kuin Androidissa:**
-1. Avaa **Yhteydet ja projektit**.
-2. Syötä omat bc-smartappin sähköposti ja salasana. Paina **Kirjaudu ja parita PC** ja hyväksy PC:n rekisteröintivahvistus.
-3. Sovellus kirjautuu Supabase Authiin ja kutsuu `r1_register_device`-RPC:tä tämän PC:n hardware_id:llä. Käyttäjältä ei vaadita yritystä. Tabletin tunnuksia tai avainta ei kopioida.
-4. Mittaus ja lähetys alkavat automaattisesti anturidatasta. Yhteystilassa näkyy onnistuneen vastauksen HTTP 200 / hyväksyttyjen näytteiden määrä tai suomenkielinen syy virheeseen. Mittauksen tiivis tila kertoo ajan viimeisimmästä onnistuneesta lähetyksestä.
+Ingest käyttää edelleen nykyistä laitereititystä, ei projektivalintaa: `x-device-key`, `{hardware_id, firmware_version, readings:[{sample_id,recorded_at,payload,calculated}]}`. Näytteitä 1–100/pyyntö, enintään 64 numeerista/null-payloadkenttää. Uutta device-key-projektilista-/project_id-sopimusta ei ole arvattu. `IOpenMeasurementProvider` erottaa nykyisen käyttäjä-RLS-sovittimen myöhemmästä laiteavainsovittimesta. Projektivalinta ei muuta webin laitelinkkejä.
 
-**Vaihtoehto, jos RPC ei ole saatavilla tai käyttäjä ei halua kirjautua PC-sovelluksessa:**
-1. Kirjaudu normaaliin web-sovellukseen `https://bestcool.eu/etaseuranta/r1`.
-2. Avaa R1-laitteen lisääminen (laitelista), anna nimi `R1 Mittari PC` ja **täsmälleen PC-sovelluksen näyttämä hardware_id**. Älä käytä TAB-/R1-laitteen tunnusta.
-3. Kopioi webin kerran näyttämä 64-merkkinen laiteavain PC-sovelluksen **PC:n laiteavain** -kenttään, paina **Tallenna PC:n laiteavain**. Älä lähetä avainta keskusteluun tai tallenna repoon.
-4. Pelkkä laiteavain riittää ingest-lähetykseen, mutta projektien ja laitteiden listaus vaatii PC-sovelluksessa käyttäjäkirjautumisen.
+## Arvio ja käsinarvot
 
-Jos PC-avain on uusittu webissä ja vanha hylätään, tauota mittaus Yhteydet-välilehdeltä ja syötä uusi PC-avain tai käytä **Uusi PC:n paritus** -painiketta kirjautuneena. Tämä uusii vain PC:n avaimen käyttäjän vahvistuksen jälkeen. Jono säilyy, eikä tabletin avain vaihdu. Automaattista avainten kierrätystä ei tehdä.
+Arvio käyttää saatavilla olevia mittauksia: tulistus, alijäähdytys, absoluuttipaineista laskettu painesuhde ja puuttuvien tietojen rajoitukset. EEV/TXV:n tulistusvertailut erotetaan. Nämä ovat **suuntaa antavia tarkistuksia, eivät valmistajan säätö- tai täyttöohjeita**, eivätkä yksin osoita komponenttivikaa tai oikeaa kylmäainetäyttöä.
 
-Projektivalinta on **vain katseluvalinta**. Nykyinen ingest-sopimus ei sisällä projektikenttää: palvelin reitittää hardware_id:n ja laitelinkkien perusteella (webin automaattilinkitys voi muuttaa tätä myöhemmin). Älä tulkitse alasvetovalintaa palvelinlinkin muutokseksi. Projektikoodi on erillään `Cloud.Ingest`-sovittimesta, joten myöhempi valinnainen projektikenttä voidaan lisätä siihen ilman mittausmoottorin muutosta. **Avaa webissä** avaa valitun projektin tai R1-listan bestcool.eu:ssa.
+**Käsinarvot**-painike avaa analyysin syöttöeditorin. Kelvollinen käsinarvo täydentää vain puuttuvaa anturiarvoa. Anturi on ensisijainen; käsinarvo näkyy tähdellä kaaviossa ja erikseen arvion lähderajauksena. Arvot ovat vain tämän käynnistyskerran analyysissä, ja ne voi tyhjentää. **Niitä ei lähetetä anturimittauksina pilveen eikä sekoiteta laitteen raakadata-arkistoon.** Tämä välttää manuaaliarvojen väärän merkitsemisen device-lähteeksi nykyisessä ingest-sopimuksessa.
 
-## Tietojen suojaus ja paikallinen tallennus
+## R32-korjaus ja tarkkuus
 
-`%LOCALAPPDATA%\R1 Mittari PC\`:
-- `settings.json`: Testo-osoite, kanava-alat, laskenta-asetukset ja mittausväli (oletus 2 s); ei salaisuuksia.
-- `probe-roles.json`: paikalliset, sarjanumerokohtaiset roolit (`IProbeRoleStore`).
-- `latest-ingest.json`: viimeisin ingest-vastauksen HTTP-tila, alkuperäinen vastausrunko ja tämän käynnistyskerran onnistuneet lähetysmäärät. Ei sisällä avaimia tai pyyntöotsakkeita.
-- `auth.dpapi`: laitteen avain ja kirjautumisistunto, Windows CurrentUser DPAPI -salattu. Salasanaa ei tallenneta, tunnuksia ei tulosteta lokiin.
-- `pending.json`: atomisesti tallennettu lähetysjono, enintään 50 000 näytettä. Saavutettaessa mittaus pysähtyy näkyvällä virheellä eikä vanhoja näytteitä poisteta.
-- `measurements-YYYY-MM-DD.jsonl`: paikallisen mittauksen raakadata-arkisto. Päivänimi käyttää PC:n paikallista päivää; jokainen näyte sisältää UTC-aikaleiman. UI:n kello on Europe/Kiev (Kyiv).
+Vanhassa laskennassa kyllästyslämpö poimittiin 0,5 bar -taulukon alemmalta riviltä. R32:n 4,41 bar(g) muutettiin oikein 5,42325 bar(a):ksi, mutta laskenta valitsi 5,0 bar(a):n rivin −14,3306 °C. Nyt sekä mittari että laskenta interpoloivat samaa projektin kylmäainetaulukkoa: **−12,0617 °C**, jolloin 18,4 °C imukaasulla tulistus on **30,4617 K**.
 
-Jono säilyy uudelleenkäynnistyksessä. Lähetys tapahtuu enintään 100 näytteen erissä, idempotentilla sample_id:llä. Palvelimen `accepted`-vahvistuksen jälkeen erä poistetaan jonosta. HTTP-virheessä erä säilytetään ja yritys toistuu aikaisintaan 10 sekunnin kuluttua, kun mittaus ei ole tauolla ja PC on paritettu. Pelkkää viimeisintä arvoa ei pudoteta virheessä. Sovellus käynnistyy aina automaattiseen mittaukseen ja lähetykseen. Tuoretta lähdedataa odotettaessa ei luoda tyhjiä näytteitä; aiemmin kertynyt lähetysjono voidaan silti lähettää.
+Riippumaton CoolProp 8.0.0 / R32:n Tillner-Roth–Yokozeki-EOS antaa samassa pisteessä **−12,0493 °C**. −3…−4 °C ei vastaa tätä painetta; esimerkiksi R32:n −4 °C kyllästyspaine on noin 7,139 bar(a). Regressiotesti sallii taulukon interpolointivirheen 0,05 K. Lähde: https://coolprop.org/fluid_properties/fluids/R32.html . Taulukon ulkopuolelle ei ekstrapoloida. Massavirran tilavuusperusteinen laskenta on edelleen arvio, ei varmennettu valmistajamittaus tai Climacheck-sertifiointi.
 
-Älä jaa auth.dpapi-tiedostoa. Roolit ja mittausarkistot eivät ole salattuja; käsittele niitä mittausasiakkaan tietoina. DPAPI suojaa levossa, ei saman Windows-käyttäjän jo valtuutettua prosessia vastaan.
+## Tallennus ja testit
 
-## Yhteensopivuus ja rajaukset
-
-- Testo `GET http://<IPv4>:54000/api/data/live`, UTF-8/virheellinen astemerkki, pilkkudesimaalit, Unicode-miinus ja yksikkömuunnokset. Kanava-avain vastaa Androidin sarja#kanava-mallia, mutta pysyvä roolitallennus sisältää myös DeviceId-tarkisteen.
-- ESP32:n `p`/`tp`/`p1..3` ovat kW, webille `electrical_power_w` on W. 3-vaiheessa tp (tai p), 1-vaiheessa p1. Viallista UDP-pakettia tai puuttuvaa kenttää ei korvata tekaistulla nollalla.
-- Lukema vanhenee 15 s:ssa. Poissa olevat ja vanhat kanavat jäävät näkyviin harmaana, mutta niiden mittausrooli saa payloadissa null-arvon. Yhteyden katko lasketaan kerran/gap, paluut lasketaan erikseen, vähintään 2 katkoa = epävakaa.
-- **Ikä/vakaus on HTTP:n havaintoaika, ei Teston BLE-anturin oma näyteaika**. Teston rajapinta ei tässä näytteessä sisällä lähdeaikaleimaa, joten sen välimuistin tuoreutta ei voida todistaa. Mittauksen arvojen muuttumattomuus ei ole sama asia kuin yhteyskatko.
-- Ingest: `https://qvqmemeexberatbqxivw.supabase.co/functions/v1/r1-monitor-ingest`, `x-device-key`, julkinen apikey, `{hardware_id, firmware_version, readings:[{sample_id, recorded_at, payload, calculated}]}`. Payloadissa enintään 64 numeerista/null-kenttää, äärelliset arvot ja palvelimen ±1 000 000 -raja; puuttuvat mittaukset ovat null, ei hiljaista pudotusta.
-- Kylmäainetaulukko linkitetään suoraan Androidin samaan assettiin, ei erillistä toisinnettua taulua. COP, ylikuumeneminen, alijäähdytys, geneerinen tilavuushyötysuhde ja EN12900-polynomi seuraavat Android-laskentaa. Valmistaja pakollinen. Geneerinen massavirta on **arvio**. Taulukon ulkopuolisista paineista varoitetaan; taulukko rajataan Androidin tavoin. Laskenta ei ole tämän työn yhteydessä validoitu referenssikalorimetrillä tai sertifioitu Climacheck-vastaavuus.
-- Tämä versio keskittyy live-mittaukseen, roolitukseen, laskentaan ja ingest-lähetykseen. Androidin erillisiä huoltoraportteja/PDF-vientiä, tiiveys-/tyhjiöraportteja tai kylmäainetäytön tapahtumalomaketta ei ole portattu. Niiden payload-kentät ovat null.
-- Tuotantotietokannan schemaa tai laiterivejä ei muuteta kehitystestin aikana. Todellinen lähetyksen onnistuminen vaatii käyttäjän PC-parituksen.
-
-## Kääntö ja testit
+`%LOCALAPPDATA%\R1 Mittari PC\`: settings.json (ei salaisuuksia), probe-roles.json, measurement-selection.json, auth.dpapi (älä jaa), pending.json, measurements-YYYY-MM-DD.jsonl, latest-ingest.json (ei tunnuksia). Jono tallennetaan atomisesti ja poistuu erissä vasta palvelimen accepted-vahvistuksen jälkeen; HTTP-virheessä se säilyy. 15 s vanha anturikanava ei mene tuoreena payloadiin. Ikä/vakaus koskee HTTP-havaintoa, ei Teston BLE-näytteen todistettua aikaleimaa.
 
 ```powershell
-# Pieni riippuvuudeton yksikkötestiohjelma (ei NuGet-testikehyksiä)
-& 'C:\Program Files\dotnet\dotnet.exe' run --project windows\R1.Tests\R1.Tests.csproj -c Release
-# Samat testit + todellinen iPhone-luku ja vain yhden /24-verkon haku
-& 'C:\Program Files\dotnet\dotnet.exe' run --project windows\R1.Tests\R1.Tests.csproj -c Release -- --live 192.168.50.61 --scan 192.168.50
-# Testit + yksi self-contained single-file julkaisu
 .\windows\build.ps1
+& 'C:\Program Files\dotnet\dotnet.exe' run --project windows\R1.Tests\R1.Tests.csproj -c Release -- --live 192.168.50.61
+# Sulje normaali asema ensin. Diagnostiikka ei tallenna/lähetä mittauksia:
+& '.\windows\dist\R1 Mittari PC.exe' --smoke '.\windows\verification-v1.0.5' --verify-settings
 ```
 
-Testit: iOS-näytteen kaikki kanavat, numerot/yksiköt, väärät arvot, roolien pysyvyys/tyyppirajaus/yksinomaisuus, monikanavainen serial, 15 s stale/dropout/reconnect, 1/3-vaihe, osittainen näyte, JSON/null- ja W-sopimus, 64 kentän raja, EN12900, kompressoritietojen vaatimus, mock-lähetyksen otsakkeet ja HTTP-virhe. Mukana automaattikäynnistyksen, tilapäisen tauon, diagnostiikan lähetyskiellon ja 0,5–60 s mittausvälin regressiotestit. Mock-lähetykset eivät ota yhteyttä tuotantoon.
+Tarkistus testaa oikean WPF-sidonnan (pilkku/piste, välitön tallennus, virheellisen luonnoksen säilyminen), muistetun istunnon uusiutumisen, omien projektien RLS-luvun sekä käsinarvon käytön analyysissä ilman sen lähettämistä anturidatana. Alkuperäinen mittausväli palautetaan. Kuvakaappaukset ja yhteenveto jäävät paikalliseen tarkistuskansioon, eivät gitiin.
 
-`R1 Mittari PC.exe --smoke <kansio>` avaa oikean ikkunan 9 sekunniksi vain luku -diagnostiikkaan (automaattinen tallennus ja lähetys erikseen estetty tässä testitilassa), tallentaa `r1pc-window.png` ja `live-window-check.json`, sitten sulkee sen. **Ei käynnistä mittausta, parita eikä lähetä mitään.** `windows/artifacts` ja `windows/dist` eivät kuulu gitiin.
+Ikoni: ohjelmallinen `Assets/R1.svg` → 16/24/32/48/64/128/256 px ICO, sekä exe:n ApplicationIcon että ikkunan/taskbarin ikoni. 256 px esikatselu on boxissa `/workspace/r1pc/icon.png`.

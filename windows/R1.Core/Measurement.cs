@@ -19,21 +19,35 @@ public sealed class Thermo {
         using var stream=asm.GetManifestResourceStream(asm.GetManifestResourceNames().Single(n=>n.EndsWith("refrigerant-tables.json")))!;
         tables=JsonDocument.Parse(stream);
     }
-    public string[] Fluids => tables.RootElement.GetProperty("fluids").EnumerateObject().Select(x=>x.Name).ToArray();
+    public double? SaturationAtGauge(string fluid,double gauge,bool bubble) {
+        if(!tables.RootElement.GetProperty("fluids").TryGetProperty(fluid,out var t))return null;var ps=t.GetProperty("pBarAbs").EnumerateArray().Select(x=>x.GetDouble()).ToArray();var p=gauge+1.01325;if(p<ps[0] || p>ps[^1])return null;var at=(p-ps[0])/(ps[1]-ps[0]);var index=Math.Min((int)at,ps.Length-2);var curve=t.GetProperty(bubble?"bubbleC":"dewC");return curve[index].GetDouble()+(at-index)*(curve[index+1].GetDouble()-curve[index].GetDouble());
+    }
+    public (double Min,double Max,double Step) PressureScale(string fluid,bool high,double? value) {
+        double Nice(double n)=>n<=0||!double.IsFinite(n)?2:n<=12?Math.Ceiling(n/2)*2:n<=40?Math.Ceiling(n/5)*5:Math.Ceiling(n/10)*10;
+        double min=high?0:-1,max=high?40:16;
+        if(tables.RootElement.GetProperty("fluids").TryGetProperty(fluid,out var t)) {
+            var ps=t.GetProperty("pBarAbs");var first=ps[0].GetDouble();var last=ps[ps.GetArrayLength()-1].GetDouble();
+            if(high)max=Nice(last-1.01325);else {var lo=first;var hi=last;for(var i=0;i<40;i++){var mid=(lo+hi)/2;if(SaturationAtGauge(fluid,mid-1.01325,false)<20)lo=mid;else hi=mid;}max=Math.Max(10,Nice(((lo+hi)/2-1.01325)*1.45));min=Math.Min(-1,Math.Floor(first-1.01325));}
+        }
+        if(value>max)max=Nice(value.Value*1.12);if(value<min)min=Math.Floor(value.Value)-1;var rough=Math.Max(max-min,1)/8;var mag=Math.Pow(10,Math.Floor(Math.Log10(rough)));var norm=rough/mag;return(min,max,(norm<=1?1:norm<=2?2:norm<=5?5:10)*mag);
+    }    public string[] Fluids => tables.RootElement.GetProperty("fluids").EnumerateObject().Select(x=>x.Name).ToArray();
     public Dictionary<string,double?> Calculate(string fluid, Dictionary<string,double?> s, double? powerKw, Compressor compressor, out string reason) {
         var result=new Dictionary<string,double?>();
         foreach(var k in new[]{"cooling_capacity_kw","cop","mass_flow_kg_s","superheat_c","subcooling_c","evap_saturation_c","cond_saturation_c"}) result[k]=null;
         reason="";
-        if(new[]{"LowPressure","HighPressure","SuctionTemperature","DischargeTemperature","LiquidTemperature"}.Any(k=>s.GetValueOrDefault(k)==null)) { reason="COP puuttuu: kylmäpiirin 2 painetta ja 3 lämpötilaa eivät ole kaikki käytettävissä."; return result; }
         if(!tables.RootElement.GetProperty("fluids").TryGetProperty(fluid,out var t)) {reason="Tuntematon kylmäaine.";return result;}
         var pressures=t.GetProperty("pBarAbs").EnumerateArray().Select(x=>x.GetDouble()).ToArray();
-        var pl=s["LowPressure"]!.Value+1.01325;var ph=s["HighPressure"]!.Value+1.01325;
-        if(pl<pressures[0] || pl>pressures[^1] || ph<pressures[0] || ph>pressures[^1]) reason="Varoitus: paine on kylmäainetaulukon ulkopuolella (taulukko rajataan kuten Androidissa). ";
+        var hasLow=s.GetValueOrDefault("LowPressure")!=null;var hasHigh=s.GetValueOrDefault("HighPressure")!=null;var pl=s.GetValueOrDefault("LowPressure").GetValueOrDefault()+1.01325;var ph=s.GetValueOrDefault("HighPressure").GetValueOrDefault()+1.01325;
+        if(hasLow&&(pl<pressures[0]||pl>pressures[^1]) || hasHigh&&(ph<pressures[0]||ph>pressures[^1])) reason="Varoitus: paine on kylmäainetaulukon ulkopuolella. ";
         int Index(double p) => Math.Clamp((int)((p-pressures[0])/(pressures[1]-pressures[0])),0,pressures.Length-1);
         var pi=Index(pl); var ci=Index(ph);
-        var te=t.GetProperty("dewC")[pi].GetDouble(); var tc=t.GetProperty("bubbleC")[ci].GetDouble();
-        var sh=s["SuctionTemperature"]!.Value-te; var sc=tc-s["LiquidTemperature"]!.Value;
-        result["superheat_c"]=sh;result["subcooling_c"]=sc;result["evap_saturation_c"]=te;result["cond_saturation_c"]=tc;
+        var teValue=hasLow?SaturationAtGauge(fluid,pl-1.01325,false):null;var tcValue=hasHigh?SaturationAtGauge(fluid,ph-1.01325,true):null;
+        var te=teValue??double.NaN;var tc=tcValue??double.NaN;
+        var shPartial=s.GetValueOrDefault("SuctionTemperature")-teValue;var scPartial=tcValue-s.GetValueOrDefault("LiquidTemperature");
+        result["superheat_c"]=shPartial;result["subcooling_c"]=scPartial;result["evap_saturation_c"]=teValue;result["cond_saturation_c"]=tcValue;
+        if(new[]{"LowPressure","HighPressure","SuctionTemperature","DischargeTemperature","LiquidTemperature"}.Any(k=>s.GetValueOrDefault(k)==null)){reason+="COP puuttuu: kylmäpiirin 2 painetta ja 3 lämpötilaa eivät ole kaikki käytettävissä.";return result;}
+        if(teValue==null||tcValue==null){reason+="Paine on kylmäainetaulukon ulkopuolella. Laskentaa ei ekstrapoloida.";return result;}
+        var sh=shPartial!.Value;var sc=scPartial!.Value;
         if(sh<0) reason+="Imukaasu ei ole ylikuuma. "; if(sc<0) reason+="Nestelinjassa ei ole alijäähdytystä. ";
         if(string.IsNullOrWhiteSpace(compressor.Manufacturer)) {reason+="Kompressorin valmistaja ja suoritusarvot puuttuvat; massavirtaa/COP:ia ei arvata.";return result;}
         if(compressor.Refrigerant!=fluid) {reason+="Kompressorin kylmäaine ei vastaa mittausta; massavirtaa ei lasketa.";return result;}
@@ -63,9 +77,9 @@ public record Input(Channel Channel, string Role, bool Fresh, double? DuctAreaM2
 public record Reading(string sample_id, string recorded_at, Dictionary<string,double?> payload, Dictionary<string,double?> calculated);
 public record IngestRequest(string hardware_id, string firmware_version, List<Reading> readings);
 public sealed class Measurement {
-    public const string Version="r1-pc/1.0.3";
+    public const string Version="r1-pc/1.0.5";
     public static readonly Dictionary<string,string> Fields=new() {
-        ["LowPressure"]="p_low_barg",["HighPressure"]="p_high_barg",["SuctionTemperature"]="t_suction_c",["DischargeTemperature"]="t_discharge_c",["LiquidTemperature"]="t_liquid_c",["CoilTemperature"]="t_coil_c",
+        ["LowPressure"]="p_low_barg",["HighPressure"]="p_high_barg",["SuctionTemperature"]="t_suction_c",["DischargeTemperature"]="t_discharge_c",["LiquidTemperature"]="t_liquid_c",["CoilTemperature"]="t_coil_c",["EvapCoilTemperature"]="evap_coil_c",["CondCoilTemperature"]="cond_coil_c",
         ["EvapInTemperature"]="evap_in_c",["EvapOutTemperature"]="evap_out_c",["CondInTemperature"]="cond_in_c",["CondOutTemperature"]="cond_out_c",
         ["EvapAirInTemperature"]="evap_air_in_c",["EvapAirOutTemperature"]="evap_air_out_c",["CondAirInTemperature"]="cond_air_in_c",["CondAirOutTemperature"]="cond_air_out_c",
         ["AirVolumeFlow"]="evap_airflow_m3h",["CondAirVolumeFlow"]="cond_airflow_m3h",["Humidity"]="humidity_pct",["DewPoint"]="dew_point_c",

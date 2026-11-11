@@ -1,0 +1,66 @@
+using System.Text.Json;
+namespace R1.Core;
+public sealed record CircuitNode(string Id,string Kind,string Leg,double Order,string? Variant=null);
+public static class CircuitDocument {
+    public static List<CircuitNode> Defaults()=>new(){new("evap","evaporator","evaporator",0),new("comp","compressor","suction",50),new("cond","condenser","condenser",0),new("valve","expansion_valve","liquid",40,"txv")};
+    public static List<CircuitNode> Parse(JsonElement root) {
+        if(root.ValueKind!=JsonValueKind.Object || !root.TryGetProperty("nodes",out var nodes) || nodes.ValueKind!=JsonValueKind.Array || nodes.GetArrayLength()==0)return Defaults();
+        var result=new List<CircuitNode>();var kinds=new[]{"compressor","evaporator","condenser","expansion_valve","solenoid","receiver","filter_drier","suction_filter"};
+        foreach(var item in nodes.EnumerateArray()) {
+            if(item.ValueKind!=JsonValueKind.Object)continue;
+            string S(string key)=>item.TryGetProperty(key,out var x) ? x.ToString() : "";
+            var kind=S("kind");var leg=S("leg");if(!kinds.Contains(kind) || !new[]{"suction","discharge","liquid","evaporator","condenser"}.Contains(leg))continue;
+            var id=S("id");var validOrder=double.TryParse(S("order"),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var number)&&double.IsFinite(number);result.Add(new(string.IsNullOrWhiteSpace(id)?kind+"-"+result.Count:id,kind,leg,validOrder?number:result.Count,kind=="expansion_valve"&&S("variant")!="eev"?"txv":S("variant")));
+        }
+        foreach(var n in Defaults())if(!result.Any(x=>x.Kind==n.Kind))result.Add(n);return result;
+    }
+}
+public sealed class ProjectConfiguration {
+    public string Id {get;init;}="";public string Name {get;init;}="";public string Fluid {get;init;}="";public string Equipment {get;init;}="";
+    public string EvapSide {get;init;}="air";public string CondSide {get;init;}="water";public bool ElectricalEnabled {get;init;}=true;
+    public int? SupplyPhase {get;init;}
+    public Compressor Compressor {get;init;}=new();
+    public JsonElement Circuit {get;init;}
+    public List<CircuitNode> Nodes=>CircuitDocument.Parse(Circuit);
+    public bool IsRelevantRole(string role) {
+        var evapAir=EquipmentSides.IsAir(EvapSide);var condAir=EquipmentSides.IsAir(CondSide);
+        if(role=="ElectricalPower"&&!ElectricalEnabled)return false;
+        if((role.StartsWith("EvapAir")||role is "AirVelocity" or "AirVolumeFlow")&&!evapAir)return false;
+        if((role.StartsWith("CondAir")||role=="CondAirVelocity")&&!condAir)return false;
+        if((role is "EvapInTemperature" or "EvapOutTemperature" or "WaterFlow")&&evapAir)return false;
+        if((role is "CondInTemperature" or "CondOutTemperature" or "CondWaterFlow")&&condAir)return false;
+        return true;
+    }
+    public static ProjectConfiguration Parse(JsonElement row) {
+        string S(string key)=>row.TryGetProperty(key,out var x) && x.ValueKind!=JsonValueKind.Null ? x.ToString() : "";
+        var phase=S("supply_phase");int? supply=phase is "1" or "single_phase" or "single" ? 1 : phase is "3" or "three_phase" or "three" ? 3 : null;
+        var fluid=S("refrigerant");var compressor=new Compressor{Refrigerant=fluid};
+        if(row.TryGetProperty("compressor",out var c) && c.ValueKind==JsonValueKind.Object)compressor=JsonSerializer.Deserialize<Compressor>(c.GetRawText(),new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??compressor;
+        else {compressor.Manufacturer=S("compressor_manufacturer");compressor.Model=S("compressor_model");}
+        compressor.Refrigerant=fluid;var equipment=S("equipment_type");var sides=EquipmentSides.Resolve(equipment,S("evap_side_type"),S("cond_side_type"));
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=!row.TryGetProperty("electrical_enabled",out var enabled)||enabled.ValueKind!=JsonValueKind.False,SupplyPhase=supply,Compressor=compressor,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
+    }
+}
+public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {
+    public async Task<IReadOnlyList<OpenMeasurement>> ListAsync(string hardwareId,CancellationToken cancellationToken=default) {
+        var token=await accessToken();var rows=await cloud.Request(HttpMethod.Get,"/rest/v1/r1_projects?select=id,name,site_label,equipment_type,customers(name)&status=eq.active&order=updated_at.desc",token:token,ct:cancellationToken);
+        return rows.EnumerateArray().Select(r=>new OpenMeasurement(r.GetProperty("id").GetString()!,r.GetProperty("name").GetString()??"",r.TryGetProperty("customers",out var c)&&c.ValueKind==JsonValueKind.Object&&c.TryGetProperty("name",out var n)?n.GetString()??"":"Asiakas puuttuu",r.TryGetProperty("site_label",out var site)&&site.ValueKind!=JsonValueKind.Null?site.GetString()??"":"Kohde puuttuu",r.TryGetProperty("equipment_type",out var e)?e.GetString()??"":"")).ToList();
+    }
+}
+public static class EquipmentSides {
+    public static bool IsAir(string side)=>side is "air" or "direct";
+    public static (string Evap,string Cond) Resolve(string equipment,string evap,string cond) {
+        string Pick(string value,string[] allowed,string fallback)=>allowed.Contains(value)?value:IsAir(value)&&allowed.Contains("air")?"air":fallback;
+        var liquid=new[]{"water","glycol"};var air=new[]{"air"};var mixed=new[]{"air","water","glycol"};var all=new[]{"air","direct","water","glycol","brine"};
+        return equipment switch {
+            "air_to_air_hp"=>("air","air"),
+            "air_to_water_hp" or "exhaust_air_hp"=>("air",Pick(cond,liquid,"water")),
+            "ground_source_hp"=>(Pick(evap,new[]{"brine","glycol","water"},"brine"),Pick(cond,liquid,"water")),
+            "water_to_water_hp"=>(Pick(evap,liquid,"water"),Pick(cond,liquid,"water")),
+            "water_to_air_hp"=>(Pick(evap,liquid,"water"),"air"),
+            "chiller"=>(Pick(evap,liquid,"water"),Pick(cond,mixed,"air")),
+            "cold_room" or "freezer" or "air_conditioner"=>("air",Pick(cond,mixed,"air")),
+            _=>(Pick(evap,all,"air"),Pick(cond,all,"water"))
+        };
+    }
+}

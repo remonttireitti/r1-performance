@@ -11,7 +11,7 @@ public partial class MainWindow : Window {
     private readonly Station station;
     private bool smoke;
     public MainWindow() {
-        InitializeComponent();var args=Environment.GetCommandLineArgs();var index=Array.IndexOf(args,"--smoke");smoke=index>=0;
+        InitializeComponent();Height=Math.Min(Height,SystemParameters.WorkArea.Height-24);Width=Math.Min(Width,SystemParameters.WorkArea.Width-24);var args=Environment.GetCommandLineArgs();var index=Array.IndexOf(args,"--smoke");smoke=index>=0;
         try{station=new Station(smoke);DataContext=station;}
         catch(Exception e){MessageBox.Show("R1 Mittari PC ei voinut avata paikallisia asetuksia. Tiedostoja ei poistettu.\n"+e.Message,"R1 Mittari PC");throw;}
         Loaded+=async(_,_)=> {
@@ -21,20 +21,43 @@ public partial class MainWindow : Window {
                 var folder=index+1<args.Length ? args[index+1] : Environment.CurrentDirectory;
                 await Task.Delay(9000);
                 try {
-                    Directory.CreateDirectory(folder);UpdateLayout();
-                    var content=(FrameworkElement)Content;
-                    var dpi=VisualTreeHelper.GetDpi(content); var visual=new DrawingVisual(); using(var dc=visual.RenderOpen()){dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(16,22,27)),null,new Rect(0,0,content.ActualWidth,content.ActualHeight));dc.DrawRectangle(new VisualBrush(content),null,new Rect(0,0,content.ActualWidth,content.ActualHeight));} var bmp=new RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth*dpi.DpiScaleX),(int)Math.Ceiling(content.ActualHeight*dpi.DpiScaleY),dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);bmp.Render(visual);
-                    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));using(var stream=File.Create(Path.Combine(folder,"r1pc-window.png")))png.Save(stream);
-                    var report=new {hardware_id=station.HardwareId,station.TestoStatus,station.TestoDetail,station.PowerStatus,station.PowerDetail,station.CloudStatus,upload_attempted=false,channels=station.Rows.Select(r=>new {r.Channel.Serial,r.Channel.Model,r.Channel.Name,r.Channel.Value,r.Channel.Unit,r.Role,r.Stability}),station.Hint};
-                    File.WriteAllText(Path.Combine(folder,"live-window-check.json"),JsonSerializer.Serialize(report,new JsonSerializerOptions {WriteIndented=true}));
-                }catch(Exception e){File.WriteAllText(Path.Combine(folder,"window-error.txt"),e.ToString());}
+                    Directory.CreateDirectory(folder);object? verification=null;
+                    if(args.Contains("--verify-settings")) {
+                        var original=station.Settings.SampleIntervalSeconds;bool comma=false,dot=false,invalid=false,persisted=false;
+                        try {
+                            MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=2;UpdateLayout();
+                            IntervalBox.SetCurrentValue(TextBox.TextProperty,"0,5");IntervalBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();comma=station.Settings.SampleIntervalSeconds==.5;
+                            persisted=new Storage().LoadSettings().SampleIntervalSeconds==.5;
+                            IntervalBox.SetCurrentValue(TextBox.TextProperty,"1.25");IntervalBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();dot=station.Settings.SampleIntervalSeconds==1.25;
+                            IntervalBox.SetCurrentValue(TextBox.TextProperty,"0,4");IntervalBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();invalid=station.Settings.SampleIntervalSeconds==1.25&&station.IntervalError!="";
+                            Capture(folder,"settings-validation.png");
+                        }finally{station.IntervalText=original.ToString("0.##",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"));}
+                        var high=station.ManualInputs.Single(m=>m.Role.Id=="HighPressure");var discharge=station.ManualInputs.Single(m=>m.Role.Id=="DischargeTemperature");var liquid=station.ManualInputs.Single(m=>m.Role.Id=="LiquidTemperature");
+                        high.Text="20";discharge.Text="60";liquid.Text="25";await Task.Delay(800);MainTabs.SelectedIndex=0;UpdateLayout();var manualUsed=station.DisplayReading?.payload.GetValueOrDefault("t_discharge_c")==60;var deviceUnchanged=station.Current?.payload.GetValueOrDefault("t_discharge_c")==null;Capture(folder,"manual-analysis.png");foreach(var manual in station.ManualInputs)manual.Text="";await Task.Delay(700);
+                        verification=new {manual_included_in_analysis=manualUsed,manual_not_sent_as_sensor=deviceUnchanged,comma_applies_immediately=comma,dot_applies_immediately=dot,invalid_value_keeps_last_valid=invalid,persisted_to_settings=persisted,original_interval_restored=station.Settings.SampleIntervalSeconds==original,session=await station.VerifySavedSessionAndProject()};
+                        MainTabs.SelectedIndex=0;UpdateLayout();
+                    }
+                    Capture(folder,"r1pc-window.png");
+                    var report=new {hardware_id=station.HardwareId,station.TestoStatus,station.TestoDetail,station.PowerStatus,station.PowerDetail,station.CloudStatus,upload_attempted=false,saved_user_restored=station.HasUser,paired_key_unchanged=station.PairingUnchanged,open_projects=station.OpenMeasurements.Count,station.OpenMeasurementStatus,interval_seconds=station.Settings.SampleIntervalSeconds,refrigerant=station.EffectiveFluid,assessment=station.Assessments.Select(a=>new{a.Severity,a.Title,a.Explanation}),channels=station.Rows.Select(r=>new {r.Channel.Serial,r.Channel.Model,r.Channel.Name,r.Channel.Value,r.Channel.Unit,r.Role,r.Stability}),station.Hint,verification};
+                    File.WriteAllText(Path.Combine(folder,"live-window-check.json"),JsonSerializer.Serialize(report,new JsonSerializerOptions {WriteIndented=true}));                }catch(Exception e){File.WriteAllText(Path.Combine(folder,"window-error.txt"),e.ToString());}
                 Close();
             }
         };
         Closing+=(_,e)=> {if(!smoke && station.Running && MessageBox.Show("Mittaus on käynnissä. Pysäytetäänkö mittaus ja suljetaanko ohjelma? Lähettämättömät näytteet säilyvät.","R1 Mittari PC",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)e.Cancel=true;};
         Closed+=(_,_)=>station.Dispose();
     }
-    private async Task Guard(Func<Task> action) {try{await action();}catch(Exception e){station.Message=e.Message;}}
+    private void Capture(string folder,string name) {
+        UpdateLayout();var content=(FrameworkElement)Content;var dpi=VisualTreeHelper.GetDpi(content);var visual=new DrawingVisual();
+        using(var dc=visual.RenderOpen()){dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(16,22,27)),null,new Rect(0,0,content.ActualWidth,content.ActualHeight));dc.DrawRectangle(new VisualBrush(content),null,new Rect(0,0,content.ActualWidth,content.ActualHeight));}
+        var bmp=new RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth*dpi.DpiScaleX),(int)Math.Ceiling(content.ActualHeight*dpi.DpiScaleY),dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);bmp.Render(visual);
+        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));using(var stream=File.Create(Path.Combine(folder,name)))png.Save(stream);
+    }    private async Task Guard(Func<Task> action) {try{await action();}catch(Exception e){station.Message=e.Message;}}
+    private void OpenConnectionSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=0;}
+    private void OpenUserSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=3;}
+    private void OpenManualValues(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=2;ManualEditor.IsExpanded=true;}
+    private void ClearManualValues(object sender,RoutedEventArgs e){foreach(var entry in station.ManualInputs)entry.Text="";}
+    private void OpenSensorSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=1;}
+    private async void RemoveSavedUser(object sender,RoutedEventArgs e){if(MessageBox.Show("Poistetaanko tallennettu käyttäjä tältä PC:ltä? Pilvilähetys lopetetaan. PC:n paritus ja paikalliset mittaukset säilyvät.","Poista käyttäjä",MessageBoxButton.YesNo)==MessageBoxResult.Yes)await Guard(station.RemoveSavedUser);}
     private void ConnectHost(object sender,RoutedEventArgs e)=>_ = Guard(()=>{station.ApplyHost();return Task.CompletedTask;});
     private void PauseMeasurement(object sender,RoutedEventArgs e)=>station.TogglePause();
     private async void ScanNetwork(object sender,RoutedEventArgs e)=>await Guard(station.Scan);
@@ -52,7 +75,7 @@ public partial class MainWindow : Window {
     private async void RefreshOpenMeasurements(object sender,RoutedEventArgs e)=>await Guard(station.RefreshOpenMeasurements);
     private async void RefreshProjects(object sender,RoutedEventArgs e)=>await Guard(station.RefreshProjects);
     private void OpenWeb(object sender,RoutedEventArgs e) {
-        var url=station.SelectedProject is {} p ? "https://bestcool.eu/etaseuranta/r1/"+Uri.EscapeDataString(p.id) : "https://bestcool.eu/etaseuranta/r1";
+        var url=station.ChosenMeasurement is {} p ? "https://bestcool.eu/etaseuranta/r1/"+Uri.EscapeDataString(p.Id) : "https://bestcool.eu/etaseuranta/r1";
         // The canonical deployment may use another host; open an editable documented URL rather than inventing an auth link.
         try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception ex){station.Message=ex.Message;}
     }

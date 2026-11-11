@@ -28,6 +28,9 @@ public sealed class Secrets {
     public string RefreshToken {get;set;}="";
     public DateTimeOffset ExpiresAt {get;set;}
     public string UserId {get;set;}="";
+    public string Email {get;set;}="";
+    public string DeviceOwnerUserId {get;set;}="";
+    public bool UserRemoved {get;set;}
 }
 public sealed class Storage {
     public string Root {get;}=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"R1 Mittari PC");
@@ -75,6 +78,7 @@ public sealed class SensorRow : Notify {
     public string Source=>Channel.Model+" · "+Channel.Serial;
     public string Name=>Channel.Name;
     public string Key=>Channel.Key;
+    public string RoleLabel=>Roles.Find(Role).Label;
     public string Display=>Channel.Value is {} v ? v.ToString("0.00",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" "+Channel.Unit : "—";
     public string Age=>Link.Age(DateTimeOffset.UtcNow) is {} age ? ((int)age)+" s" : "—";
     public string Counts=>$"{Link.Dropouts} / {Link.Reconnects}";

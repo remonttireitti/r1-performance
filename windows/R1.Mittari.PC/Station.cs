@@ -11,11 +11,22 @@ namespace R1.PC;
 public sealed class Station : Notify, IDisposable {
     public Storage Store {get;}=new();
     public Settings Settings {get;private set;}
+    private readonly IntervalInput intervalInput; private readonly SemaphoreSlim sessionGate=new(1,1); private bool refreshingSession; private DateTimeOffset? lastSessionCheck; private string sessionError=""; private readonly string pairedKeyAtStartup;
+    public event Action<Reading>? SampleCaptured;
     private Secrets secrets; private readonly IProbeRoleStore roleStore;
-    private readonly IOpenMeasurementProvider measurementProvider=new PendingOpenMeasurementProvider(); private readonly IMeasurementSelectionStore measurementSelection;
+    private readonly IOpenMeasurementProvider measurementProvider; private readonly IMeasurementSelectionStore measurementSelection;
     public ObservableCollection<OpenMeasurement> OpenMeasurements {get;}=new(); private OpenMeasurement? chosenMeasurement;
-    public OpenMeasurement? ChosenMeasurement {get=>chosenMeasurement;set{Set(ref chosenMeasurement,value);if(value!=null)measurementSelection.ProjectId=value.Id;}}
-    public string OpenMeasurementStatus=>"Mittauslista odottaa webin laiteavainrajapintaa. Nykyinen lähetys toimii laitereitityksellä.";
+    public OpenMeasurement? ChosenMeasurement {get=>chosenMeasurement;set{if(!Set(ref chosenMeasurement,value))return;if(value!=null){SelectedProjectConfiguration=null;measurementSelection.ProjectId=value.Id;_ = LoadProjectConfiguration(value.Id);}else{SelectedProjectConfiguration=null;Refresh();}}}
+    public string OpenMeasurementStatus {get;private set;}="Ladataan tallennetun käyttäjän avoimet mittaukset…";
+    public ProjectConfiguration? SelectedProjectConfiguration {get;private set;}
+    public bool HasProject=>ChosenMeasurement!=null;
+    private bool ProjectReady=>!HasProject || SelectedProjectConfiguration?.Id==ChosenMeasurement?.Id;
+    public bool NoProject=>!HasProject;
+    public string EffectiveFluid=>HasProject?SelectedProjectConfiguration?.Fluid??"":Fluid;
+    public Compressor EffectiveCompressor=>HasProject?SelectedProjectConfiguration?.Compressor??new Compressor{Refrigerant=""}:Settings.Compressor;
+    public bool EffectiveThreePhase=>SelectedProjectConfiguration?.SupplyPhase==3 || !HasProject && ThreePhase;
+    public string ProjectSettingsSummary=>SelectedProjectConfiguration is {} p ? $"{p.Name} · {p.Fluid} · {(p.SupplyPhase is {} phase ? phase+" vaihetta" : "syöttöä ei ole asetettu webissä")}\nKompressori: {(string.IsNullOrWhiteSpace(p.Compressor.Manufacturer)?"ei tietoa projektissa":p.Compressor.Manufacturer+" "+p.Compressor.Model)}\nPyyhkäisytilavuus: {(p.Compressor.DisplacementM3h is {} displacement ? displacement.ToString("0.###",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" m³/h" : "ei tietoa projektissa")}\nPiiri: {p.Nodes.Count} komponenttia · asetusten lähde bc-smartapp" : HasProject?"Projektin asetuksia ladataan. Paikallisia arvoja ei käytetä projektin sijasta.":"Ei valittua projektia. Alla olevat paikalliset vara-asetukset ovat käytössä.";
+    public string SchematicSummary=>SelectedProjectConfiguration is {} p ? p.Name+" · "+p.Fluid : "Paikallinen mittaus · "+Fluid;
     private readonly TestoClient testo=new();private readonly Cloud cloud=new();private readonly Measurement engine=new();
     private readonly CancellationTokenSource life=new();private CancellationTokenSource? scan;
     private UdpClient? udp;private readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(500)};
@@ -26,6 +37,13 @@ public sealed class Station : Notify, IDisposable {
     private bool started,editing,sending,authenticating;
     private readonly List<Reading> pending;
     public Reading? Current {get;private set;}
+    private Reading? analysisReading;public Reading? DisplayReading=>analysisReading??Current;private readonly AssessmentEngine assessmentEngine=new();
+    public ObservableCollection<ManualInput> ManualInputs {get;}=new();
+    private IEnumerable<ManualInput> ActiveManualInputs=>ManualInputs.Where(m=>m.Value!=null && (SelectedProjectConfiguration?.IsRelevantRole(m.Role.Id)??true) && (ElectricalEnabled||m.Role.Id!="ElectricalPower") && !(m.Role.Id=="ElectricalPower"&&PowerFresh&&(!HasProject||SupplyPhase!=null)) && !Rows.Any(r=>r.Role==m.Role.Id && r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow)));
+    public string[] ManualRoles=>ActiveManualInputs.Select(m=>m.Role.Id).ToArray();
+    public string ManualSummary=>ActiveManualInputs.Any()?$"Analyysissä {ActiveManualInputs.Count()} käsinarvoa":"Käsinarvot";
+    public IReadOnlyList<Assessment> Assessments=>assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).ToArray(),ElectricalEnabled);
+    public string TestoChip=>"Testo "+(lastTesto is {} t&&DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15)?"●":"○");public string PowerChip=>"ESP32 "+(PowerFresh?"●":"○");public string CloudChip=>"Pilvi "+(secrets.UserRemoved||!IsPaired?"○":CloudStatus.Contains("epäonnistui")?"!":"●");
     public ObservableCollection<SensorRow> Rows {get;}=new();
     public ObservableCollection<string> FoundHosts {get;}=new();
     public ObservableCollection<Project> Projects {get;}=new();
@@ -39,9 +57,26 @@ public sealed class Station : Notify, IDisposable {
     public string Host {get=>Settings.Host;set{Settings.Host=value;Changed();}}
     private string activeHost;
     public string[] Fluids {get;}=new Thermo().Fluids;
-    public string Fluid {get=>Settings.Fluid;set{Settings.Fluid=value;Save();Refresh();}}
+    public string Fluid {get=>Settings.Fluid;set{Settings.Fluid=value;Settings.Compressor.Refrigerant=value;Save();Refresh();}}
     public string CompressorFluid {get=>Settings.Compressor.Refrigerant;set{Settings.Compressor.Refrigerant=value;Save();Refresh();}}
-    public string IntervalText {get=>Settings.SampleIntervalSeconds.ToString("0.##",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"));set{var seconds=SensorRow.ParseNumber(value);if(seconds is >=0.5 and <=60){Settings.SampleIntervalSeconds=LiveMeasurementPolicy.ValidateInterval(seconds.Value);sampleCadence.Reset();Save();}else Message="Mittausvälin on oltava 0,5–60 sekuntia.";Refresh();}}
+    public string IntervalText {get=>intervalInput.Text;set{
+        if(intervalInput.Text==value)return;
+        if(intervalInput.Edit(value)){Settings.SampleIntervalSeconds=intervalInput.Applied;sampleCadence.Reset();Save();}
+        Changed();Changed(nameof(IntervalError));Changed(nameof(TimingSummary));Changed(nameof(CadenceDescription));
+    }}
+    public string IntervalError=>intervalInput.Error;
+    public string TimingSummary=>$"{Settings.SampleIntervalSeconds.ToString("0.##",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))} s · lähetyserä 10 s · "+(paused ? "tauolla" : "jatkuva mittaus");
+    public bool HasUser=>!secrets.UserRemoved && !string.IsNullOrWhiteSpace(secrets.UserId);
+    public string SessionSummary=>HasUser ? $"Kirjautunut · {(string.IsNullOrWhiteSpace(secrets.Email) ? "tallennettu käyttäjä" : secrets.Email)}" : secrets.UserRemoved ? "Käyttäjä poistettu tältä PC:ltä" : "Käyttäjää ei ole tallennettu";
+    public string SessionDetail=>sessionError!="" ? sessionError : HasUser ? "Istunto palautuu ja uusiutuu automaattisesti. Salasanaa ei tallenneta." : "Kirjaudu kerran omalla bc-smartapp-tunnuksellasi.";
+    public bool PairingUnchanged=>secrets.DeviceKey==pairedKeyAtStartup;
+    public bool CloudSetupNeeded=>!IsPaired;
+    public bool ShowLoginEditor=>!HasUser;
+    public bool NeedsTestoSetup=>lastTesto==null && sampleClock.Elapsed.TotalSeconds>5;
+    public string TestoSummary=>$"{activeHost} · {TestoStatus}";
+    public string CloudSummary=>$"{SessionSummary} · "+(IsPaired ? "PC paritettu" : "paritus puuttuu");
+    public string ProbeSummary=>$"{Rows.Count(r=>r.Role!="None")} roolitettua kanavaa / {Rows.Count} · sarjanumerokohtainen muisti";
+    public string CalculationSummary=>$"{EffectiveFluid} · {(ThreePhase ? "3-vaihe" : "1-vaihe")} · "+(string.IsNullOrWhiteSpace(Manufacturer) ? "kompressoritiedot puuttuvat" : Manufacturer+" "+Model);
     public string CadenceDescription=>$"Live-näkymä on mittaus · näyte {Settings.SampleIntervalSeconds} s välein · lähetyserä 10 s välein · Testo-luku 1 s välein";
     public bool ThreePhase {get=>Settings.ThreePhase;set{Settings.ThreePhase=value;Save();Refresh();}}
     public string Manufacturer {get=>Settings.Compressor.Manufacturer;set{Settings.Compressor.Manufacturer=value;Save();Refresh();}}
@@ -50,16 +85,17 @@ public sealed class Station : Notify, IDisposable {
     public string Efficiency {get=>Settings.Compressor.VolumetricEfficiency.ToString("0.00",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"));set{var n=SensorRow.ParseNumber(value);if(n is >=.30 and <=.98){Settings.Compressor.VolumetricEfficiency=n.Value;Save();}else Message="Hyötysuhteen tulee olla 0,30–0,98.";Refresh();}}
     public bool Paused=>paused;
     public bool IsPaired=>!string.IsNullOrWhiteSpace(secrets.DeviceKey);
+    public bool HasSourceData=>HasFreshSource;
     private bool HasFreshSource=>PowerFresh || Rows.Any(r=>r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow));
     public bool Running=>!paused && !diagnostics;
     public string PauseLabel=>paused ? "Jatka mittausta" : "Tauota mittaus";
-    public string MeasurementStatus=>diagnostics ? "Diagnostiikka · ei tallennusta" : paused ? "Mittaus tauolla" : !HasFreshSource ? "Odotetaan anturidataa" : "Mittaus käynnissä · "+(!IsPaired ? "paritus puuttuu" : lastSuccessfulUpload is {} sent ? $"lähetetty {(int)(DateTimeOffset.UtcNow-sent).TotalSeconds} s sitten" : "automaattinen lähetys");
+    public string MeasurementStatus=>diagnostics ? "Diagnostiikka · ei tallennusta" : paused ? "Mittaus tauolla" : !ProjectReady ? "Odotetaan projektin asetuksia" : !HasFreshSource ? "Odotetaan anturidataa" : "Mittaus käynnissä · "+(secrets.UserRemoved ? "pilvilähetys uloskirjauduttu" : !IsPaired ? "paritus puuttuu" : lastSuccessfulUpload is {} sent ? $"lähetetty {(int)(DateTimeOffset.UtcNow-sent).TotalSeconds} s sitten" : "automaattinen lähetys");
     public string TestoStatus=>lastTesto is {} t && DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15) ? $"Yhdistetty · {Rows.Where(r=>r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>r.Channel.Serial).Distinct().Count()} anturia" : "Ei tuoretta dataa";
     public string TestoDetail=>$"{activeHost}:54000 · "+(testoError ?? (testoVersion is {} v ? "Testo Smart "+v : "Odotetaan HTTP-vastausta"));
     private bool PowerFresh=>lastPower is {} p && DateTimeOffset.UtcNow-p<TimeSpan.FromSeconds(15);
-    public string PowerStatus=>PowerFresh ? "Yhdistetty · "+(ThreePhase ? "3 vaihetta" : "L1") : "Ei tuoretta mittausta";
+    public string PowerStatus=>PowerFresh ? "Yhdistetty · "+(HasProject && SelectedProjectConfiguration?.SupplyPhase==null ? "syöttötieto puuttuu projektista" : EffectiveThreePhase ? "3 vaihetta" : "L1") : "Ei tuoretta mittausta";
     private string powerError="";
-    public string PowerDetail=>powerError!="" ? powerError : PowerFresh ? $"Lähde {powerRemote} · {Format(power?.EffectiveKw(ThreePhase))} kW" : "Odotetaan ESP32:n broadcast-lähetystä";
+    public string PowerDetail=>powerError!="" ? powerError : PowerFresh ? $"Lähde {powerRemote} · {Format(power?.EffectiveKw(EffectiveThreePhase))} kW" : "Odotetaan ESP32:n broadcast-lähetystä";
     private string cloudStatus="Paritus puuttuu";public string CloudStatus {get=>cloudStatus;private set=>Set(ref cloudStatus,value);}
     private string cloudDetail="Kirjaudu tai syötä PC:n oma laiteavain";public string CloudDetail {get=>cloudDetail;private set=>Set(ref cloudDetail,value);}
     private string message="Valitse lämpötila-antureiden roolit ennen tulosten tulkintaa.";public string Message {get=>message;set=>Set(ref message,value);}
@@ -69,21 +105,33 @@ public sealed class Station : Notify, IDisposable {
     public bool NotAuthenticating=>!authenticating;
     public string Clock=>TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow,"FLE Standard Time").ToString("dd.MM.yyyy HH:mm:ss")+" Kyiv";
     public string Low=>Value("p_low_barg");public string High=>Value("p_high_barg");public string Suction=>Value("t_suction_c");public string Liquid=>Value("t_liquid_c");
-    public string Watts=>Format(Current?.payload.GetValueOrDefault("electrical_power_w")/1000);
-    public string Cop=>Format(Current?.calculated.GetValueOrDefault("cop"));
-    public string CalculationInfo=>Current is {} c ? $"Ylikuumeneminen {Format(c.calculated.GetValueOrDefault("superheat_c"))} K     Alijäähdytys {Format(c.calculated.GetValueOrDefault("subcooling_c"))} K\nMassavirta {Format(c.calculated.GetValueOrDefault("mass_flow_kg_s"),"0.0000")} kg/s     Kylmäteho {Format(c.calculated.GetValueOrDefault("cooling_capacity_kw"))} kW" : "Ei laskentatuloksia.";
-    private string Value(string key)=>Format(Current?.payload.GetValueOrDefault(key));
+    public string Watts=>Format(DisplayReading?.payload.GetValueOrDefault("electrical_power_w")/1000);
+    public string Cop=>Format(DisplayReading?.calculated.GetValueOrDefault("cop"));
+    public Dictionary<string,double?> LiveRoles=>Rows.Where(r=>r.Role!="None" && (SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true) && r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>new KeyValuePair<string,double?>(r.Role,r.Channel.Value)).Concat(ActiveManualInputs.Select(m=>new KeyValuePair<string,double?>(m.Role.Id,m.Value))).GroupBy(r=>r.Key).ToDictionary(g=>g.Key,g=>g.Last().Value);
+    public PowerData? LivePower=>PowerFresh?power:null;
+    public int? SupplyPhase=>HasProject?SelectedProjectConfiguration?.SupplyPhase:ThreePhase?3:1;
+    public bool ElectricalEnabled=>SelectedProjectConfiguration?.ElectricalEnabled??true;
+    public sealed record ResultLine(string Label,string Value);
+    public IEnumerable<ResultLine> ResultLines {
+        get {
+            if(ElectricalEnabled){yield return new("Sähköteho",Watts+" kW");yield return new("COP",Cop);}
+            foreach(var metric in new[]{("Tulistus","superheat_c","K"),("Alijäähdytys","subcooling_c","K"),("Höyrystyminen","evap_saturation_c","°C"),("Lauhtuminen","cond_saturation_c","°C"),("Massavirta","mass_flow_kg_s","kg/s"),("Kylmäteho","cooling_capacity_kw","kW")})yield return new(metric.Item1,Format(DisplayReading?.calculated.GetValueOrDefault(metric.Item2),metric.Item2=="mass_flow_kg_s"?"0.0000":"0.00")+" "+metric.Item3);
+        }
+    }
+    public string CalculationInfo=>DisplayReading is {} c ? $"Ylikuumeneminen {Format(c.calculated.GetValueOrDefault("superheat_c"))} K     Alijäähdytys {Format(c.calculated.GetValueOrDefault("subcooling_c"))} K\nMassavirta {Format(c.calculated.GetValueOrDefault("mass_flow_kg_s"),"0.0000")} kg/s     Kylmäteho {Format(c.calculated.GetValueOrDefault("cooling_capacity_kw"))} kW" : "Ei laskentatuloksia.";
+    private string Value(string key)=>Format(DisplayReading?.payload.GetValueOrDefault(key));
     private static string Format(double? v,string pattern="0.00")=>v?.ToString(pattern,System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))??"—";
     public Station(bool readOnlyDiagnostics=false) {
         diagnostics=readOnlyDiagnostics;
-        Settings=Store.LoadSettings();Settings.SampleIntervalSeconds=Math.Clamp(Settings.SampleIntervalSeconds,.5,60);secrets=Store.LoadSecrets();pending=Store.LoadQueue();HardwareId=Store.HardwareId;
+        Settings=Store.LoadSettings();Settings.SampleIntervalSeconds=Math.Clamp(Settings.SampleIntervalSeconds,.5,60);secrets=Store.LoadSecrets();pairedKeyAtStartup=secrets.DeviceKey;if(secrets.DeviceOwnerUserId=="" && secrets.UserId!="")secrets.DeviceOwnerUserId=secrets.UserId;intervalInput=new IntervalInput(Settings.SampleIntervalSeconds);measurementProvider=new UserOpenMeasurementProvider(cloud,()=>AccessToken());pending=Store.LoadQueue();HardwareId=Store.HardwareId;
+        foreach(var role in Roles.All.Where(r=>r.Id!="None"))ManualInputs.Add(new ManualInput(role,Refresh));
         activeHost=Settings.Host; roleStore=new LocalProbeRoleStore(Path.Combine(Store.Root,"probe-roles.json"));measurementSelection=new LocalMeasurementSelectionStore(Path.Combine(Store.Root,"measurement-selection.json"));
         Subnets=TestoClient.LocalPrefixes();subnet=Subnets.FirstOrDefault(p=>Settings.Host.StartsWith(p+"."))??Subnets.FirstOrDefault()??"192.168.50";
         if(!Subnets.Contains(subnet)) Subnets=Subnets.Append(subnet).ToArray();
         if(IsPaired) {CloudStatus="Paritettu · automaattinen lähetys";CloudDetail=$"Jonossa {pending.Count} näytettä · mittaus alkaa anturidatasta";}
         timer.Tick+=async(_,_)=>await Tick();
     }
-    public void Start() {if(started)return;started=true;timer.Start();_ = PollTesto();_ = ListenPower();_ = RefreshOpenMeasurements();}
+    public void Start() {if(started)return;started=true;timer.Start();_ = PollTesto();_ = ListenPower();if(HasUser&&!diagnostics)_ = RestoreSession();else _ = RefreshOpenMeasurements();}
     private void Save() {try{Store.SaveSettings(Settings);}catch(Exception e){Message="Asetusten tallennus epäonnistui: "+e.Message;}}
     public void ApplyHost() {activeHost=TestoClient.ValidateHost(Host);lastTesto=null;Save();Message="Testo-osoite vaihdettu: "+activeHost;}
     private async Task PollTesto() {
@@ -138,21 +186,24 @@ public sealed class Station : Notify, IDisposable {
     }
     private async Task Tick() {
         var now=DateTimeOffset.UtcNow;
+        if(!diagnostics && !refreshingSession && HasUser && (lastSessionCheck==null || now-lastSessionCheck>TimeSpan.FromMinutes(1)))_ = RestoreSession();
         foreach(var r in Rows){r.Link.Expire(now);r.Refresh();}
-        Current=engine.Build(HardwareId,Rows.Select(r=>r.Input(now)),PowerFresh ? power : null,ThreePhase,Fluid,Settings.Compressor,now,out var partial);Hint=partial;Refresh();
-        if(LiveMeasurementPolicy.CanCapture(paused,diagnostics,HasFreshSource) && sampleCadence.IsDue(sampleClock.Elapsed)) {
+        Current=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)),ElectricalEnabled && PowerFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? power : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial);Current.payload["_status_electrical_enabled"]=ElectricalEnabled?1:0;analysisReading=Current;
+        var manual=ActiveManualInputs.ToArray();if(manual.Length>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&PowerFresh&&(!HasProject||SupplyPhase!=null)?power:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _);
+        Hint=partial;Refresh();
+        if(LiveMeasurementPolicy.CanCapture(paused,diagnostics,HasFreshSource && ProjectReady) && sampleCadence.IsDue(sampleClock.Elapsed)) {
             try {
                 if(pending.Count>=50000)throw new IOException("Lähetysjonossa on 50 000 näytettä. Synkronoi ennen jatkamista.");
-                Store.Archive(Current);pending.Add(Current);Store.SaveQueue(pending);lastCapture=now;sampleCadence.MarkCaptured(sampleClock.Elapsed,Settings.SampleIntervalSeconds);capturedSamples++;recentSamples.Enqueue(Current.recorded_at);while(recentSamples.Count>6)recentSamples.Dequeue();
+                Store.Archive(Current);pending.Add(Current);Store.SaveQueue(pending);lastCapture=now;sampleCadence.MarkCaptured(sampleClock.Elapsed,Settings.SampleIntervalSeconds);capturedSamples++;recentSamples.Enqueue(Current.recorded_at);while(recentSamples.Count>6)recentSamples.Dequeue();SampleCaptured?.Invoke(Current);
                 Message=$"Mittaus tallennettu · jonossa {pending.Count} näytettä · "+(IsPaired ? "automaattinen lähetys" : "parita PC pilvilähetystä varten");
             } catch(Exception e){paused=true;Message="Mittaus tauotettu: "+e.Message;Refresh();return;}
         }
-        if(LiveMeasurementPolicy.CanUpload(paused,diagnostics,IsPaired) && !sending && !authenticating && (lastUpload==null || now-lastUpload>=TimeSpan.FromSeconds(UploadIntervalSeconds)))await Flush();
+        if(LiveMeasurementPolicy.CanUpload(paused,diagnostics,IsPaired && !secrets.UserRemoved) && !sending && !authenticating && (lastUpload==null || now-lastUpload>=TimeSpan.FromSeconds(UploadIntervalSeconds)))await Flush();
     }
     public void TogglePause() {paused=!paused;if(!paused)sampleCadence.Reset();Message=paused ? "Mittaus ja lähetys tauolla. Anturien live-näkymä jatkuu." : "Mittaus ja lähetys jatkuvat automaattisesti.";Refresh();}
     private void WriteIngestDiagnostics(bool success,string? error=null) {
         try {
-            Store.WriteIngestDiagnostics(new {hardware_id=HardwareId,firmware_version=Measurement.Version,application_started_at=startedAt.ToString("O"),observed_at=DateTimeOffset.UtcNow.ToString("O"),automatic=true,paused,sample_interval_seconds=Settings.SampleIntervalSeconds,upload_interval_seconds=UploadIntervalSeconds,testo_poll_seconds=1,captured_samples_this_run=capturedSamples,recent_sample_timestamps=recentSamples.ToArray(),success,http_status=cloud.LastIngestResponse?.Status,response_body=cloud.LastIngestResponse?.Body,error,successful_uploads_this_run=successfulUploads,accepted_samples_this_run=acceptedSamples,pending_samples=pending.Count});
+            Store.WriteIngestDiagnostics(new {hardware_id=HardwareId,firmware_version=Measurement.Version,application_started_at=startedAt.ToString("O"),observed_at=DateTimeOffset.UtcNow.ToString("O"),automatic=true,paused,refrigerant=EffectiveFluid,project_selected=HasProject,project_ready=ProjectReady,has_saved_user=HasUser,pairing_unchanged=PairingUnchanged,sample_interval_seconds=Settings.SampleIntervalSeconds,upload_interval_seconds=UploadIntervalSeconds,testo_poll_seconds=1,captured_samples_this_run=capturedSamples,recent_sample_timestamps=recentSamples.ToArray(),success,http_status=cloud.LastIngestResponse?.Status,response_body=cloud.LastIngestResponse?.Body,error,successful_uploads_this_run=successfulUploads,accepted_samples_this_run=acceptedSamples,pending_samples=pending.Count});
         }catch(Exception e){Message="Lähetysdiagnostiikan tallennus epäonnistui: "+e.Message;}
     }
     private async Task Flush() {
@@ -187,17 +238,18 @@ public sealed class Station : Notify, IDisposable {
         try {
             var auth=await cloud.Request(HttpMethod.Post,"/auth/v1/token?grant_type=password",new {email=email.Trim(),password},ct:life.Token);
             var user=auth.GetProperty("user").GetProperty("id").GetString()!;
-            if(secrets.UserId!="" && secrets.UserId!=user && pending.Count>0)throw new InvalidOperationException("Jonossa on edellisen käyttäjän näytteitä. Lähetä ne vanhalla tilillä ensin.");
+            if(secrets.DeviceOwnerUserId!="" && secrets.DeviceOwnerUserId!=user && pending.Count>0)throw new InvalidOperationException("Jonossa on edellisen käyttäjän näytteitä. Lähetä ne vanhalla tilillä ensin.");
             var token=auth.GetProperty("access_token").GetString()!;
-            if(secrets.DeviceKey=="" || secrets.UserId!=user) {
+            if(secrets.DeviceKey!="" && secrets.DeviceOwnerUserId!="" && secrets.DeviceOwnerUserId!=user)throw new InvalidOperationException("PC on paritettu toiselle käyttäjälle. Nykyistä laiteavainta ei vaihdettu.");
+            if(secrets.DeviceKey=="") {
                 var reg=await cloud.Request(HttpMethod.Post,"/rest/v1/rpc/r1_register_device",new {p_hardware_id=HardwareId,p_name="R1 Mittari PC · "+Environment.MachineName,p_firmware_version=Measurement.Version},token:token,ct:life.Token);
                 var key=reg.GetProperty("device_key").GetString()!;
                 if(!System.Text.RegularExpressions.Regex.IsMatch(key,"^[a-fA-F0-9]{64}$"))throw new FormatException("Rekisteröinti ei palauttanut kelvollista laiteavainta.");
                 secrets.DeviceKey=key;secrets.DeviceId=reg.GetProperty("device_id").GetString()!;
             }
-            secrets.UserId=user;secrets.AccessToken=token;secrets.RefreshToken=auth.GetProperty("refresh_token").GetString()!;secrets.ExpiresAt=DateTimeOffset.UtcNow.AddSeconds(auth.GetProperty("expires_in").GetInt32()-60);
+            secrets.UserId=user;secrets.DeviceOwnerUserId=user;secrets.Email=email.Trim();secrets.UserRemoved=false;secrets.AccessToken=token;secrets.RefreshToken=auth.GetProperty("refresh_token").GetString()!;secrets.ExpiresAt=DateTimeOffset.UtcNow.AddSeconds(auth.GetProperty("expires_in").GetInt32()-60);
             Store.SaveSecrets(secrets);CloudStatus="PC paritettu · automaattinen lähetys";CloudDetail="Mittaus ja lähetys käynnistyvät anturidatasta automaattisesti.";lastUpload=null;
-            await RefreshProjects();Message="Kirjautuminen ja PC:n paritus onnistuivat. Tabletin laiteidentiteettiä ei muutettu.";
+            await RefreshProjects();await RefreshOpenMeasurements();Message="Kirjautuminen ja PC:n paritus onnistuivat. Tabletin laiteidentiteettiä ei muutettu.";
         } finally{authenticating=false;Refresh();}
     }
     public void ManualKey(string key) {
@@ -214,16 +266,65 @@ public sealed class Station : Notify, IDisposable {
         if(!System.Text.RegularExpressions.Regex.IsMatch(key,"^[a-fA-F0-9]{64}$"))throw new FormatException("Palvelin ei palauttanut kelvollista laiteavainta.");
         secrets.DeviceKey=key;secrets.DeviceId=reg.GetProperty("device_id").GetString()!;Store.SaveSecrets(secrets);CloudStatus="PC paritettu uudelleen";CloudDetail="PC:n oma avain uusittiin. Poista mittauksen tauko jatkaaksesi lähetystä.";lastUpload=null;
     }
-    private async Task<string> AccessToken() {
-        if(secrets.AccessToken=="")throw new InvalidOperationException("Kirjaudu PC-sovelluksessa ladataksesi projektilistan. Pelkkä laiteavain riittää mittausten lähetykseen.");
-        if(DateTimeOffset.UtcNow<secrets.ExpiresAt)return secrets.AccessToken;
-        var auth=await cloud.Request(HttpMethod.Post,"/auth/v1/token?grant_type=refresh_token",new {refresh_token=secrets.RefreshToken},ct:life.Token);
-        secrets.AccessToken=auth.GetProperty("access_token").GetString()!;secrets.RefreshToken=auth.GetProperty("refresh_token").GetString()!;secrets.ExpiresAt=DateTimeOffset.UtcNow.AddSeconds(auth.GetProperty("expires_in").GetInt32()-60);Store.SaveSecrets(secrets);return secrets.AccessToken;
+    private async Task<string> AccessToken(bool forceRefresh=false) {
+        await sessionGate.WaitAsync(life.Token);
+        try {
+            if(!HasUser || secrets.RefreshToken=="")throw new InvalidOperationException("Tallennettu käyttäjä puuttuu. Kirjaudu kerran Asetukset-näkymässä.");
+            if(!forceRefresh && secrets.AccessToken!="" && DateTimeOffset.UtcNow<secrets.ExpiresAt)return secrets.AccessToken;
+            var auth=await cloud.Request(HttpMethod.Post,"/auth/v1/token?grant_type=refresh_token",new {refresh_token=secrets.RefreshToken},ct:life.Token);
+            secrets.AccessToken=auth.GetProperty("access_token").GetString()!;secrets.RefreshToken=auth.GetProperty("refresh_token").GetString()!;secrets.ExpiresAt=DateTimeOffset.UtcNow.AddSeconds(auth.GetProperty("expires_in").GetInt32()-60);
+            if(auth.TryGetProperty("user",out var user) && user.TryGetProperty("email",out var mail))secrets.Email=mail.GetString()??secrets.Email;
+            Store.SaveSecrets(secrets);return secrets.AccessToken;
+        }finally{sessionGate.Release();}
+    }
+    private async Task RestoreSession() {
+        if(refreshingSession || !HasUser)return;var restoringUserId=secrets.UserId;refreshingSession=true;lastSessionCheck=DateTimeOffset.UtcNow;
+        try {
+            var token=await AccessToken();if(!HasUser||secrets.UserId!=restoringUserId)return;
+            if(secrets.Email=="") {
+                var user=await cloud.Request(HttpMethod.Get,"/auth/v1/user",token:token,ct:life.Token);
+                if(!HasUser||secrets.UserId!=restoringUserId)return;if(user.TryGetProperty("email",out var email))secrets.Email=email.GetString()??"";
+                Store.SaveSecrets(secrets);
+            }
+            sessionError="";if(OpenMeasurements.Count==0)await RefreshOpenMeasurements();
+        }catch(Exception e){sessionError="Istunnon palautus: "+e.Message+" Tallennetut tunnukset säilytettiin.";}
+        finally{refreshingSession=false;Refresh();}
+    }
+    public async Task<bool> VerifySessionRefresh() {
+        if(!HasUser)return false;await AccessToken(true);sessionError="";Refresh();return PairingUnchanged;
+    }
+    public async Task<object> VerifySavedSessionAndProject() {
+        var refreshed=await VerifySessionRefresh();await RefreshOpenMeasurements();
+        if(OpenMeasurements.Count==0)return new {saved_user_available=HasUser,refresh_succeeded=refreshed,pairing_unchanged=PairingUnchanged,open_projects=0,project_read_succeeded=false};
+        var token=await AccessToken();var rows=await cloud.Request(HttpMethod.Get,"/rest/v1/r1_projects?select=*&id=eq."+Uri.EscapeDataString(OpenMeasurements[0].Id)+"&limit=1",token:token,ct:life.Token);
+        var row=rows[0];var project=ProjectConfiguration.Parse(row);
+        return new {saved_user_available=HasUser,refresh_succeeded=refreshed,pairing_unchanged=PairingUnchanged,open_projects=OpenMeasurements.Count,project_read_succeeded=project.Fluid!="",circuit_column_present=row.TryGetProperty("circuit",out _),phase_column_present=row.TryGetProperty("supply_phase",out _),compressor_fields_present=row.TryGetProperty("compressor",out _)||row.TryGetProperty("compressor_manufacturer",out _)};
+    }    public async Task RemoveSavedUser() {
+        // Wait for an in-flight upload before removing its user context. Pairing is retained.
+        var wasPaused=paused;paused=true;Refresh();
+        while(sending)await Task.Delay(50,life.Token);
+        await sessionGate.WaitAsync(life.Token);
+        try {
+            secrets.AccessToken="";secrets.RefreshToken="";secrets.UserId="";secrets.Email="";secrets.ExpiresAt=default;secrets.UserRemoved=true;Store.SaveSecrets(secrets);
+            Projects.Clear();Devices.Clear();OpenMeasurements.Clear();chosenMeasurement=null;SelectedProjectConfiguration=null;sessionError="";CloudStatus="Käyttäjä poistettu · pilvilähetys tauolla";CloudDetail="PC:n paritus ja paikalliset mittaukset säilyivät. Kirjaudu jatkaaksesi pilvilähetystä.";
+        }finally{sessionGate.Release();paused=wasPaused;Refresh();}
     }
     // Project selection is deliberately separate from Cloud.Ingest: today's contract routes by hardware_id.
     // Add an optional project field here only when the ingest endpoint formally supports it.
     public async Task RefreshOpenMeasurements() {
-        var choices=await measurementProvider.ListAsync(HardwareId,life.Token);OpenMeasurements.Clear();foreach(var choice in choices)OpenMeasurements.Add(choice);chosenMeasurement=choices.FirstOrDefault(p=>p.Id==measurementSelection.ProjectId);Refresh();
+        if(!HasUser){OpenMeasurementStatus="Kirjaudu kerran Asetukset → Käyttäjä, jotta omat mittaukset löytyvät.";Refresh();return;}
+        try {
+            var userId=secrets.UserId;var selected=measurementSelection.ProjectId;var choices=await measurementProvider.ListAsync(HardwareId,life.Token);if(!HasUser||secrets.UserId!=userId)return;OpenMeasurements.Clear();foreach(var choice in choices)OpenMeasurements.Add(choice);
+            chosenMeasurement=choices.FirstOrDefault(p=>p.Id==selected);if(chosenMeasurement!=null)await LoadProjectConfiguration(chosenMeasurement.Id);
+            OpenMeasurementStatus=choices.Count==0 ? "Ei avoimia mittauksia. Luo mittaus bc-smartappissa." : "Valitse mittaus. Asetukset luetaan projektista, niitä ei muuteta PC:llä.";Refresh();
+        }catch(Exception e){OpenMeasurementStatus="Mittauslistan haku: "+e.Message;Refresh();}
+    }
+    private async Task LoadProjectConfiguration(string id) {
+        try {
+            var token=await AccessToken();var rows=await cloud.Request(HttpMethod.Get,"/rest/v1/r1_projects?select=*&id=eq."+Uri.EscapeDataString(id)+"&limit=1",token:token,ct:life.Token);
+            if(rows.GetArrayLength()!=1)throw new InvalidOperationException("Valittua projektia ei löytynyt omilla käyttöoikeuksilla.");
+            if(!HasUser||ChosenMeasurement?.Id!=id)return;SelectedProjectConfiguration=ProjectConfiguration.Parse(rows[0]);sampleCadence.Reset();Refresh();
+        }catch(Exception e){OpenMeasurementStatus="Projektin asetuksia ei voitu lukea: "+e.Message;Message=OpenMeasurementStatus;Refresh();}
     }
     public async Task RefreshProjects() {
         var token=await AccessToken();

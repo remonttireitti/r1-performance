@@ -1,0 +1,32 @@
+using System.Globalization;
+namespace R1.Core;
+public enum AssessmentLevel { Reference, Note, Limitation, Warning }
+public sealed record Assessment(AssessmentLevel Level,string Title,string Explanation) {
+    public string Severity=>Level switch {AssessmentLevel.Warning=>"HUOMIO",AssessmentLevel.Limitation=>"RAJAUS",AssessmentLevel.Note=>"TIETO",_=>"VERTAILU"};
+    public string Accent=>Level switch {AssessmentLevel.Warning=>"#D3A176",AssessmentLevel.Limitation=>"#92A4B1",AssessmentLevel.Note=>"#94BEB3",_=>"#7CA99C"};
+}
+// Screening rules, not an OEM charging target or a diagnosis of a failed component.
+public sealed class AssessmentEngine {
+    private readonly Thermo thermo=new();private readonly Dictionary<string,(double Min,double Max)?> ranges=new();
+    private static string F(double n)=>n.ToString("0.0",CultureInfo.GetCultureInfo("fi-FI"));
+    private (double Min,double Max)? RatioRange(string fluid) {
+        if(ranges.TryGetValue(fluid,out var cached))return cached;
+        double? Pressure(double temperature,bool bubble){double lo=-1,hi=200;for(var i=0;i<45;i++){var mid=(lo+hi)/2;var t=thermo.SaturationAtGauge(fluid,mid,bubble);if(t==null){hi=mid;continue;}if(t<temperature)lo=mid;else hi=mid;}var value=thermo.SaturationAtGauge(fluid,(lo+hi)/2,bubble);return value is {} t2&&Math.Abs(t2-temperature)<.2?(lo+hi)/2+1.01325:null;}
+        var values=new List<double>();foreach(var evap in new[]{0,3,5,7})foreach(var cond in new[]{35,40,45,50,55})if(Pressure(evap,false) is {} low&&Pressure(cond,true) is {} high&&low>0)values.Add(high/low);
+        return ranges[fluid]=values.Count>0?(values.Min(),values.Max()):null;
+    }
+    public IReadOnlyList<Assessment> Evaluate(Reading? reading,string fluid,string expansion,Compressor compressor,IReadOnlyCollection<string> manualRoles,bool electricalEnabled=true) {
+        var result=new List<Assessment>();if(reading==null)return new[]{new Assessment(AssessmentLevel.Limitation,"Odotetaan mittausarvoja","Arvio muodostetaan käytettävissä olevista anturi- ja käsinarvoista.")};
+        var p=reading.payload;var c=reading.calculated;
+        var required=new[]{("p_low_barg","imupaine"),("p_high_barg","korkeapaine"),("t_suction_c","imukaasu"),("t_discharge_c","kuumakaasu"),("t_liquid_c","nestelinja")};var missing=required.Where(x=>p.GetValueOrDefault(x.Item1)==null).Select(x=>x.Item2).ToArray();
+        if(missing.Length>0)result.Add(new(AssessmentLevel.Limitation,"Arvio on osittainen","Puuttuu: "+string.Join(", ",missing)+". Puuttuvaa lukemaa ei korvata nollalla eikä sen perusteella tehdä vikapäätelmää."));
+        if(p.GetValueOrDefault("p_low_barg")!=null&&c.GetValueOrDefault("evap_saturation_c")==null||p.GetValueOrDefault("p_high_barg")!=null&&c.GetValueOrDefault("cond_saturation_c")==null)result.Add(new(AssessmentLevel.Warning,"Kyllästyslämpöä ei voida laskea","Paine on kylmäaineen taulukkoalueen ulkopuolella tai kylmäaine puuttuu. Tarkista valinta ja bar(g)/bar(a); arvoa ei ekstrapoloida."));
+        if(manualRoles.Count>0)result.Add(new(AssessmentLevel.Note,$"Analyysissä {manualRoles.Count} käsinarvoa","Käsinarvot täydentävät vain puuttuvia anturiarvoja. Ne ovat tämän käynnistyskerran analyysiarvoja, eivät todiste anturiyhteydestä eikä niitä lähetetä anturidatana."));
+        if(c.GetValueOrDefault("superheat_c") is {} sh){var eev=expansion=="eev";var lo=eev?2:4;var hi=eev?8:12;var outside=sh<lo||sh>hi;result.Add(new(outside?AssessmentLevel.Warning:AssessmentLevel.Reference,$"Tulistus {F(sh)} K · {(eev?"EEV":"TXV")}",sh<0?"Negatiivinen laskennallinen tulistus: tarkista kylmäaine, paine ja anturin mittauspaikka. Lukema ei yksin osoita venttiilivikaa.":$"Yleinen vertailu {lo}–{hi} K, ei säätöohje. "+(outside?"Arvo poikkeaa vertailusta: tarkista kuorma, anturipaikat ja valmistajan tavoite.":"Arvo on vertailualueella; varmista silti valmistajan tavoite ja käyttötila.")));}
+        if(c.GetValueOrDefault("subcooling_c") is {} sc){var outside=sc<3||sc>10;result.Add(new(outside?AssessmentLevel.Warning:AssessmentLevel.Reference,$"Alijäähdytys {F(sc)} K",sc<0?"Negatiivinen alijäähdytys: tarkista nestelinjan mittauspaikka, kylmäaine ja paine. Tulos ei yksin osoita kylmäainevajetta.":"Yleinen tarkistusalue 3–10 K, ei täyttöohje. "+(outside?"Vertaa valmistajan tavoitearvoon ja käyntiolosuhteisiin.":"Arvo on vertailualueella; tämä ei yksin varmista oikeaa kylmäainetäyttöä.")));}
+        if(p.GetValueOrDefault("p_low_barg") is {} low&&p.GetValueOrDefault("p_high_barg") is {} high&&low+1.01325>0){var ratio=(high+1.01325)/(low+1.01325);var range=RatioRange(fluid);var outside=ratio<1.15||range is {} r&&(ratio<r.Min*.8||ratio>r.Max*1.15);result.Add(new(outside?AssessmentLevel.Warning:AssessmentLevel.Reference,$"Painesuhde {F(ratio)}",ratio<1.15?"Paine-ero on pieni: kompressori voi olla pysähtynyt tai järjestelmä tasaantumassa. Tarkista käyntitila ennen vian arviointia.":range is {} rr?$"{fluid}:n suuntaa-antava vertailu {F(rr.Min)}–{F(rr.Max)} (höyrystyminen 0–7 °C, lauhtuminen 35–55 °C). Käyttötila ja kuorma vaikuttavat.":"Painesuhde käyttää absoluuttipaineita. Kylmäaineelle ei ole tämän käyttöalueen vertailua."));}
+        if(electricalEnabled&&c.GetValueOrDefault("cop")==null){var reason=p.GetValueOrDefault("electrical_power_w") is not >50?"Sähköteho puuttuu tai kuorma on liian pieni luotettavaan COP-arvioon.":string.IsNullOrWhiteSpace(compressor.Manufacturer)?"Projektin kompressori- ja suoritusarvot puuttuvat.":"Lämpötehon laskentaan tarvittavat mittaukset tai kompressorin suoritusarvot puuttuvat.";result.Add(new(AssessmentLevel.Limitation,"COP ei ole arvioitavissa",reason+" Puuttuva COP ei tarkoita nollahyötysuhdetta."));}
+        if(result.Count==0)result.Add(new(AssessmentLevel.Limitation,"Ei riittävästi vertailutietoja","Tarkista mittauspisteet, projektin kylmäaine ja laitteen käyttötila."));
+        return result.OrderByDescending(a=>a.Level).Take(6).ToArray();
+    }
+}

@@ -1,3 +1,16 @@
+# 1.0.5 – mittausnäkymä ja R32-interpolointikorjaus
+
+11.11.2026, Europe/Kiev (UTC+2). Päänäkymä on nyt kaavio + laskentapaneeli + alapuolinen suomenkielinen arvio; muut tiedot ovat pienissä otsakekontrolleissa tai Asetukset-sivuilla. Kaikkien mittauspisteiden piirikaavio ja R1-ikoni ovat mukana.
+
+- 54 yksikkö-/sopimustestiä hyväksytty. Lisäksi aiempi saman ajon live-iPhone varmisti 3 anturia / 4 kanavaa. WPF-kääntö: 0 virhettä, 0 varoitusta.
+- R32:n virhe toistettu ja korjattu: 4,41 bar(g) = 5,42325 bar(a). Vanha poiminta käytti 5,0 bar(a):n riviä −14,3306 °C. Korjattu interpolointi −12,061726 °C, riippumaton CoolProp 8.0.0 −12,049269 °C. Tulistus 18,4 °C imukaasulla 30,461726 K (ei vanha 32,7306 K). Oikea vertailu ei ole −3…−4 °C.
+- Vaihtimien ilma/nestepisteet piilotetaan projektin laitetyypin mukaan. PZEM:n e on Wh → kWh / 1000. Fyysistä ESP32:ta ei saatu testissä; per-vaihe/yksikkösopimus on mock-testattu.
+- Käyttäjän oma tallennettu istunto palautui ja refresh onnistui, PC-avain säilyi. Omat 5 avointa projektia ja valitun rivin kylmäaine/circuit luettiin RLS-istunnolla. Tuotantoon ei tehty suoria tietokantamuutoksia.
+- describe_tables vahvisti: r1_projects sisältää circuit, mutta ei vaihemäärä- tai kompressorikenttiä. Näitä ei täytetä paikallisilla oletuksilla. Lopullinen palvelinsopimus on vielä web-työn vastuulla; ingest on edelleen hardware_id-reititetty.
+- Käsinarvot ovat nimenomaisesti analyysiarvoja, eivät anturidataa: ne täydentävät puuttuvat arvot kaavioon/laskentaan/arvioon, mutta alkuperäinen anturipaketti ja sen arkisto/lähetys säilyvät erillään.
+- 1.0.4:n tuotantovarmennus 08.10.14 Europe/Kiev: HTTP 200, accepted=5, tämän käynnistyskerran yhteensä 8 hyväksyttyä, pending=0, saved_user=true, pairing_unchanged=true. 1.0.5:n lopullinen ajo ja kuvakaappaukset kirjataan erikseen tämän tarkistuksen jälkeen.
+
+## Historialliset varmennukset (alla)
 # Lopullinen versio 1.0.3 – automaattinen mittaus, 0,5 s -valmius ja projektivalitsimen sovitin
 
 - **41/41 testiä hyväksytty** (40 yksikkö-/sopimustestiä ja live-iPhone). Oletusväli 2 s, sallittu 0,5–60 s. Monotoninen 0,5 s ajastin, todellinen UTC-recorded_at, ei takautuvia keinotekoisia näytteitä. Testo-pollauksen aloitukset ajastetaan noin 1 s välein (ei HTTP-kesto + 1 s).
