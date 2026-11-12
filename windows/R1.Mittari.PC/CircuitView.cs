@@ -29,7 +29,7 @@ public sealed class CircuitView : FrameworkElement {
     public static readonly DependencyProperty LiveRolesProperty=DependencyProperty.Register(nameof(LiveRoles),typeof(Dictionary<string,double?>),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty PowerProperty=DependencyProperty.Register(nameof(Power),typeof(PowerData),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty SupplyPhaseProperty=DependencyProperty.Register(nameof(SupplyPhase),typeof(int?),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
-    /// <summary>Mitataanko lämmitystoimintoa: lämmityksessä höyrystin ja lauhdutin vaihtavat paikka.</summary>
+    /// <summary>Mitataanko lämmitystoimintoa: lämmityksessä lämpöteho mitataan lauhduttimen puolelta.</summary>
     public static readonly DependencyProperty HeatingModeProperty=DependencyProperty.Register(nameof(HeatingMode),typeof(bool),typeof(CircuitView),new FrameworkPropertyMetadata(false,FrameworkPropertyMetadataOptions.AffectsRender));
     public bool HeatingMode {get=>(bool)GetValue(HeatingModeProperty);set=>SetValue(HeatingModeProperty,value);}
     public Dictionary<string,double?>? LiveRoles {get=>(Dictionary<string,double?>?)GetValue(LiveRolesProperty);set=>SetValue(LiveRolesProperty,value);}
@@ -88,7 +88,7 @@ public sealed class CircuitView : FrameworkElement {
         Side(dc,80,"Evap",Project?.EvapSide??"air");Side(dc,condX+218,"Cond",Project?.CondSide??"water");if(Project?.ElectricalEnabled!=false)Electrical(dc,center);
         // Lämmitystoiminnossa siseyksikkö on lauhdutin ja ulkoyksikkö
         // höyrystin: hyödyllinen lämpöteho mitataan siseyksikön puolelta.
-        if(HeatingMode){Text(dc,"LÄMMITYSTOIMINTO",width/2,42,11,High,false,true);Text(dc,"Siseyksikkö on lauhdutin, ulkoyksikkö höyrystin",width/2,58,9.5,Muted);}
+        if(HeatingMode){Text(dc,"LÄMMITYSTOIMINTO",width/2,42,11,High,false,true);Text(dc,"Lämpöteho mitataan lauhduttimen puolelta",width/2,58,9.5,Muted);}
         if(hydronic.Count>0)HydronicBand(dc,hydronic,590);
         var extras=new List<string>();foreach(var pair in new[]{("Humidity","Kosteus","%"),("DewPoint","Kastepiste","°C"),("CoilTemperature","Kenno CH4","°C")})if(Role(pair.Item1) is {} extraValue)extras.Add(pair.Item2+" "+F(extraValue)+" "+pair.Item3);if(extras.Count>0)Text(dc,string.Join("     ·     ",extras),width/2,572,11,Muted);
         Text(dc,Fluid+" · bar(g) / °C"+(ManualRoles?.Length>0?" · * käsinarvo":""),width/2,21,11,Muted,false,true);dc.Pop();dc.Pop();

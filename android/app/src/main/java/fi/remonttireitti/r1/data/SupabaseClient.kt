@@ -351,6 +351,72 @@ class SupabaseClient(
         return response.body.trim().trim('"')
     }
 
+    /**
+     * Aloittaa tallennusjakson.
+     *
+     * Jakson aikana laitteen lukemat tallennetaan projektin historiaan.
+     * Ennen jaksoa mittaus näkyy vain livenä.
+     *
+     * @param accessToken käyttäjän access token
+     * @param projectId projekti, johon jakso kuuluu
+     * @return jakson tunnus
+     */
+    suspend fun startRecordingSession(
+        accessToken: String,
+        projectId: String,
+        deviceId: String? = null,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("project_id", projectId)
+                if (!deviceId.isNullOrBlank()) put("device_id", deviceId)
+                put("started_at", Timestamps.nowIso())
+            }.toString()
+            val inserted = request(
+                method = "POST",
+                path = "/rest/v1/r1_recording_sessions",
+                headers = authHeaders(accessToken) + mapOf("Content-Type" to jsonMediaType),
+                body = body,
+            )
+            if (inserted.code !in 200..299) {
+                throw SupabaseException("Tallennusjakson aloitus epäonnistui (${inserted.code}).")
+            }
+            val open = request(
+                method = "GET",
+                path = "/rest/v1/r1_recording_sessions?project_id=eq.$projectId&ended_at=is.null&select=id",
+                headers = authHeaders(accessToken),
+            )
+            if (open.code !in 200..299) {
+                throw SupabaseException("Tallennusjakson tarkistus epäonnistui (${open.code}).")
+            }
+            val id = Regex("\"id\"\\s*:\\s*\"([^\"]+)\"").find(open.body)?.groupValues?.get(1)
+            if (id.isNullOrBlank()) throw SupabaseException("Tallennusjaksoa ei löytynyt.")
+            id
+        }
+    }
+
+    /**
+     * Lopettaa käynnissä olevan tallennusjakson.
+     *
+     * @param accessToken käyttäjän access token
+     * @param sessionId jakson tunnus
+     */
+    suspend fun stopRecordingSession(accessToken: String, sessionId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val body = buildJsonObject { put("ended_at", Timestamps.nowIso()) }.toString()
+                val response = request(
+                    method = "PATCH",
+                    path = "/rest/v1/r1_recording_sessions?id=eq.$sessionId",
+                    headers = authHeaders(accessToken) + mapOf("Content-Type" to jsonMediaType),
+                    body = body,
+                )
+                if (response.code !in 200..299) {
+                    throw SupabaseException("Tallennusjakson lopetus epäonnistui (${response.code}).")
+                }
+            }
+        }
+
     /** Generoi laitteen `device_key`:n (64 heksamerkkiä). */
     private fun generateDeviceKey(): String {
         val bytes = ByteArray(32)
@@ -381,6 +447,7 @@ class SupabaseClient(
         readings: List<R1Reading>,
         probeRoles: List<ProbeRoleReport> = emptyList(),
         projectId: String? = null,
+        liveOnly: Boolean = false,
     ): Result<IngestResponse> = withContext(Dispatchers.IO) {
         runCatching {
             if (readings.isEmpty()) {
@@ -392,6 +459,7 @@ class SupabaseClient(
                 readings = readings,
                 probeRoles = probeRoles,
                 projectId = projectId,
+                liveOnly = liveOnly,
             )
 
             val response = postIngest(deviceKey, payload)

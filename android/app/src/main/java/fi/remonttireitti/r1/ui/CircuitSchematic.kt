@@ -122,9 +122,8 @@ data class SchematicInput(
     /**
      * Mitataanko lämmitystoimintoa.
      *
-     * Lämmityksessä ulkoyksikkö toimii höyrystimenä ja siseyksikkö
-     * lauhduttimena, joten hyödyllinen lämpöteho mitataan siseyksikön
-     * puolelta.
+     * Lämmityksessä hyödyllinen lämpöteho mitataan lauhduttimen puolelta,
+     * koska sieltä lämpö siirtyy lämmitysverkkoon.
      */
     val heatingMode: Boolean = false,
 )
@@ -247,12 +246,11 @@ private fun DrawScope.drawSchematic(input: SchematicInput) {
     // Yläreunan teksti: kylmäaine ja yksiköt.
     text("${input.fluid} · bar(g) / °C", 502.0, 21.0, 11f, Muted, bold = true)
 
-    // Lämmitystoiminnossa lämmönvaihtimien roolit vaihtuvat: siseyksikkö on
-    // lauhdutin ja ulkoyksikkö höyrystin.
+    // Lämmitystoiminnossa lämpöteho mitataan lauhduttimen puolelta.
     if (input.heatingMode) {
         text("LÄMMITYSTOIMINTO", 502.0, 40.0, 11f, HighColor, bold = true)
         text(
-            "Siseyksikkö on lauhdutin, ulkoyksikkö höyrystin",
+            "Lämpöteho mitataan lauhduttimen puolelta",
             502.0,
             57.0,
             9.5f,

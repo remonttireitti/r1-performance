@@ -80,6 +80,11 @@ data class IngestRequest(
     @SerialName("probe_roles") val probeRoles: List<ProbeRoleReport> = emptyList(),
     /** Mittausprojekti, johon näytteet tallennetaan. */
     @SerialName("project_id") val projectId: String? = null,
+    /**
+     * Live-lähetys: lukemat näkyvät pilvessä, mutta niitä ei tallenneta
+     * projektiin. Historia syntyy vasta tallennusjakson aikana.
+     */
+    @SerialName("live_only") val liveOnly: Boolean = false,
 )
 
 /** Ingestin vastaus. */

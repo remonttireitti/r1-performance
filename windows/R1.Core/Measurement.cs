@@ -90,7 +90,7 @@ public record Reading(string sample_id, string recorded_at, Dictionary<string,do
 public record PendingSample(string? ProjectId, Reading Reading);
 /// Anturin rooli pilvessä: mittausavain, johon anturin arvo tallentuu.
 public sealed record ProbeRoleReport(string model, string serial, string role);
-public record IngestRequest(string hardware_id, string firmware_version, List<Reading> readings, string? project_id = null, List<ProbeRoleReport>? probe_roles = null);
+public record IngestRequest(string hardware_id, string firmware_version, List<Reading> readings, string? project_id = null, List<ProbeRoleReport>? probe_roles = null, bool live_only = false);
 public sealed class Measurement {
     public const string Version="r1-pc/1.0.5";
     public static readonly Dictionary<string,string> Fields=new() {
@@ -190,8 +190,8 @@ public sealed class Measurement {
         }
         payload["evap_air_capacity_kw"]=Capacity("Evap");payload["cond_air_capacity_kw"]=Capacity("Cond");
         // Lämpöteho mitataan suoraan valitun toiminnon puolelta: lämmityksessä
-        // ilma-ilmalämpöpumpussa siseyksikkö on lauhdutin (kuuma kaasu luovuttaa
-        // lämpöä sisäilmaan), jäähdytyksessä ulkoyksikkö on höyrystin.
+        // lauhduttimen puolelta (kuuma kaasu luovuttaa lämpöä lämmityspiiriin),
+        // jäähdytyksessä höyrystimen puolelta.
         // Lauhdutuspuolen lämpöteho on itseisarvolta negatiivinen (ilma lämpiää),
         // joten se otetaan itseisarvona.
         var directCapacity=heatingMode?Math.Abs(payload["cond_air_capacity_kw"]??0):Math.Abs(payload["evap_air_capacity_kw"]??0);

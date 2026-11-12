@@ -21,9 +21,9 @@ public sealed class ProjectConfiguration {
     public int? SupplyPhase {get;init;}
     /// Mitataanko kylmäaineen korkeapaine. null = ei asetettu.
     public bool? HighPressureMeasured {get;init;}
-    /// Onko laite ilma-ilmalämpöpumppu, jossa korkeapaine jää usein
+    /// Onko laite ilmalämpöpumppu (ILP), jossa korkeapaine jää usein
     /// mittaamatta ja lämmitystoiminto voidaan mitata.
-    public bool IsAirHeatPump=>Equipment is "air_to_air_hp";
+    public bool IsAirHeatPump=>Equipment is "air_to_water_hp";
     /// Mitataanko korkeapaine tässä mittauksessa.
     public bool MeasuresHighPressure=>HighPressureMeasured ?? !IsAirHeatPump;
     public Compressor Compressor {get;init;}=new();
@@ -62,7 +62,8 @@ public static class EquipmentSides {
         var liquid=new[]{"water","glycol"};var air=new[]{"air"};var mixed=new[]{"air","water","glycol"};var all=new[]{"air","direct","water","glycol","brine"};
         return equipment switch {
             "air_to_air_hp"=>("air","air"),
-            "air_to_water_hp" or "exhaust_air_hp"=>("air",Pick(cond,liquid,"water")),
+            "air_to_water_hp"=>("air",Pick(cond,liquid,"water")),
+            "exhaust_air_hp"=>("direct",Pick(cond,liquid,"water")),
             "ground_source_hp"=>(Pick(evap,new[]{"brine","glycol","water"},"brine"),Pick(cond,liquid,"water")),
             "water_to_water_hp"=>(Pick(evap,liquid,"water"),Pick(cond,liquid,"water")),
             "water_to_air_hp"=>(Pick(evap,liquid,"water"),"air"),

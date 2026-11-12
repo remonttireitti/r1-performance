@@ -51,15 +51,15 @@ data class R1Project(
  * ei oletuksena mitata, koska se jää usein mittaamatta.
  */
 fun R1Project.measuresHighPressure(): Boolean =
-    highPressureMeasured ?: (equipmentType != "air_to_air_hp")
+    highPressureMeasured ?: (equipmentType != "air_to_water_hp")
 
 /**
- * Onko projekti ilma-ilmalämpöpumppu.
+ * Onko projekti ilmalämpöpumppu (ILP).
  *
- * Vain siinä lämmitystoiminto voidaan mitata: lämmityksessä siseyksikkö
- * toimii lauhduttimena ja lämpöteho mitataan sen ilmalta.
+ * Vain ILP:ssä mitataan lämmitystoiminto: lämmityksessä lämpöteho mitataan
+ * siseyksikön ilmalta ja kylmäaineen korkeapaine jää usein mittaamatta.
  */
-fun R1Project.supportsHeatingMode(): Boolean = equipmentType == "air_to_air_hp"
+fun R1Project.supportsHeatingMode(): Boolean = equipmentType == "air_to_water_hp"
 
 /** Uuden mittausprojektin tiedot. */data class R1ProjectDraft(
     val name: String,
@@ -112,12 +112,12 @@ enum class R1EquipmentType(
     val defaultEvapSide: R1SideType,
     val defaultCondSide: R1SideType,
 ) {
-    AirToWaterHp("air_to_water_hp", "Ilma-vesilämpöpumppu", R1SideType.Air, R1SideType.Water),
-    GroundSourceHp("ground_source_hp", "Maalämpöpumppu", R1SideType.Brine, R1SideType.Water),
-    WaterToWaterHp("water_to_water_hp", "Vesi-vesilämpöpumppu", R1SideType.Water, R1SideType.Water),
-    WaterToAirHp("water_to_air_hp", "Vesi-ilmalämpöpumppu", R1SideType.Water, R1SideType.Air),
-    Chiller("chiller", "Vedenjäähdytyskone", R1SideType.Water, R1SideType.Water),
-    AirConditioner("air_conditioner", "Vakioilmastointikone", R1SideType.Direct, R1SideType.Water),
+    AirToWaterHp("air_to_water_hp", "Ilmalämpöpumppu (ILP)", R1SideType.Air, R1SideType.Water),
+    WaterToAirHp("water_to_air_hp", "Vesi-ilmalämpöpumppu (VILP)", R1SideType.Water, R1SideType.Air),
+    GroundSourceHp("ground_source_hp", "Maalämpöpumppu (MLP)", R1SideType.Brine, R1SideType.Water),
+    ExhaustAirHp("exhaust_air_hp", "Poistoilmalämpöpumppu (PILP)", R1SideType.Direct, R1SideType.Water),
+    Chiller("chiller", "Vedenjäähdytyskone (VJK)", R1SideType.Water, R1SideType.Water),
+    AirConditioner("air_conditioner", "Vakioilmastointikone (VIK)", R1SideType.Direct, R1SideType.Water),
     ColdRoom("cold_room", "Kylmiö", R1SideType.Direct, R1SideType.Direct),
     Freezer("freezer", "Pakastin", R1SideType.Direct, R1SideType.Direct),
     Custom("custom", "Muu laite", R1SideType.Water, R1SideType.Water),

@@ -47,6 +47,8 @@ fun ProjectPanel(
     state: AppState,
     onSelectProject: (String?) -> Unit,
     onHeatingModeChange: (Boolean) -> Unit,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
 ) {
     PanelCard(title = "Mittausprojekti") {
         Text(
@@ -112,9 +114,42 @@ fun ProjectPanel(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        // Tallennusjakso: lukemat tallentuvat projektiin vain jakson aikana.
+        Text(
+            "Tallennus",
+            style = MaterialTheme.typography.labelLarge,
+            color = R1Colors.TextSecondary,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModeButton(
+                label = if (state.recordingActive) "Lopeta tallennus" else "Aloita tallennus",
+                selected = state.recordingActive,
+                onClick = { if (state.recordingActive) onStopRecording() else onStartRecording() },
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            if (state.recordingActive) {
+                "Tallennus käynnissä: lukemat tallentuvat tähän projektiin."
+            } else {
+                "Ennen tallennuksen aloittamista mittaus näkyy vain livenä eikä lukemia tallenneta."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = R1Colors.TextSubtle,
+        )
+        if (state.recordingError != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                state.recordingError ?: "",
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.Danger,
+            )
+        }
+
         if (project.supportsHeatingMode()) {
-        // Toiminto: ilma-ilmalämpöpumpussa lämmityksessä höyrystin ja
-        // lauhdutin vaihtavat paikka.
+        // Toiminto: ilmalämpöpumpussa (ILP) lämmityksessä lämpöteho
+        // mitataan lauhduttimen puolelta.
         Text(
             "Mittauksen toiminto",
             style = MaterialTheme.typography.labelLarge,
@@ -136,9 +171,9 @@ fun ProjectPanel(
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             if (state.heatingMode) {
-                "Lämmitys: siseyksikkö on lauhdutin, lämpöteho mitataan sen ilmalta."
+                "Lämmitys: lämpöteho mitataan lauhduttimen puolelta."
             } else {
-                "Jäähdytys: siseyksikkö on höyrystin, jäähdytysteho mitataan sen ilmalta."
+                "Jäähdytys: jäähdytysteho mitataan höyrystimen puolelta."
             },
             style = MaterialTheme.typography.bodySmall,
             color = R1Colors.TextSubtle,

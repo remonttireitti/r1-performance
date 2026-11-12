@@ -55,6 +55,8 @@ class MainActivity : ComponentActivity() {
                     onStopMeasurement = viewModel::stopMeasurement,
                     onSelectProject = viewModel::selectProject,
                     onHeatingModeChange = viewModel::setHeatingMode,
+                    onStartRecording = viewModel::startRecording,
+                    onStopRecording = viewModel::stopRecording,
                     onChannelRoleChange = viewModel::setChannelRole,
                     onAirDuctChange = viewModel::setAirDuct,
                     onRefrigerantChange = viewModel::setRefrigerant,

@@ -211,6 +211,15 @@ public partial class MainWindow : Window {
     private void OpenConnectionSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=0;}
     private void OpenUserSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=3;}
     /// <summary>
+    /// Aloittaa tai lopettaa tallennusjakson.
+    ///
+    /// Lukemat tallentuvat vain jakson aikana, joten mittaus kannattaa
+    /// aloittaa vasta, kun anturit on kytketty ja tarkistettu.
+    /// </summary>
+    private async void ToggleRecordingClick(object sender,RoutedEventArgs e)=>await Guard(async()=>{
+        if(station.RecordingActive)await station.StopRecording();else await station.StartRecording();
+    });
+    /// <summary>
     /// Asettaa sähkömittauksen vaihevalinnan näytön mukaan.
     ///
     /// Projektin vaihe on ensisijainen; muuten käytetään PC:n omaa valintaa.

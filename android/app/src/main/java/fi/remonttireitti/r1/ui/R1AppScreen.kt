@@ -87,6 +87,8 @@ fun R1AppScreen(
     onStopMeasurement: () -> Unit,
     onSelectProject: (String?) -> Unit,
     onHeatingModeChange: (Boolean) -> Unit,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
     onChannelRoleChange: (String, ProbeRole) -> Unit,
     onAirDuctChange: (String, AirDuct) -> Unit,
     onRefrigerantChange: (String) -> Unit,
@@ -134,6 +136,8 @@ fun R1AppScreen(
                     onStop = onStopMeasurement,
                     onSelectProject = onSelectProject,
                     onHeatingModeChange = onHeatingModeChange,
+                    onStartRecording = onStartRecording,
+                    onStopRecording = onStopRecording,
                 )
                 AppTab.Settings -> {
                     SettingsTabStrip(selected = settingsTab, onSelect = { settingsTab = it })
@@ -205,6 +209,8 @@ private fun MeasurementView(
     onStop: () -> Unit,
     onSelectProject: (String?) -> Unit,
     onHeatingModeChange: (Boolean) -> Unit,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val wide = maxWidth >= 720.dp
@@ -227,6 +233,8 @@ private fun MeasurementView(
         state = state,
         onSelectProject = onSelectProject,
         onHeatingModeChange = onHeatingModeChange,
+        onStartRecording = onStartRecording,
+        onStopRecording = onStopRecording,
     )
 
     MeasurementActions(state = state, onStart = onStart, onStop = onStop)

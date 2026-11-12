@@ -154,10 +154,19 @@ data class AppState(
     /**
      * Mitataanko lämmitystoimintoa.
      *
-     * Ilma-ilmalämpöpumpussa lämmityksessä höyrystin ja lauhdutin vaihtavat
-     * paikka, joten hyödyllinen lämpöteho mitataan siseyksikön puolelta.
+     * ILP:ssä (ilmalämpöpumppu) lämmityksessä lämpöteho mitataan
+     * lauhduttimen puolelta.
      */
     val heatingMode: Boolean = false,
+
+    /** Onko tallennusjakso käynnissä. */
+    val recordingActive: Boolean = false,
+
+    /** Käynnissä olevan tallennusjakson tunnus. */
+    val recordingSessionId: String? = null,
+
+    /** Tallennuksen virhe käyttöliittymää varten. */
+    val recordingError: String? = null,
 
     /** Käsin syötetty sähköteho (kW). */
     val manualPowerKw: Double? = null,
@@ -334,6 +343,8 @@ class MeasurementViewModel(
      * tavoitettavissa, ja lähetetään heti yhteyden palautuessa.
      */
     private val offlineQueue = OfflineReadingQueue(context)
+    /** Viimeisin live-lähetys (tallennusjakson ulkopuolella). */
+    private var lastLiveAt = 0L
 
     private val properties: RefrigerantProperties by lazy {
         RefrigerantProperties(RefrigerantTableLoader.load(context))
@@ -636,8 +647,8 @@ class MeasurementViewModel(
     /**
      * Asettaa mittauksen toiminnon: jäähdytys tai lämmitys.
      *
-     * Ilma-ilmalämpöpumpussa lämmityksessä siseyksikkö toimii lauhduttimena,
-     * joten lämpöteho mitataan lauhduttimen puolelta.
+     * Ilmalämpöpumpussa (ILP) lämmityksessä lämpöteho mitataan
+     * lauhduttimen puolelta.
      *
      * @param heatingMode true, kun mitataan lämmitystoimintoa
      */
@@ -661,6 +672,63 @@ class MeasurementViewModel(
         if (project?.supportsHeatingMode() != true) setHeatingMode(false)
         val measured = project?.measuresHighPressure() ?: true
         engine.setHighPressureMeasured(measured)
+    }
+
+    /**
+     * Aloittaa tallennusjakson.
+     *
+     * Lukemat tallentuvat projektiin vain jakson aikana. Ennen jaksoa
+     * mittaus näkyy vain livenä, joten käyttäjä ehtii kytkeä ja tarkistaa
+     * anturit ennen tallennuksen aloittamista.
+     */
+    fun startRecording() {
+        val projectId = _state.value.projectId
+        if (projectId.isNullOrBlank()) {
+            _state.value = _state.value.copy(recordingError = "Valitse mittausprojekti ennen tallennuksen aloittamista.")
+            return
+        }
+        viewModelScope.launch {
+            val token = deviceStore.accessToken() ?: sessionManager.refreshAccessToken()
+            if (token.isNullOrBlank()) {
+                _state.value = _state.value.copy(recordingError = "Kirjaudu bc-smartappiin, jotta tallennusjakso voidaan aloittaa.")
+                return@launch
+            }
+            val deviceId = deviceStore.deviceId()
+            supabase.startRecordingSession(token, projectId, deviceId)
+                .onSuccess { id ->
+                    _state.value = _state.value.copy(
+                        recordingActive = true,
+                        recordingSessionId = id,
+                        recordingError = null,
+                    )
+                }
+                .onFailure { error ->
+                    _state.value = _state.value.copy(recordingError = error.message)
+                }
+        }
+    }
+
+    /** Lopettaa käynnissä olevan tallennusjakson. */
+    fun stopRecording() {
+        val sessionId = _state.value.recordingSessionId ?: return
+        viewModelScope.launch {
+            val token = deviceStore.accessToken() ?: sessionManager.refreshAccessToken()
+            if (token.isNullOrBlank()) {
+                _state.value = _state.value.copy(recordingError = "Kirjaudu bc-smartappiin, jotta tallennusjakso voidaan lopettaa.")
+                return@launch
+            }
+            supabase.stopRecordingSession(token, sessionId)
+                .onSuccess {
+                    _state.value = _state.value.copy(
+                        recordingActive = false,
+                        recordingSessionId = null,
+                        recordingError = null,
+                    )
+                }
+                .onFailure { error ->
+                    _state.value = _state.value.copy(recordingError = error.message)
+                }
+        }
     }
 
     /**
@@ -981,10 +1049,11 @@ class MeasurementViewModel(
 
     /** Lähettää jonossa olevat näytteet. */
     private suspend fun flushPending() {
-        // Näyte tallennetaan aina levylle ensin: vaikka pilvi ei ole
-        // tavoitettavissa, mittaus ei katoa. Lähetys on erillinen vaihe.
+        val recording = _state.value.recordingActive
+        // Näyte tallennetaan levylle vain tallennusjakson aikana: muuten
+        // lukema lähetetään vain livenä eikä historiaan pääty mitään.
         val reading = buildReading()
-        if (reading != null && offlineQueue.count() < OfflineReadingQueue.MAX_PENDING) {
+        if (recording && reading != null && offlineQueue.count() < OfflineReadingQueue.MAX_PENDING) {
             offlineQueue.append(reading)
         }
 
@@ -1033,34 +1102,68 @@ class MeasurementViewModel(
 
         // Lähetetään jonon ensimmäinen erä.
         val batch = offlineQueue.take(UPLOAD_BATCH)
-        var result = supabase.ingest(deviceKey, batch, probeRoles, projectId)
-        if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
-            // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
-            result = supabase.ingest(deviceStore.deviceKey() ?: deviceKey, batch, probeRoles, projectId)
+        if (batch.isNotEmpty()) {
+            var result = supabase.ingest(deviceKey, batch, probeRoles, projectId)
+            if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
+                // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
+                result = supabase.ingest(deviceStore.deviceKey() ?: deviceKey, batch, probeRoles, projectId)
+            }
+
+            result
+                .onSuccess {
+                    // Lähetetyt näytteet poistuvat jonosta.
+                    offlineQueue.remove(batch.size)
+                    _state.value = _state.value.copy(
+                        pendingUpload = offlineQueue.count(),
+                        lastSyncAt = Instant.now(),
+                        syncError = null,
+                        uploadHint = uploadHint,
+                        cloudConnected = true,
+                        lastShareAt = System.currentTimeMillis(),
+                    )
+                }
+                .onFailure { error ->
+                    // Jonko säilyy levyllä: näytteet eivät katoa, vaikka pilvi
+                    // ei ole tavoitettavissa.
+                    _state.value = _state.value.copy(
+                        pendingUpload = offlineQueue.count(),
+                        syncError = error.message ?: "Synkki epäonnistui",
+                        uploadHint = uploadHint,
+                    )
+                }
         }
 
-        result
-            .onSuccess {
-                // Lähetetyt näytteet poistuvat jonosta.
-                offlineQueue.remove(batch.size)
-                _state.value = _state.value.copy(
-                    pendingUpload = offlineQueue.count(),
-                    lastSyncAt = Instant.now(),
-                    syncError = null,
-                    uploadHint = uploadHint,
-                    cloudConnected = true,
-                    lastShareAt = System.currentTimeMillis(),
-                )
+        // Tallennusjakson ulkopuolella lähetetään vain live-lukema: harvemmin
+        // kuin tallennuksen aikana, eikä lukemia tallenneta projektiin.
+        if (!recording && reading != null) {
+            val now = System.currentTimeMillis()
+            if (now - lastLiveAt >= LIVE_INTERVAL_MS) {
+                lastLiveAt = now
+                var live = supabase.ingest(deviceKey, listOf(reading), probeRoles, null, liveOnly = true)
+                if (live.isFailure && recoverFromSendFailure(live.exceptionOrNull())) {
+                    live = supabase.ingest(
+                        deviceStore.deviceKey() ?: deviceKey,
+                        listOf(reading),
+                        probeRoles,
+                        null,
+                        liveOnly = true,
+                    )
+                }
+                live
+                    .onSuccess {
+                        _state.value = _state.value.copy(
+                            lastSyncAt = Instant.now(),
+                            cloudConnected = true,
+                            syncError = null,
+                        )
+                    }
+                    .onFailure { error ->
+                        _state.value = _state.value.copy(
+                            syncError = error.message ?: "Live-lähetys epäonnistui",
+                        )
+                    }
             }
-            .onFailure { error ->
-                // Jonko säilyy levyllä: näytteet eivät katoa, vaikka pilvi
-                // ei ole tavoitettavissa.
-                _state.value = _state.value.copy(
-                    pendingUpload = offlineQueue.count(),
-                    syncError = error.message ?: "Synkki epäonnistui",
-                    uploadHint = uploadHint,
-                )
-            }
+        }
     }
 
     /**
@@ -1446,6 +1549,9 @@ class MeasurementViewModel(
     companion object {
         /** Synkkausväli millisekunteina. */
         private const val SYNC_INTERVAL_MS = 10_000L
+
+        /** Live-lähetyksen väli tallennusjakson ulkopuolella. */
+        private const val LIVE_INTERVAL_MS = 3_000L
 
     /** Yhdellä lähetyksellä lähetettävien näytteiden määrä. */
     private const val UPLOAD_BATCH = 100
