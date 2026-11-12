@@ -131,7 +131,7 @@ fun ProjectPanel(
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            projectSummary(project),
+            projectSummary(project, state.compressors[project.compressorModelId]),
             style = MaterialTheme.typography.labelLarge,
             color = R1Colors.TextSecondary,
         )
@@ -491,8 +491,12 @@ private fun ModeButton(
  *
  * @param project projekti
  */
-private fun projectSummary(project: R1Project): String {
+private fun projectSummary(
+    project: R1Project,
+    compressor: fi.remonttireitti.r1.compressor.Compressor? = null,
+): String {
     val device = R1EquipmentType.fromValue(project.equipmentType).label
     val electrical = if (project.electricalEnabled) "sähkömittaus kyllä" else "ei sähkömittausta"
-    return "$device · ${project.refrigerant} · $electrical"
+    val comp = compressor?.let { " · ${it.displayName}" } ?: ""
+    return "$device · ${project.refrigerant} · $electrical$comp"
 }

@@ -36,6 +36,14 @@ data class R1Project(
     @SerialName("cond_side_type") val condSideType: String = R1SideType.Water.value,
     @SerialName("electrical_enabled") val electricalEnabled: Boolean = true,
     /**
+     * Projektiin valittu kompressori katalogista.
+     *
+     * Valinta tehdään verkkokäyttöliittymässä, jossa katalogi on. Sovellus
+     * lukee kompressorin tiedot katalogista ja käyttää niitä kylmäaineen
+     * massavirran laskentaan.
+     */
+    @SerialName("compressor_model_id") val compressorModelId: String? = null,
+    /**
      * Mitataanko kylmäaineen korkeapaine.
      *
      * Ilmalämpöpumpuissa korkeapaine jää usein mittaamatta: pienissä

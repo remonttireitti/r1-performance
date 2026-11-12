@@ -203,6 +203,14 @@ data class AppState(
     /** Mittausprojektit (web-käyttöliittymässä luodut). */
     val projects: List<R1Project> = emptyList(),
 
+    /**
+     * Kompressorikatalogin tiedot (mallin tunnus -> kompressori).
+     *
+     * Katalogi on verkkokäyttöliittymän tietokannassa. Tabletilla ei valita
+     * kompressoria, vaan käytetään projektin valitsemaa mallia.
+     */
+    val compressors: Map<String, fi.remonttireitti.r1.compressor.Compressor> = emptyMap(),
+
     /** Valittu mittausprojekti, johon näytteet tallennetaan. */
     val projectId: String? = null,
 
@@ -653,6 +661,9 @@ class MeasurementViewModel(
                 // Käsinsyötetyt arvot haetaan erikseen: sarake voi puuttua
                 // vanhasta tietokannasta, jolloin mittaus toimii ilman niitä.
                 val points = supabase.listProjectManualPoints(accessToken).getOrDefault(emptyMap())
+                // Kompressorikatalogi haetaan samalla tavalla: ilman sitä
+                // mittaus toimii, mutta massavirtaa ei arvioida.
+                val catalogue = supabase.loadCompressorCatalogue(accessToken).getOrDefault(emptyMap())
                 val withPoints = projects.map { project ->
                     project.copy(manualPoints = points[project.id] ?: emptyMap())
                 }
@@ -660,6 +671,7 @@ class MeasurementViewModel(
                 val selected = withPoints.firstOrNull { it.id == stored }
                 _state.value = _state.value.copy(
                     projects = withPoints,
+                    compressors = catalogue,
                     projectId = selected?.id,
                     projectError = null,
                 )
@@ -758,6 +770,9 @@ class MeasurementViewModel(
         if (project?.supportsHeatingMode() != true) setHeatingMode(false)
         val measured = project?.measuresHighPressure() ?: true
         engine.setHighPressureMeasured(measured)
+        // Kompressori tulee projektista: valinta on tehty verkkokäyttöliittymässä.
+        val compressor = project?.compressorModelId?.let { _state.value.compressors[it] }
+        engine.setCompressor(compressor)
         val values = projectManualValues(project?.manualPoints ?: emptyMap())
         engine.setProjectValues(values)
         syncEngineState()
@@ -1099,7 +1114,7 @@ class MeasurementViewModel(
             expansion = "txv",
             electricalEnabled = true,
             manualRoleCount = 0,
-            compressorKnown = false,
+            compressorKnown = engineState.compressor != null,
             lowPressureBarG = engineState.sensors.pLowBarG,
             highPressureBarG = engineState.sensors.pHighBarG,
             suctionTempC = engineState.sensors.tSuctionC,

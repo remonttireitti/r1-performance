@@ -52,6 +52,14 @@ data class Compressor(
 data class CompressorListResponse(val compressors: List<Compressor> = emptyList())
 
 /**
+ * Danfossin 50 Hz:n nimellisnopeus (r/min).
+ *
+ * Käytetään, kun luettelossa on vain pyyhkäisytilavuus cm³/kierros:
+ * iskutilavuusvirta = cm³/kierros × 2900 r/min × 60 min/h.
+ */
+const val COMPRESSOR_NOMINAL_RPM_50HZ = 2900.0
+
+/**
  * EN12900-kertoimien arviointi.
  */
 object En12900 {

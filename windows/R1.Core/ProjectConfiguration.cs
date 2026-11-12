@@ -18,6 +18,20 @@ public static class CircuitDocument {
 public sealed class ProjectConfiguration {
     public string Id {get;init;}="";public string Name {get;init;}="";public string Fluid {get;init;}="";public string Equipment {get;init;}="";
     public string EvapSide {get;init;}="air";public string CondSide {get;init;}="water";public bool ElectricalEnabled {get;init;}=true;
+    /// <summary>
+    /// Projektiin valittu kompressori katalogista (uuid).
+    ///
+    /// Valinta tehdään verkkokäyttöliittymässä. Mittausasema lukee
+    /// kompressorin tiedot katalogista ja käyttää niitä massavirran laskentaan.
+    /// </summary>
+    public string? CompressorModelId {get;init;}
+    /// <summary>
+    /// Kompressorin laskentatiedot.
+    ///
+    /// Täytetään katalogista projektin `compressor_model_id` -tunnisteen
+    /// perusteella. Tyhjä valmistaja tarkoittaa, ettei kompressoria ole.
+    /// </summary>
+    public Compressor Compressor {get;set;}=new();
     public int? SupplyPhase {get;init;}
     /// Mitataanko kylmäaineen korkeapaine. null = ei asetettu.
     public bool? HighPressureMeasured {get;init;}
@@ -26,7 +40,6 @@ public sealed class ProjectConfiguration {
     public bool IsAirHeatPump=>Equipment is "air_to_water_hp";
     /// Mitataanko korkeapaine tässä mittauksessa.
     public bool MeasuresHighPressure=>HighPressureMeasured ?? !IsAirHeatPump;
-    public Compressor Compressor {get;init;}=new();
     /// <summary>
     /// Projektiin käsin tallennetut mittauspisteet (avain = mittausavain).
     ///
@@ -49,13 +62,15 @@ public sealed class ProjectConfiguration {
         string S(string key)=>row.TryGetProperty(key,out var x) && x.ValueKind!=JsonValueKind.Null ? x.ToString() : "";
         var phase=S("supply_phase");int? supply=phase is "1" or "single_phase" or "single" ? 1 : phase is "3" or "three_phase" or "three" ? 3 : null;
         bool? highPressure=row.TryGetProperty("high_pressure_measured",out var high)&&high.ValueKind==JsonValueKind.True?true:high.ValueKind==JsonValueKind.False?false:null;
-        var fluid=S("refrigerant");var compressor=new Compressor{Refrigerant=fluid};
-        if(row.TryGetProperty("compressor",out var c) && c.ValueKind==JsonValueKind.Object)compressor=JsonSerializer.Deserialize<Compressor>(c.GetRawText(),new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??compressor;
-        else {compressor.Manufacturer=S("compressor_manufacturer");compressor.Model=S("compressor_model");}
+        var fluid=S("refrigerant");
+        // Kompressorin laskentatiedot haetaan katalogista projektin
+        // `compressor_model_id` -tunnisteen perusteella.
+        string? modelId=row.TryGetProperty("compressor_model_id",out var idRow)&&idRow.ValueKind!=JsonValueKind.Null?idRow.ToString():null;
+        var compressor=new Compressor{Refrigerant=fluid};
         compressor.Refrigerant=fluid;var equipment=S("equipment_type");var sides=EquipmentSides.Resolve(equipment,S("evap_side_type"),S("cond_side_type"));
         var manualPoints=new Dictionary<string,double>();
         if(row.TryGetProperty("manual_points",out var points)&&points.ValueKind==JsonValueKind.Object)foreach(var point in points.EnumerateObject())if(point.Value.ValueKind==JsonValueKind.Number&&point.Value.TryGetDouble(out var number)&&double.IsFinite(number))manualPoints[point.Name]=number;
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,HighPressureMeasured=highPressure,Compressor=compressor,ManualPoints=manualPoints,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,HighPressureMeasured=highPressure,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {

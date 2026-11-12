@@ -1,11 +1,15 @@
 package fi.remonttireitti.r1.data
 
+import fi.remonttireitti.r1.compressor.COMPRESSOR_NOMINAL_RPM_50HZ
+import fi.remonttireitti.r1.compressor.Compressor
 import fi.remonttireitti.r1.device.DeviceIdentity
 import fi.remonttireitti.r1.measurement.ProbeRoleReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -495,7 +499,7 @@ class SupabaseClient(
                     path = "/rest/v1/r1_projects" +
                         "?select=id,company_id,customer_id,device_id,name,site_label,equipment_type," +
                         "refrigerant,evap_side_type,cond_side_type,electrical_enabled," +
-                        "high_pressure_measured,status,updated_at" +
+                        "compressor_model_id,high_pressure_measured,status,updated_at" +
                         "&status=eq.active&order=updated_at.desc",
                     headers = authHeaders(accessToken),
                 )
@@ -549,6 +553,96 @@ class SupabaseClient(
                 }.toMap()
             }
         }
+
+    /**
+     * Hakee kompressorikatalogin laskentatiedot.
+     *
+     * Katalogi on verkkokäyttöliittymän tietokannassa ja valinta tehdään
+     * siellä. Sovellus ei valitse kompressoria itse, vaan käyttää projektin
+     * valitsemaa mallia: iskutilavuutta ja EN12900-kertoimia.
+     *
+     * Katalogin puuttuminen ei estä mittausta: silloin kylmäaineen
+     * massavirta jää arvioimatta.
+     *
+     * @param accessToken käyttäjän access token
+     * @return mallin tunnus -> kompressorin tiedot
+     */
+    suspend fun loadCompressorCatalogue(
+        accessToken: String,
+    ): Result<Map<String, Compressor>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val response = request(
+                    method = "GET",
+                    path = "/rest/v1/compressor_models" +
+                        "?select=id,model,refrigerants,displacement_m3h_50hz,displacement_cm3_rev," +
+                        "rating_evap_c,rating_cond_c,polynomials,compressor_manufacturers(name)" +
+                        "&order=model",
+                    headers = authHeaders(accessToken),
+                )
+                if (response.code !in 200..299) return@runCatching emptyMap()
+                val rows = supabaseJson.parseToJsonElement(response.body) as? JsonArray
+                    ?: return@runCatching emptyMap()
+                rows.mapNotNull { row ->
+                    val obj = row as? JsonObject ?: return@mapNotNull null
+                    val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val model = obj["model"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val manufacturer = (obj["compressor_manufacturers"] as? JsonObject)
+                        ?.get("name")?.jsonPrimitive?.contentOrNull ?: ""
+                    val refrigerants = (obj["refrigerants"] as? JsonArray)
+                        ?.mapNotNull { item -> (item as? JsonPrimitive)?.contentOrNull }
+                        ?: emptyList()
+                    id to Compressor(
+                        id = id,
+                        manufacturer = manufacturer,
+                        model = model,
+                        refrigerant = refrigerants.firstOrNull() ?: "R410A",
+                        displacementM3h = obj["displacement_m3h_50hz"]?.jsonPrimitive?.doubleOrNull
+                            ?: obj["displacement_cm3_rev"]?.jsonPrimitive?.doubleOrNull
+                                ?.let { it * COMPRESSOR_NOMINAL_RPM_50HZ * 60.0 / 1_000_000.0 },
+                        ratedTeC = obj["rating_evap_c"]?.jsonPrimitive?.doubleOrNull,
+                        ratedTcC = obj["rating_cond_c"]?.jsonPrimitive?.doubleOrNull,
+                        powerCoefficients = polynomialCoefficients(obj["polynomials"], "power"),
+                        capacityCoefficients = polynomialCoefficients(obj["polynomials"], "capacity"),
+                        massFlowCoefficients = polynomialCoefficients(obj["polynomials"], "mass_flow"),
+                    )
+                }.toMap()
+            }
+        }
+
+    /**
+     * Yhden polynomisarjan kertoimet katalogista.
+     *
+     * Massavirta on kg/h ja tehot kW: katalogin W-arvot jaetaan tuhannella,
+     * jotta ne eivät olisi sata kertaa liian suuria.
+     *
+     * @param polynomials katalogin polynomilista
+     * @param quantity haluttu sarja (mass_flow, power tai capacity)
+     * @return kymmenen kerrointa tai null, jos sarjaa ei ole
+     */
+    private fun polynomialCoefficients(
+        polynomials: JsonElement?,
+        quantity: String,
+    ): List<Double>? {
+        val row = (polynomials as? JsonArray)
+            ?.mapNotNull { item -> item as? JsonObject }
+            ?.firstOrNull { it["quantity"]?.jsonPrimitive?.contentOrNull == quantity }
+            ?: return null
+        val coefficients = (row["coefficients"] as? JsonArray)
+            ?.mapNotNull { item -> (item as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() }
+            ?: return null
+        if (coefficients.size < 10 || coefficients.any { !it.isFinite() }) return null
+        val unit = row["unit"]?.jsonPrimitive?.contentOrNull
+        return when (quantity) {
+            "mass_flow" -> coefficients
+            "power", "capacity" -> when (unit) {
+                "kW" -> coefficients
+                "W" -> coefficients.map { it / 1000.0 }
+                else -> null
+            }
+            else -> null
+        }
+    }
 
     /**
      * Luo uusi mittausprojekti bc-smartappiin.

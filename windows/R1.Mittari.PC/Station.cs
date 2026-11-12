@@ -504,8 +504,73 @@ public sealed class Station : Notify, IDisposable {
         try {
             var token=await AccessToken();var rows=await cloud.Request(HttpMethod.Get,"/rest/v1/r1_projects?select=*&id=eq."+Uri.EscapeDataString(id)+"&limit=1",token:token,ct:life.Token);
             if(rows.GetArrayLength()!=1)throw new InvalidOperationException("Valittua projektia ei löytynyt omilla käyttöoikeuksilla.");
-            if(!HasUser||ChosenMeasurement?.Id!=id)return;SelectedProjectConfiguration=ProjectConfiguration.Parse(rows[0]);sampleCadence.Reset();Refresh();
+            if(!HasUser||ChosenMeasurement?.Id!=id)return;
+            var configuration=ProjectConfiguration.Parse(rows[0]);
+            await LoadProjectCompressor(configuration,token);
+            SelectedProjectConfiguration=configuration;sampleCadence.Reset();Refresh();
         }catch(Exception e){OpenMeasurementStatus="Projektin asetuksia ei voitu lukea: "+e.Message;Message=OpenMeasurementStatus;Refresh();}
+    }
+
+    /// <summary>
+    /// Hakee projektin kompressorin tiedot katalogista.
+    ///
+    /// Katalogi on verkkokäyttöliittymän tietokannassa ja valinta tehdään
+    /// siellä. Ilman kompressoria massavirtaa ei lasketa, joten puuttuva tai
+    /// virheellisesti luettu katalogi ei estä mittausta.
+    /// </summary>
+    private async Task LoadProjectCompressor(ProjectConfiguration configuration,string token) {
+        var modelId=configuration.CompressorModelId;
+        if(string.IsNullOrWhiteSpace(modelId))return;
+        try {
+            var rows=await cloud.Request(HttpMethod.Get,"/rest/v1/compressor_models?id=eq."+Uri.EscapeDataString(modelId)+"&select=id,model,refrigerants,displacement_m3h_50hz,displacement_cm3_rev,polynomials,compressor_manufacturers(name)&limit=1",token:token,ct:life.Token);
+            if(rows.GetArrayLength()!=1)return;
+            var row=rows[0];
+            var manufacturer=row.TryGetProperty("compressor_manufacturers",out var maker)&&maker.ValueKind==JsonValueKind.Object&&maker.TryGetProperty("name",out var makerName)?makerName.ToString():"";
+            var model=row.TryGetProperty("model",out var modelValue)?modelValue.ToString():"";
+            double? displacement=row.TryGetProperty("displacement_m3h_50hz",out var volume)&&volume.ValueKind==JsonValueKind.Number?volume.GetDouble():null;
+            if(displacement==null&&row.TryGetProperty("displacement_cm3_rev",out var perRevolution)&&perRevolution.ValueKind==JsonValueKind.Number)displacement=perRevolution.GetDouble()*2900.0*60.0/1_000_000.0;
+            JsonElement? polynomials=row.TryGetProperty("polynomials",out var list)&&list.ValueKind==JsonValueKind.Array?list:null;
+            configuration.Compressor=new Compressor{
+                Manufacturer=manufacturer,
+                Model=model,
+                Refrigerant=configuration.Fluid,
+                DisplacementM3h=displacement,
+                MassFlowCoefficients=PolynomialCoefficients(polynomials,"mass_flow"),
+                PowerCoefficients=PolynomialCoefficients(polynomials,"power"),
+                CapacityCoefficients=PolynomialCoefficients(polynomials,"capacity"),
+            };
+        }catch(Exception) {
+            // Katalogi ei ole välttämätön: mittaus jatkuu ilman kompressoria.
+        }
+    }
+
+    /// <summary>
+    /// Yhden polynomisarjan kertoimet katalogista.
+    ///
+    /// Massavirta on kg/h ja tehot kW: katalogin W-arvot jaetaan tuhannella,
+    /// jotta ne eivät olisi sata kertaa liian suuria.
+    /// </summary>
+    private static double[]? PolynomialCoefficients(JsonElement? polynomials,string quantity) {
+        if(polynomials==null||polynomials.Value.ValueKind!=JsonValueKind.Array)return null;
+        foreach(var item in polynomials.Value.EnumerateArray()) {
+            if(item.ValueKind!=JsonValueKind.Object)continue;
+            if(!item.TryGetProperty("quantity",out var name)||name.ToString()!=quantity)continue;
+            if(!item.TryGetProperty("coefficients",out var values)||values.ValueKind!=JsonValueKind.Array)return null;
+            var coefficients=new List<double>();
+            foreach(var value in values.EnumerateArray()) {
+                if(value.ValueKind!=JsonValueKind.Number||!value.TryGetDouble(out var number)||!double.IsFinite(number))return null;
+                coefficients.Add(number);
+            }
+            if(coefficients.Count<10)return null;
+            if(quantity=="mass_flow")return coefficients.ToArray();
+            var unit=item.TryGetProperty("unit",out var unitValue)?unitValue.ToString():"";
+            return unit switch {
+                "kW"=>coefficients.ToArray(),
+                "W"=>coefficients.Select(value=>value/1000.0).ToArray(),
+                _=>null,
+            };
+        }
+        return null;
     }
     public async Task RefreshProjects() {
         var token=await AccessToken();
