@@ -44,6 +44,7 @@ import fi.remonttireitti.r1.measurement.Assessment
 import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.ManualSensorKey
+import fi.remonttireitti.r1.measurement.ReliabilityNotice
 import fi.remonttireitti.r1.ui.theme.R1Colors
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -648,6 +649,15 @@ fun ResultsPanel(state: AppState, modifier: Modifier = Modifier) {
                         textAlign = androidx.compose.ui.text.style.TextAlign.End,
                     )
                 }
+            }
+            // Antureiden luotettavuus: Testo-lämpötiloilla tulos on yli 80 %.
+            if (ReliabilityNotice.testoTemperatureConnected(state.channelRoles, state.sensors)) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    ReliabilityNotice.TESTO,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = R1Colors.TextMuted,
+                )
             }
         }
     }

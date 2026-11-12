@@ -27,6 +27,9 @@ public sealed class Station : Notify, IDisposable {
     public bool EffectiveThreePhase=>IsThreePhase;
     public string ProjectSettingsSummary=>SelectedProjectConfiguration is {} p ? $"{p.Name} · {p.Fluid} · {(p.SupplyPhase is {} phase ? phase+" vaihetta" : "syöttöä ei ole asetettu webissä")}\nKompressori: {(string.IsNullOrWhiteSpace(p.Compressor.Manufacturer)?"ei tietoa projektissa":p.Compressor.Manufacturer+" "+p.Compressor.Model)} · tyyppi {CompressorTypes.Label(p.Compressor.Type)}\nPyyhkäisytilavuus: {(p.Compressor.DisplacementM3h is {} displacement ? displacement.ToString("0.###",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" m³/h" : "ei tietoa projektissa")}\nPiiri: {p.Nodes.Count} komponenttia · asetusten lähde bc-smartapp" : HasProject?"Projektin asetuksia ladataan. Paikallisia arvoja ei käytetä projektin sijasta.":"Ei valittua projektia. Alla olevat paikalliset vara-asetukset ovat käytössä.";
     public string SchematicSummary=>SelectedProjectConfiguration is {} p ? p.Name+" · "+p.Fluid : "Paikallinen mittaus · "+Fluid;
+    /// <summary>Antureiden luotettavuus: Testo-lämpötiloilla tulos on yli 80 %.</summary>
+    public bool HasReliabilityNotice=>Reliability.TestoTemperatureConnected(DisplayReading);
+    public string ReliabilityNoticeText=>HasReliabilityNotice?Reliability.TestoNotice:"";
     /// Mitataanko lämmitystoimintoa. ILP:ssä (ilmalämpöpumppu) lämmityksessä
     /// lämpöteho mitataan lauhduttimen puolelta.
     private bool heatingMode;

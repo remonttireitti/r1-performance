@@ -344,6 +344,15 @@ Test("App version is shown and sent from one place",()=>{
         Assert(match.Groups[1].Value==Measurement.AppVersion,$"csproj-versio {match.Groups[1].Value} != näytettävä {Measurement.AppVersion}");
     }
 });
+Test("Testo-lämpötila-antureilla tuloksen luotettavuus on yli 80 %",()=>{
+    Assert(!Reliability.TestoTemperatureConnected(null),"ilman lukemaa ei ole ilmoitusta");
+    Assert(!Reliability.TestoTemperatureConnected(new Reading("t","t",new(),new())),"ilman tilaa ei ole ilmoitusta");
+    Assert(!Reliability.TestoTemperatureConnected(new Reading("t","t",new(){["_status_refrigerant_temp_connected"]=0},new())),"anturi ei ole yhdistetty");
+    Assert(Reliability.TestoTemperatureConnected(new Reading("t","t",new(){["_status_refrigerant_temp_connected"]=1},new())),"kylmäaineen lämpötila-anturi");
+    Assert(Reliability.TestoTemperatureConnected(new Reading("t","t",new(){["_status_water_temp_connected"]=2},new())),"veden lämpötila-anturit");
+    Assert(Reliability.TestoTemperatureConnected(new Reading("t","t",new(){["_status_air_temp_connected"]=1},new())),"ilman lämpötila-anturit");
+    Assert(Reliability.TestoNotice.Contains("80 %"),"ilmoitus kertoo luotettavuuden");
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);
