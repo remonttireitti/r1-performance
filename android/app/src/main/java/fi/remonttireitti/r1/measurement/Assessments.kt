@@ -2,6 +2,7 @@ package fi.remonttireitti.r1.measurement
 
 import fi.remonttireitti.r1.cop.RefrigerantProperties
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Arvon tarkkuusaste.
@@ -72,6 +73,8 @@ data class Assessment(
  * @param subcoolingK alijäähdytys (K)
  * @param cop laskettu COP
  * @param electricalPowerW sähköteho (W)
+ * @param analysis mittauksen luotettavuuden analyysit (lähestymislämpötila,
+ *   energiatasapaino, kylmäaineen vajaus ja ylitäyttö)
  */
 data class AssessmentInput(
     val fluid: String = "R410A",
@@ -90,6 +93,7 @@ data class AssessmentInput(
     val subcoolingK: Double? = null,
     val cop: Double? = null,
     val electricalPowerW: Double? = null,
+    val analysis: PerformanceAnalysis.Result = PerformanceAnalysis.Result(),
 )
 
 /**
@@ -153,6 +157,90 @@ object AssessmentEngine {
                     "Kyllästyslämpö ei voida laskea",
                     "Paine on kylmäaineen taulukkoalueen ulkopuolella tai kylmäaine puuttuu. " +
                         "Tarkista valinta ja bar(g)/bar(a); arvoa ei ekstrapoloida.",
+                ),
+            )
+        }
+
+        // Lähestymislämpötilat: pieni lämpötilaero tekee lämpötehosta herkän
+        // yhden asteen mittausvirheelle.
+        val approach = input.analysis.approach
+        if (approach.evaporatorTooSmall) {
+            result.add(
+                Assessment(
+                    AssessmentLevel.Warning,
+                    "Lähestymislämpötila on pieni (höyrystin)",
+                    approachWarning(approach.evaporatorK!!),
+                ),
+            )
+        }
+        if (approach.condenserTooSmall) {
+            result.add(
+                Assessment(
+                    AssessmentLevel.Warning,
+                    "Lähestymislämpötila on pieni (lauhdutin)",
+                    approachWarning(approach.condenserK!!),
+                ),
+            )
+        }
+
+        // Energiatasapainon ristiintarkistus: kylmäainepuolen ja liuospuolen
+        // lämpötehojen erotus.
+        val balance = input.analysis.balance
+        val deviation = balance.deviationPct
+        val refrigerantKw = balance.refrigerantKw
+        val fluidKw = balance.fluidKw
+        if (deviation != null && refrigerantKw != null && fluidKw != null) {
+            if (deviation > PerformanceAnalysis.BALANCE_WARNING_PCT) {
+                result.add(
+                    Assessment(
+                        AssessmentLevel.Warning,
+                        "Energiatasapaino ei täsmää",
+                        "Energiatasapaino ei täsmää: kylmäainepuolen ja liuospuolen lämpötehot " +
+                            "eroavat ${f(deviation)} % (kylmäaine ${f2(refrigerantKw)} kW, " +
+                            "liuos ${f2(fluidKw)} kW). Tarkista käsin syötetty virtaama, " +
+                            "liuosen tiheys ja lämmökapasiteetti sekä antureiden sijoitus.",
+                    ),
+                )
+            } else if (deviation >= PerformanceAnalysis.BALANCE_NOTE_PCT) {
+                result.add(
+                    Assessment(
+                        AssessmentLevel.Note,
+                        "Energiatasapainon poikkeama",
+                        "Energiatasapainon poikkeama on ${f(deviation)} % (kylmäaine " +
+                            "${f2(refrigerantKw)} kW, liuos ${f2(fluidKw)} kW). " +
+                            "Pieni virtaama- tai anturivirhe selittää osan siitä.",
+                    ),
+                )
+            }
+        } else if (balance.heatingMode && balance.skippedReason != null) {
+            result.add(
+                Assessment(
+                    AssessmentLevel.Limitation,
+                    "Energiatasapainon tarkistus ei ole käytettävissä",
+                    balance.skippedReason,
+                ),
+            )
+        }
+
+        // Kylmäaineen vajaus ja ylitäyttö.
+        val charge = input.analysis.charge
+        if (charge.undercharged) {
+            result.add(
+                Assessment(
+                    AssessmentLevel.Warning,
+                    "Kylmäainetta on liian vähän",
+                    "Suuri tulistus ja pieni alijäähdytys: kylmäainetta on liian vähän. " +
+                        "Tarkista kylmäainemäärä ja vuoto.",
+                ),
+            )
+        }
+        if (charge.overcharged) {
+            result.add(
+                Assessment(
+                    AssessmentLevel.Warning,
+                    "Kylmäainetta on liikaa",
+                    "Suuri alijäähdytys ja pieni tulistus: kylmäainetta on liikaa. " +
+                        "Tarkista kylmäainemäärä.",
                 ),
             )
         }
@@ -302,10 +390,38 @@ object AssessmentEngine {
     }
 
     /**
+     * Lähestymislämpötilan varoitusteksti.
+     *
+     * Yhden asteen mittausvirhe muuttaa lämpötehoa suhteellisesti noin
+     * 100 / ΔT prosenttia.
+     *
+     * @param deltaK lämpötilaero (K)
+     */
+    private fun approachWarning(deltaK: Double): String {
+        val magnitude = abs(deltaK)
+        val percent = if (magnitude > 0.0) {
+            Math.round(100.0 / magnitude).toInt().coerceIn(1, 9999)
+        } else {
+            9999
+        }
+        return "Lämpötilaero on pieni (${f(magnitude)} K): yhden asteen mittausvirhe muuttaa " +
+            "lämpötehoa noin $percent %:lla. Varmista antureiden eristäminen ja asennus " +
+            "pistemittauksena putken sisällä."
+    }
+
+    /**
      * Muotoilee luvun suomalaisella desimaalipilkulla.
      *
      * @param value arvo
      */
     private fun f(value: Double): String =
         String.format(Locale("fi", "FI"), "%.1f", if (value.isFinite()) value else 0.0)
+
+    /**
+     * Muotoilee luvun suomalaisella desimaalipilkulla kahdella desimaalilla.
+     *
+     * @param value arvo
+     */
+    private fun f2(value: Double): String =
+        String.format(Locale("fi", "FI"), "%.2f", if (value.isFinite()) value else 0.0)
 }

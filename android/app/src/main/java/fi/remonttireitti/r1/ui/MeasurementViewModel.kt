@@ -32,6 +32,7 @@ import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.HistoryPoint
 import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.MeasurementEngine
+import fi.remonttireitti.r1.measurement.PerformanceAnalysis
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProbeRoles
 import fi.remonttireitti.r1.measurement.R1_VOLTAGE_SINGLE_PHASE
@@ -228,6 +229,14 @@ data class AppState(
 
     /** Arvio ja diagnoosi (sama logiikka kuin PC-sovelluksessa). */
     val assessments: List<Assessment> = emptyList(),
+
+    /**
+     * Mittauksen luotettavuuden analyysit.
+     *
+     * Lähestymislämpötilat, energiatasapainon poikkeama ja kylmäaineen
+     * vajaus- tai ylitäyttötila.
+     */
+    val analysis: PerformanceAnalysis.Result = PerformanceAnalysis.Result(),
 
     /** Piirikaavion mittarien kyllästyslämpö (bar(g), high = lauhdutus). */
     val saturationAtGauge: ((Double, Boolean) -> Double?)? = null,
@@ -1127,6 +1136,26 @@ class MeasurementViewModel(
             cop = cop?.cop ?: engineState.sideCop ?: engineState.condSideCop,
             electricalPowerW = (cop?.electricalPowerKw ?: engine.effectivePowerKw(engineState))
                 ?.times(1000.0),
+            analysis = currentAnalysis(),
+        )
+    }
+
+    /**
+     * Mittauksen luotettavuuden analyysit.
+     *
+     * Laskenta tehdään yhdessä paikassa ([PerformanceAnalysis]) ja tulos
+     * jaetaan sekä tulosnäkymälle että arvioille.
+     */
+    private fun currentAnalysis(): PerformanceAnalysis.Result {
+        val engineState = engine.state.value
+        return PerformanceAnalysis.evaluate(
+            sensors = engine.effectiveSensors(engineState),
+            cop = engineState.cop,
+            evapCapacityKw = engineState.evapCapacityKw,
+            condCapacityKw = engineState.condCapacityKw,
+            heatingMode = engineState.heatingMode,
+            refrigerant = engineState.refrigerant.ifBlank { "R410A" },
+            properties = properties,
         )
     }
 
@@ -1562,6 +1591,7 @@ class MeasurementViewModel(
             effectivePowerKw = engine.effectivePowerKw(engineState, engineState.sensors),
             scale = engineState.scale,
             history = engine.history.points(),
+            analysis = currentAnalysis(),
         )
     }
 

@@ -577,6 +577,14 @@ fun ResultsPanel(state: AppState, modifier: Modifier = Modifier) {
         "Ilmapuolen teho" to (state.evapCapacityKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
         "Ilmapuolen COP" to (state.sideCop?.let { fiNumber(it, 2) } ?: "—"),
         "Lauhdutinpuolen teho" to (state.condCapacityKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
+        "Lähestymislämpötila (höyrystin)" to
+            (state.analysis.approach.evaporatorK?.let { "${fiNumber(it, 1)} K" } ?: "—"),
+        "Lähestymislämpötila (lauhdutin)" to
+            (state.analysis.approach.condenserK?.let { "${fiNumber(it, 1)} K" } ?: "—"),
+        "Energiatasapainon poikkeama" to
+            (state.analysis.balance.deviationPct?.let { "${fiNumber(it, 1)} %" } ?: "—"),
+        "Energiatasapaino (kylmäaine / liuos)" to energyBalanceText(state),
+        "Kylmäainemäärä" to chargeText(state),
     )
 
     Card(
@@ -629,6 +637,32 @@ fun ResultsPanel(state: AppState, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/**
+ * Energiatasapainon lämpötehot tulostusnäkymässä.
+ *
+ * Kylmäainepuolen ja liuospuolen lämpöteho rinnakkain, kuten PC-sovelluksessa.
+ *
+ * @param state sovelluksen tila
+ */
+private fun energyBalanceText(state: AppState): String {
+    val balance = state.analysis.balance
+    val refrigerant = balance.refrigerantKw
+    val fluid = balance.fluidKw
+    if (refrigerant == null || fluid == null) return "—"
+    return "${fiNumber(refrigerant, 2)} kW / ${fiNumber(fluid, 2)} kW"
+}
+
+/**
+ * Kylmäaineen määrän tila tulostusnäkymässä.
+ *
+ * @param state sovelluksen tila
+ */
+private fun chargeText(state: AppState): String = when {
+    state.analysis.charge.undercharged -> "liian vähän"
+    state.analysis.charge.overcharged -> "liikaa"
+    else -> "—"
 }
 
 /**
