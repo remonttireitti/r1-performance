@@ -321,6 +321,7 @@ fun SchematicPanel(
     state: AppState,
     modifier: Modifier = Modifier,
     onProbeTap: (ManualSensorKey) -> Unit = {},
+    onElectricalTap: () -> Unit = {},
 ) {
     var fullscreen by remember { mutableStateOf(false) }
     Card(
@@ -338,7 +339,7 @@ fun SchematicPanel(
                     Text("KAAVIO KOKONAISUUDESSA", color = R1Colors.Ink, style = MaterialTheme.typography.labelSmall)
                 }
             }
-            CircuitSchematic(input = schematicInput(state), onProbeTap = onProbeTap)
+            CircuitSchematic(input = schematicInput(state), onProbeTap = onProbeTap, onElectricalTap = onElectricalTap)
         }
     }
     // Kaavio kokonaissuudessa: koko näyttö kaavioon, sulku oikeassa yläkulmassa.
@@ -354,7 +355,7 @@ fun SchematicPanel(
                             Text("SULJE", color = R1Colors.Ink, style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    CircuitSchematic(input = schematicInput(state), fill = true, onProbeTap = onProbeTap)
+                    CircuitSchematic(input = schematicInput(state), fill = true, onProbeTap = onProbeTap, onElectricalTap = onElectricalTap)
                 }
             }
         }
@@ -384,6 +385,8 @@ fun schematicInput(state: AppState): SchematicInput {
         SchematicProbe("TXV JÄLKEEN", sensors.tExpansionOutC, SchematicAnchor.EXPANSION_OUT, ManualSensorKey.ExpansionOut, raw.tExpansionOutC != null),
     )
     val evapAir = state.deviceType != DeviceType.WaterToWater
+    // Sähkötehoa ei ole mitattu: laatikko avaa käsinsyötön painalluksella.
+    val electricalMissing = cop?.electricalPowerKw == null && state.manualPowerKw == null
     return SchematicInput(
         fluid = state.refrigerant,
         lowPressureBarG = sensors.pLowBarG,
@@ -418,6 +421,7 @@ fun schematicInput(state: AppState): SchematicInput {
             flowCaption = "VIRTAAMA",
         ),
         heatingMode = state.heatingMode,
+        electricalMissing = electricalMissing,
     )
 }
 

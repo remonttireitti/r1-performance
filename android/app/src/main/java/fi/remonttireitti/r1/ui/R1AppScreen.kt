@@ -146,6 +146,7 @@ fun R1AppScreen(
                     onStopRecording = onStopRecording,
                     onManualSensorChange = onManualSensorChange,
                     onCreateProject = onCreateProject,
+                    onManualPowerChange = onManualPowerChange,
                 )
                 AppTab.Settings -> {
                     SettingsTabStrip(selected = settingsTab, onSelect = { settingsTab = it })
@@ -221,22 +222,44 @@ private fun MeasurementView(
     onStopRecording: () -> Unit,
     onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
     onCreateProject: (R1ProjectDraft) -> Unit,
+    onManualPowerChange: (Double?) -> Unit,
 ) {
     // Kaavion anturitunnistetta painettaessa avautuu käsinsyöttö.
     var manualKey by remember { mutableStateOf<ManualSensorKey?>(null) }
+    var manualPowerDialog by remember { mutableStateOf(false) }
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val wide = maxWidth >= 720.dp
         if (wide) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SchematicPanel(state = state, modifier = Modifier.weight(1f), onProbeTap = { manualKey = it })
+                SchematicPanel(
+                    state = state,
+                    modifier = Modifier.weight(1f),
+                    onProbeTap = { manualKey = it },
+                    onElectricalTap = { manualPowerDialog = true },
+                )
                 ResultsPanel(state = state, modifier = Modifier.width(300.dp))
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SchematicPanel(state = state, onProbeTap = { manualKey = it })
+                SchematicPanel(
+                    state = state,
+                    onProbeTap = { manualKey = it },
+                    onElectricalTap = { manualPowerDialog = true },
+                )
                 ResultsPanel(state = state)
             }
         }
+    }
+
+    if (manualPowerDialog) {
+        ManualPowerDialog(
+            current = state.manualPowerKw,
+            onDismiss = { manualPowerDialog = false },
+            onConfirm = { value ->
+                onManualPowerChange(value)
+                manualPowerDialog = false
+            },
+        )
     }
 
     manualKey?.let { key ->
@@ -303,6 +326,55 @@ private fun ManualValueDialog(
                     value = text,
                     onValueChange = { text = it },
                     label = { Text(key.unit) },
+                    singleLine = true,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(text.trim().replace(',', '.').toDoubleOrNull()) }) {
+                Text("TALLENNA")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { onConfirm(null) }) { Text("TYHJENNÄ") }
+                TextButton(onClick = onDismiss) { Text("PERUUTA") }
+            }
+        },
+    )
+}
+
+/**
+ * Sähkötehon käsinsyöttö.
+ *
+ * Avautuu, kun kaavion SÄHKÖ-laatikkoa painetaan ja tehoa ei ole mitattu.
+ *
+ * @param current nykyinen käsilukema (kW)
+ * @param onDismiss sulkeminen
+ * @param onConfirm arvon tallennus (null = tyhjennetään)
+ */
+@Composable
+private fun ManualPowerDialog(
+    current: Double?,
+    onDismiss: () -> Unit,
+    onConfirm: (Double?) -> Unit,
+) {
+    var text by remember { mutableStateOf(current?.let { it.toString() } ?: "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Käsinsyöttö: sähköteho") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Sähkömittarilta ei tule lukemaa. Syötä kompressorin sähköteho " +
+                        "käsin (kW). Käsinarvo koskee vain tätä analyysiä: sitä ei " +
+                        "lähetetä pilveen.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("kW") },
                     singleLine = true,
                 )
             }

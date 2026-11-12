@@ -135,6 +135,8 @@ data class SchematicInput(
      * koska sieltä lämpö siirtyy lämmitysverkkoon.
      */
     val heatingMode: Boolean = false,
+    /** Onko sähkötehoa mitattu: jos ei, sähkölaatikko avaa käsinsyötön. */
+    val electricalMissing: Boolean = false,
 )
 
 /**
@@ -158,6 +160,7 @@ fun CircuitSchematic(
     modifier: Modifier = Modifier,
     fill: Boolean = false,
     onProbeTap: (ManualSensorKey) -> Unit = {},
+    onElectricalTap: () -> Unit = {},
 ) {
     val width = 1004.0
     val hydronic = Hydronic.build(input.evapSide, input.condSide, width)
@@ -168,7 +171,7 @@ fun CircuitSchematic(
         modifier.fillMaxWidth().aspectRatio(width.toFloat() / height.toFloat())
     }
     Canvas(
-        modifier = canvasModifier.pointerInput(input.probes) {
+        modifier = canvasModifier.pointerInput(input.probes, input.electricalMissing) {
             detectTapGestures { offset ->
                 val scale = minOf(size.width / width.toFloat(), size.height / height.toFloat())
                 if (scale <= 0f) return@detectTapGestures
@@ -176,7 +179,18 @@ fun CircuitSchematic(
                 val dy = (size.height - height * scale) / 2f
                 val x = (offset.x - dx) / scale
                 val y = (offset.y - dy) / scale
-                input.probes.hitProbe(x, y)?.manualKey?.let(onProbeTap)
+                val hit = input.probes.hitProbe(x, y)
+                if (hit != null) {
+                    hit.manualKey?.let(onProbeTap)
+                    return@detectTapGestures
+                }
+                // Sähkölaatikon painallus avaa sähkötehon käsinsyötön.
+                if (input.electricalMissing) {
+                    val (left, top, boxWidth) = electricalRect()
+                    val boxHeight = if (input.electricalCurrentA != null || input.electricalPhaseEstimate) 104.0 else 92.0
+                    val rect = Rect(left.toFloat(), top.toFloat(), (left + boxWidth).toFloat(), (top + boxHeight).toFloat())
+                    if (rect.contains(Offset(x.toFloat(), y.toFloat()))) onElectricalTap()
+                }
             }
         },
     ) {
@@ -315,7 +329,7 @@ private fun DrawScope.drawSchematic(input: SchematicInput) {
     }
 
     // Sähkömittari.
-    electrical(input)
+    electrical(input, tappable = input.electricalMissing)
 
     // Lämmönvaihtimien puolipaneelit: liousten lämpötilat ja virtaama.
     input.evapPanel?.let { sidePanel(80.0, it) }
@@ -541,11 +555,22 @@ private fun DrawScope.gauge(
 }
 
 /**
+ * Sähkömittarin alueen koordinaatit.
+ *
+ * @return vasen yläkulma, leveys ja korkeus
+ */
+private fun electricalRect(): Triple<Double, Double, Double> {
+    val cx = CompX + 36
+    return Triple(cx - 126, 378.0, 252.0)
+}
+
+/**
  * Piirtää sähkömittarin alueen.
  *
  * @param input kaavion arvot
+ * @param tappable true, kun laatikko avaa sähkötehon käsinsyötön
  */
-private fun DrawScope.electrical(input: SchematicInput) {
+private fun DrawScope.electrical(input: SchematicInput, tappable: Boolean = false) {
     val cx = CompX + 36
     val extra = input.electricalCurrentA != null || input.electricalPhaseEstimate
     drawRect(
@@ -554,6 +579,15 @@ private fun DrawScope.electrical(input: SchematicInput) {
         size = Size(252f, if (extra) 104f else 92f),
         style = Stroke(width = 0.8f),
     )
+    // Käsinsyötöön avautuva laatikko korostetaan.
+    if (tappable) {
+        drawRect(
+            color = SupplyColor,
+            topLeft = Offset((cx - 126).toFloat(), 378f),
+            size = Size(252f, if (extra) 104f else 92f),
+            style = Stroke(width = 1.4f),
+        )
+    }
     text("SÄHKÖ", cx, 387.0, 11f, Muted, bold = true)
     val kw = input.electricalPowerW?.let { it / 1000.0 }
     text(
