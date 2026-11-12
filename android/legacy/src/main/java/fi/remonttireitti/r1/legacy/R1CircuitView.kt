@@ -207,7 +207,7 @@ class R1CircuitView @JvmOverloads constructor(
         val totalW = maxX - minX
         if (width <= 0 || height <= 0) return
 
-        fillPaint.color = PAPER
+        fillPaint.color = BACKGROUND
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fillPaint)
 
         val scale = min(width.toDouble() / totalW, height.toDouble() / contentH)
@@ -305,10 +305,10 @@ class R1CircuitView @JvmOverloads constructor(
         segment(canvas, 236f, BOTTOM_Y, 236f, 396f, LIQUID, 2f)
 
         // Sivuputkien liitännät (höyrystin ja lauhdutin).
-        segment(canvas, 134f, 292f, EVAP_X, 292f, MUTED, 1.5f)
-        segment(canvas, EVAP_X, 348f, 134f, 348f, MUTED, 1.5f)
-        segment(canvas, COND_X + 170f, 292f, COND_X + 136f, 292f, MUTED, 1.5f)
-        segment(canvas, COND_X + 136f, 348f, COND_X + 170f, 348f, MUTED, 1.5f)
+        segment(canvas, 134f, 292f, EVAP_X, 292f, LINE, 1.5f)
+        segment(canvas, EVAP_X, 348f, 134f, 348f, LINE, 1.5f)
+        segment(canvas, COND_X + 170f, 292f, COND_X + 136f, 292f, LINE, 1.5f)
+        segment(canvas, COND_X + 136f, 348f, COND_X + 170f, 348f, LINE, 1.5f)
 
         // Kierto- ja virtasuuntanuolet.
         arrow(canvas, 326f, PIPE_Y, LOW)
@@ -417,7 +417,9 @@ class R1CircuitView @JvmOverloads constructor(
      * @param top laatikon yläreuna
      */
     private fun temperatureBox(canvas: Canvas, x: Float, caption: String, value: Double?, top: Float) {
-        stroke(canvas, INK, 0.8f, x - 63f, top, x + 63f, top + 35f)
+        fillPaint.color = SURFACE
+        canvas.drawRect(x - 63f, top, x + 63f, top + 35f, fillPaint)
+        stroke(canvas, OUTLINE, 0.8f, x - 63f, top, x + 63f, top + 35f)
         text(canvas, caption, x, top + 13f, 9.5f, MUTED)
         text(
             canvas,
@@ -439,7 +441,9 @@ class R1CircuitView @JvmOverloads constructor(
      * @param name otsikko
      */
     private fun coil(canvas: Canvas, x: Float, y: Float, name: String) {
-        stroke(canvas, INK, 1.15f, x + 1f, y + 1f, x + 135f, y + 155f)
+        fillPaint.color = SURFACE
+        canvas.drawRect(x + 1f, y + 1f, x + 135f, y + 155f, fillPaint)
+        stroke(canvas, OUTLINE, 1.15f, x + 1f, y + 1f, x + 135f, y + 155f)
         path.reset()
         path.moveTo(x + 18f, y + 36f)
         path.lineTo(x + 118f, y + 36f)
@@ -451,7 +455,7 @@ class R1CircuitView @JvmOverloads constructor(
         path.lineTo(x + 18f, y + 84f)
         path.lineTo(x + 18f, y + 100f)
         path.lineTo(x + 118f, y + 100f)
-        strokePath(canvas, INK, 1.15f)
+        strokePath(canvas, OUTLINE, 1.15f)
         text(canvas, name, x + 68f, y + 23f, 11f, MUTED)
     }
 
@@ -463,15 +467,15 @@ class R1CircuitView @JvmOverloads constructor(
      * @param y yläreuna
      */
     private fun compressor(canvas: Canvas, x: Float, y: Float) {
-        fillPaint.color = PAPER
+        fillPaint.color = SURFACE
         canvas.drawCircle(x + 36f, y + 36f, 26f, fillPaint)
-        strokeCircle(canvas, INK, 1.15f, x + 36f, y + 36f, 26f)
+        strokeCircle(canvas, OUTLINE, 1.15f, x + 36f, y + 36f, 26f)
         path.reset()
         path.moveTo(x + 24f, y + 22f)
         path.lineTo(x + 52f, y + 36f)
         path.lineTo(x + 24f, y + 50f)
         path.close()
-        strokePath(canvas, INK, 1.15f)
+        strokePath(canvas, OUTLINE, 1.15f)
         text(canvas, "Kompressori", x + 36f, y + 87f, 10f, MUTED)
     }
 
@@ -488,9 +492,9 @@ class R1CircuitView @JvmOverloads constructor(
         path.lineTo(x + 34f, y + 26f)
         path.lineTo(x + 8f, y + 36f)
         path.close()
-        fillPaint.color = PAPER
+        fillPaint.color = SURFACE
         canvas.drawPath(path, fillPaint)
-        strokePath(canvas, INK, 1.15f)
+        strokePath(canvas, OUTLINE, 1.15f)
 
         path.reset()
         path.moveTo(x + 60f, y + 16f)
@@ -498,12 +502,12 @@ class R1CircuitView @JvmOverloads constructor(
         path.lineTo(x + 60f, y + 36f)
         path.close()
         canvas.drawPath(path, fillPaint)
-        strokePath(canvas, INK, 1.15f)
+        strokePath(canvas, OUTLINE, 1.15f)
 
-        segment(canvas, x + 34f, y + 36f, x + 34f, y + 46f, INK, 1.15f)
-        fillPaint.color = PAPER
+        segment(canvas, x + 34f, y + 36f, x + 34f, y + 46f, OUTLINE, 1.15f)
+        fillPaint.color = SURFACE
         canvas.drawCircle(x + 34f, y + 49f, 3.2f, fillPaint)
-        strokeCircle(canvas, INK, 1.15f, x + 34f, y + 49f, 3.2f)
+        strokeCircle(canvas, OUTLINE, 1.15f, x + 34f, y + 49f, 3.2f)
     }
 
     /**
@@ -539,6 +543,7 @@ class R1CircuitView @JvmOverloads constructor(
 
         // Asteikko.
         var mark = 0.0
+        val innerLabels = mutableListOf<Triple<Float, Float, String>>()
         while (mark <= max + 0.001) {
             val ratio = mark / max
             val outer = polar(cx, cy, radius + 1f, ratio)
@@ -549,23 +554,29 @@ class R1CircuitView @JvmOverloads constructor(
             val saturation = m.saturationAtGauge?.invoke(mark, high)
             if (saturation != null && ratio > 0.08 && ratio < 0.92) {
                 val innerLabel = polar(cx, cy, radius - 20f, ratio)
-                text(canvas, "${saturation.toInt()}°", innerLabel.first, innerLabel.second, 9f, MUTED)
+                innerLabels.add(Triple(innerLabel.first, innerLabel.second, "${saturation.toInt()}°"))
             }
             mark += step
         }
 
-        // Neula.
+        // Neula: valkoinen viisari ja teemavärinen keskiympyrä.
         if (value != null) {
             val ratio = (value / max).coerceIn(0.0, 1.0)
             val tip = polar(cx, cy, radius - 16f, ratio)
             segment(canvas, cx, cy, tip.first, tip.second, INK, 1.5f)
         }
-        fillPaint.color = INK
+        fillPaint.color = accent
         canvas.drawCircle(cx, cy, 3.2f, fillPaint)
         strokeCircle(canvas, INK, 0.8f, cx, cy, 6.2f)
 
-        // Arvo ja kyllästyslämpö.
-        stroke(canvas, INK, 0.8f, cx - 42f, cy + 12f, cx + 42f, cy + 35f)
+        // Asteikon sisällä olevat kyllästyslämpötilat piirretään viimeisenä ja
+        // taustanvärillä korostettuna, jotta ne eivät sulaudu asteikkoviivoihin.
+        innerLabels.forEach { (x, y, label) -> textHalo(canvas, label, x, y, 12f, MUTED) }
+
+        // Arvo ja kyllästyslämpö: tumma laatikko ja ohut reunaviiva teemavärillä.
+        fillPaint.color = READOUT
+        canvas.drawRect(cx - 42f, cy + 12f, cx + 42f, cy + 35f, fillPaint)
+        stroke(canvas, accent, 1f, cx - 42f, cy + 12f, cx + 42f, cy + 35f)
         text(
             canvas,
             value?.let { "${fmt(it, 2)} bar" } ?: "—",
@@ -608,7 +619,9 @@ class R1CircuitView @JvmOverloads constructor(
         val cx = COMP_X + 36f
         val extra = m.electricalCurrentA != null
         val boxHeight = if (extra) 104f else 92f
-        stroke(canvas, INK, 0.8f, cx - 126f, 378f, cx + 126f, 378f + boxHeight)
+        fillPaint.color = SURFACE
+        canvas.drawRect(cx - 126f, 378f, cx + 126f, 378f + boxHeight, fillPaint)
+        stroke(canvas, OUTLINE, 0.8f, cx - 126f, 378f, cx + 126f, 378f + boxHeight)
         text(canvas, "SÄHKÖ", cx, 387f, 11f, MUTED, bold = true)
         val kw = m.electricalPowerKw
         text(
@@ -681,10 +694,10 @@ class R1CircuitView @JvmOverloads constructor(
         val tone = if (below) LIQUID else LOW
         segment(canvas, x, y, x, if (below) tagY else tagY + 28f, tone, 1f)
         val dotY = if (below) y + 8f else y - 8f
-        fillPaint.color = PAPER
+        fillPaint.color = SURFACE
         canvas.drawCircle(x, dotY, 3.4f, fillPaint)
-        strokeCircle(canvas, INK, 1.15f, x, dotY, 3.4f)
-        stroke(canvas, INK, 0.8f, x - 43f, tagY, x + 43f, tagY + 30f)
+        strokeCircle(canvas, OUTLINE, 1.15f, x, dotY, 3.4f)
+        stroke(canvas, tone, 1f, x - 43f, tagY, x + 43f, tagY + 30f)
         text(canvas, label, x, tagY + 9f, 10f, MUTED)
         text(
             canvas,
@@ -787,6 +800,26 @@ class R1CircuitView @JvmOverloads constructor(
     }
 
     /**
+     * Piirtää tekstin taustanvärillä korostettuna, jotta viivat eivät peitä lukemaa.
+     */
+    private fun textHalo(
+        canvas: Canvas,
+        value: String,
+        x: Float,
+        y: Float,
+        size: Float,
+        color: Int,
+    ) {
+        textPaint.textSize = size
+        textPaint.typeface = sansBoldFont
+        textPaint.textAlign = Paint.Align.CENTER
+        val width = textPaint.measureText(value)
+        fillPaint.color = BACKGROUND
+        canvas.drawRect(x - width / 2f - 2f, y - size, x + width / 2f + 2f, y + size * 0.3f, fillPaint)
+        text(canvas, value, x, y, size, color, bold = true)
+    }
+
+    /**
      * Piirtää suorakulmion reunat.
      */
     private fun stroke(
@@ -851,14 +884,21 @@ class R1CircuitView @JvmOverloads constructor(
         const val BOTTOM_Y = 494f
         const val COMP_Y = 282f
 
-        val INK = 0xFF24343C.toInt()
-        val PAPER = 0xFFFBFAF7.toInt()
-        val MUTED = 0xFF6A767C.toInt()
-        val LINE = 0xFFCBD2D6.toInt()
-        val LOW = 0xFF3D6F8A.toInt()
-        val HIGH = 0xFF8F4D3A.toInt()
-        val LIQUID = 0xFF8A6A32.toInt()
-        val SUPPLY = 0xFFB4472F.toInt()
-        val RETURN = 0xFF2F628F.toInt()
+        /**
+         * Kaavion tumma teema (SCADA-tyylinen), sama kuin modernissa
+         * sovelluksessa ja PC-sovelluksessa.
+         */
+        val INK = 0xFFFFFFFF.toInt()
+        val BACKGROUND = 0xFF12151C.toInt()
+        val SURFACE = 0xFF1C212B.toInt()
+        val READOUT = 0xFF0F172A.toInt()
+        val MUTED = 0xFFA0AAB8.toInt()
+        val LINE = 0xFF475569.toInt()
+        val OUTLINE = 0xFF64748B.toInt()
+        val LOW = 0xFF38BDF8.toInt()
+        val HIGH = 0xFFF97316.toInt()
+        val LIQUID = 0xFFE0B252.toInt()
+        val SUPPLY = 0xFFEF4444.toInt()
+        val RETURN = 0xFF38BDF8.toInt()
     }
 }

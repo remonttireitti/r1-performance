@@ -17,14 +17,20 @@ import java.util.Locale
  * Compose-sovellus että vanha Galaxy Tab 3 -versio voivat käyttää sitä.
  */
 object HydronicAnchoredCanvas {
-    /** Piirroksen värit (samat kuin PC-sovelluksessa). */
-    const val INK = 0xFF24343C.toInt()
-    const val PAPER = 0xFFFBFAF7.toInt()
-    const val MUTED = 0xFF6A767C.toInt()
-    const val LINE = 0xFFCBD2D6.toInt()
-    const val SUPPLY = 0xFFB4472F.toInt()
-    const val RETURN = 0xFF2F628F.toInt()
-    const val FAINT = 0xFF8B98A0.toInt()
+    /**
+     * Piirroksen värit (samat kuin PC-sovelluksessa).
+     *
+     * Tumma SCADA-tyylinen teema: tausta #12151C, laatikot #1C212B, pääteksti
+     * valkoinen, lämmityspiirin meno punainen ja paluu sininen.
+     */
+    const val INK = 0xFFFFFFFF.toInt()
+    const val SURFACE = 0xFF1C212B.toInt()
+    const val MUTED = 0xFFA0AAB8.toInt()
+    const val LINE = 0xFF475569.toInt()
+    const val OUTLINE = 0xFF64748B.toInt()
+    const val SUPPLY = 0xFFEF4444.toInt()
+    const val RETURN = 0xFF38BDF8.toInt()
+    const val FAINT = 0xFF64748B.toInt()
 
     private const val HAIR = 1.15f
 
@@ -119,7 +125,7 @@ object HydronicAnchoredCanvas {
 
         // Teet.
         for (joint in drawing.joints) {
-            stroke(INK, 0.6f, fill = true)
+            stroke(OUTLINE, 0.6f, fill = true)
             canvas.drawCircle(joint.x.toFloat(), joint.y.toFloat(), 3.4f, paint)
         }
 
@@ -144,7 +150,7 @@ object HydronicAnchoredCanvas {
             val value = values[box.key]
             rect.set(box.x.toFloat(), box.y.toFloat(), (box.x + box.w).toFloat(), (box.y + box.h).toFloat())
             paint.style = Paint.Style.FILL
-            paint.color = PAPER
+            paint.color = SURFACE
             canvas.drawRect(rect, paint)
             paint.style = Paint.Style.STROKE
             paint.color = LINE
@@ -168,7 +174,7 @@ object HydronicAnchoredCanvas {
     private fun glyph(canvas: Canvas, symbol: AnchoredSymbol, path: Path, paint: Paint, rect: RectF) {
         val w = symbol.w
         val h = symbol.h
-        fun hair(color: Int = INK, width: Float = HAIR) {
+        fun hair(color: Int = OUTLINE, width: Float = HAIR) {
             paint.style = Paint.Style.STROKE
             paint.color = color
             paint.strokeWidth = width
@@ -183,7 +189,7 @@ object HydronicAnchoredCanvas {
             "circulation_pump" -> {
                 val cx = w / 2
                 val cy = h / 2
-                fill(PAPER)
+                fill(SURFACE)
                 canvas.drawCircle(cx.toFloat(), cy.toFloat(), (w / 2 - 2).toFloat(), paint)
                 hair()
                 canvas.drawCircle(cx.toFloat(), cy.toFloat(), (w / 2 - 2).toFloat(), paint)
@@ -210,7 +216,7 @@ object HydronicAnchoredCanvas {
                 path.lineTo(cx.toFloat(), cy.toFloat())
                 path.lineTo(2f, (cy + 9).toFloat())
                 path.close()
-                fill(PAPER)
+                fill(SURFACE)
                 hair()
                 canvas.drawPath(path, paint)
                 path.reset()
@@ -218,7 +224,7 @@ object HydronicAnchoredCanvas {
                 path.lineTo(cx.toFloat(), cy.toFloat())
                 path.lineTo((w - 2).toFloat(), (cy + 9).toFloat())
                 path.close()
-                fill(PAPER)
+                fill(SURFACE)
                 hair()
                 canvas.drawPath(path, paint)
                 hair()
@@ -228,7 +234,7 @@ object HydronicAnchoredCanvas {
             "flow_resistance" -> {
                 val top = h / 2 - 11
                 rect.set(1f, top.toFloat(), (w - 1).toFloat(), (top + 22).toFloat())
-                fill(PAPER)
+                fill(SURFACE)
                 canvas.drawRect(rect, paint)
                 hair()
                 canvas.drawRect(rect, paint)
@@ -256,7 +262,7 @@ object HydronicAnchoredCanvas {
 
             "heat_emitter" -> {
                 rect.set(1f, 4f, (w - 1).toFloat(), (h - 4).toFloat())
-                fill(PAPER)
+                fill(SURFACE)
                 canvas.drawRect(rect, paint)
                 hair()
                 canvas.drawRect(rect, paint)
@@ -275,7 +281,7 @@ object HydronicAnchoredCanvas {
             "ground_collector" -> {
                 val mid = w / 2
                 rect.set(3f, 8f, (w - 3).toFloat(), (h - 8).toFloat())
-                fill(PAPER)
+                fill(SURFACE)
                 canvas.drawRect(rect, paint)
                 hair()
                 canvas.drawRect(rect, paint)
@@ -291,7 +297,7 @@ object HydronicAnchoredCanvas {
             else -> {
                 // Käyttöveden varaaja ja puskurivaraaja.
                 rect.set(3f, 3f, (w - 3).toFloat(), (h - 3).toFloat())
-                fill(PAPER)
+                fill(SURFACE)
                 canvas.drawRoundRect(rect, 10f, 10f, paint)
                 hair()
                 canvas.drawRoundRect(rect, 10f, 10f, paint)

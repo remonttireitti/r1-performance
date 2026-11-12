@@ -334,16 +334,27 @@ private fun List<SchematicProbe>.hitProbe(x: Double, y: Double): SchematicProbe?
         }
         ?.first
 
-/** Piirikaavion värit (samat kuin PC-sovelluksessa). */
-private val Ink = Color(0xFF24343C)
-private val Paper = Color(0xFFFBFAF7)
-private val Muted = Color(0xFF6A767C)
-private val Line = Color(0xFFCBD2D6)
-private val LowColor = Color(0xFF3D6F8A)
-private val HighColor = Color(0xFF8F4D3A)
-private val LiquidColor = Color(0xFF8A6A32)
-private val SecondaryColor = Color(0xFF3F6F66)
-private val SupplyColor = Color(0xFFB4472F)
+/**
+ * Piirikaavion värit (samat kuin PC-sovelluksessa).
+ *
+ * Tumma SCADA-tyylinen teema: tausta #12151C, komponenttilaatikot #1C212B,
+ * pääteksti valkoinen, matalapaine sininen ja korkeapaine oranssi. Näin kaavio
+ * sulautuu sovelluksen tummaan käyttöliittymään ja mittarilukemat erottuvat
+ * myös kirkkaassa valossa kenttäkäytössä.
+ */
+private val Ink = Color(0xFFFFFFFF)
+private val Background = Color(0xFF12151C)
+private val Surface = Color(0xFF1C212B)
+private val Readout = Color(0xFF0F172A)
+private val Muted = Color(0xFFA0AAB8)
+private val Line = Color(0xFF475569)
+private val Outline = Color(0xFF64748B)
+private val LowColor = Color(0xFF38BDF8)
+private val HighColor = Color(0xFFF97316)
+private val LiquidColor = Color(0xFFE0B252)
+private val SecondaryColor = Color(0xFF2DD4BF)
+private val SupplyColor = Color(0xFFEF4444)
+private val ReturnColor = Color(0xFF38BDF8)
 
 /** Piirikaavion mitat (PC-sovelluksen koordinaattitila). */
 private const val EvapX = 168.0
@@ -360,7 +371,7 @@ private const val CompY = 282.0
  * @param anchored lämmitys- ja keruupiirin piirustus (null = piirejä ei ole)
  */
 private fun DrawScope.drawSchematic(input: SchematicInput, anchored: HydronicDrawing?) {
-    drawRect(color = Paper)
+    drawRect(color = Background)
 
     // Putkisto: imukaasu, kuumakaasu ja nestelinja.
     segment(304.0, PipeY, CompX, PipeY, LowColor, 2f)
@@ -370,10 +381,10 @@ private fun DrawScope.drawSchematic(input: SchematicInput, anchored: HydronicDra
     segment(236.0, BottomY, 236.0, 396.0, LiquidColor, 2f)
 
     // Sivuputkien liitännät (höyrystin ja lauhdutin).
-    segment(134.0, 292.0, EvapX, 292.0, Muted, 1.5f)
-    segment(EvapX, 348.0, 134.0, 348.0, Muted, 1.5f)
-    segment(CondX + 170, 292.0, CondX + 136, 292.0, Muted, 1.5f)
-    segment(CondX + 136, 348.0, CondX + 170, 348.0, Muted, 1.5f)
+    segment(134.0, 292.0, EvapX, 292.0, Line, 1.5f)
+    segment(EvapX, 348.0, 134.0, 348.0, Line, 1.5f)
+    segment(CondX + 170, 292.0, CondX + 136, 292.0, Line, 1.5f)
+    segment(CondX + 136, 348.0, CondX + 170, 348.0, Line, 1.5f)
 
     // Kierto- ja virtasuuntanuolet.
     arrow(326.0, PipeY, LowColor)
@@ -495,7 +506,12 @@ private fun DrawScope.sidePanel(x: Double, panel: SchematicSidePanel, owned: Boo
  */
 private fun DrawScope.temperatureBox(x: Double, caption: String, value: Double?, top: Double) {
     drawRect(
-        color = Paper,
+        color = Surface,
+        topLeft = Offset((x - 63).toFloat(), top.toFloat()),
+        size = Size(126f, 35f),
+    )
+    drawRect(
+        color = Line,
         topLeft = Offset((x - 63).toFloat(), top.toFloat()),
         size = Size(126f, 35f),
         style = Stroke(width = 0.8f),
@@ -520,7 +536,12 @@ private fun DrawScope.temperatureBox(x: Double, caption: String, value: Double?,
  */
 private fun DrawScope.coil(x: Double, y: Double, name: String) {
     drawRect(
-        color = Paper,
+        color = Surface,
+        topLeft = Offset((x + 1).toFloat(), (y + 1).toFloat()),
+        size = Size(134f, 154f),
+    )
+    drawRect(
+        color = Outline,
         topLeft = Offset((x + 1).toFloat(), (y + 1).toFloat()),
         size = Size(134f, 154f),
         style = Stroke(width = 1.15f),
@@ -537,22 +558,22 @@ private fun DrawScope.coil(x: Double, y: Double, name: String) {
         lineTo((x + 18).toFloat(), (y + 100).toFloat())
         lineTo((x + 118).toFloat(), (y + 100).toFloat())
     }
-    drawPath(coil, color = Ink, style = Stroke(width = 1.15f))
+    drawPath(coil, color = Outline, style = Stroke(width = 1.15f))
     text(name, x + 68, y + 23, 11f, Muted)
 }
 
 /** Piirtää kompressorin. */
 private fun DrawScope.compressor(x: Double, y: Double) {
     val center = Offset((x + 36).toFloat(), (y + 36).toFloat())
-    drawCircle(color = Paper, radius = 26f, center = center)
-    drawCircle(color = Ink, radius = 26f, center = center, style = Stroke(width = 1.15f))
+    drawCircle(color = Surface, radius = 26f, center = center)
+    drawCircle(color = Outline, radius = 26f, center = center, style = Stroke(width = 1.15f))
     val triangle = Path().apply {
         moveTo((x + 24).toFloat(), (y + 22).toFloat())
         lineTo((x + 52).toFloat(), (y + 36).toFloat())
         lineTo((x + 24).toFloat(), (y + 50).toFloat())
         close()
     }
-    drawPath(triangle, color = Ink, style = Stroke(width = 1.15f))
+    drawPath(triangle, color = Outline, style = Stroke(width = 1.15f))
     text("Kompressori", x + 36, y + 72 + 15, 10f, Muted)
 }
 
@@ -570,11 +591,11 @@ private fun DrawScope.expansionValve(x: Double, y: Double) {
         lineTo((x + 60).toFloat(), (y + 36).toFloat())
         close()
     }
-    drawPath(left, color = Paper, style = Stroke(width = 1.15f))
-    drawPath(right, color = Paper, style = Stroke(width = 1.15f))
-    segment(x + 34, y + 36, x + 34, y + 46, Ink, 1.15f)
-    drawCircle(color = Paper, radius = 3.2f, center = Offset((x + 34).toFloat(), (y + 49).toFloat()))
-    drawCircle(color = Ink, radius = 3.2f, center = Offset((x + 34).toFloat(), (y + 49).toFloat()), style = Stroke(width = 1.15f))
+    drawPath(left, color = Outline, style = Stroke(width = 1.15f))
+    drawPath(right, color = Outline, style = Stroke(width = 1.15f))
+    segment(x + 34, y + 36, x + 34, y + 46, Outline, 1.15f)
+    drawCircle(color = Surface, radius = 3.2f, center = Offset((x + 34).toFloat(), (y + 49).toFloat()))
+    drawCircle(color = Outline, radius = 3.2f, center = Offset((x + 34).toFloat(), (y + 49).toFloat()), style = Stroke(width = 1.15f))
 }
 
 /**
@@ -608,6 +629,7 @@ private fun DrawScope.gauge(
 
     // Asteikko.
     var mark = 0.0
+    val innerLabels = mutableListOf<Triple<Double, Double, String>>()
     while (mark <= max + 0.001) {
         val ratio = mark / max
         val outer = polar(cx, cy, radius + 1, ratio)
@@ -618,26 +640,35 @@ private fun DrawScope.gauge(
         val saturation = input.saturationAtGauge?.invoke(mark, high)
         if (saturation != null && ratio > 0.08 && ratio < 0.92) {
             val innerLabel = polar(cx, cy, radius - 20, ratio)
-            text("${saturation.toInt()}°", innerLabel.first, innerLabel.second, 9f, Muted)
+            innerLabels.add(Triple(innerLabel.first, innerLabel.second, "${saturation.toInt()}°"))
         }
         mark += step
     }
 
-    // Neula.
+    // Neula: valkoinen viisari ja teemavärinen keskiympyrä.
     if (value != null) {
         val ratio = (value / max).coerceIn(0.0, 1.0)
         val tip = polar(cx, cy, radius - 16, ratio)
         segment(cx, cy, tip.first, tip.second, Ink, 1.5f)
     }
-    drawCircle(color = Ink, radius = 3.2f, center = Offset(cx.toFloat(), cy.toFloat()))
+    drawCircle(color = accent, radius = 3.2f, center = Offset(cx.toFloat(), cy.toFloat()))
     drawCircle(color = Ink, radius = 6.2f, center = Offset(cx.toFloat(), cy.toFloat()), style = Stroke(width = 0.8f))
 
-    // Arvo ja kyllästyslämpö.
+    // Asteikon sisällä olevat kyllästyslämpötilat piirretään viimeisenä ja
+    // taustanvärillä korostettuna, jotta ne eivät sulaudu asteikkoviivoihin.
+    innerLabels.forEach { (x, y, label) -> textHalo(label, x, y, 12f, Muted) }
+
+    // Arvo ja kyllästyslämpö: tumma laatikko ja ohut reunaviiva teemavärillä.
     drawRect(
-        color = Paper,
+        color = Readout,
         topLeft = Offset((cx - 42).toFloat(), (cy + 12).toFloat()),
         size = Size(84f, 23f),
-        style = Stroke(width = 0.8f),
+    )
+    drawRect(
+        color = accent,
+        topLeft = Offset((cx - 42).toFloat(), (cy + 12).toFloat()),
+        size = Size(84f, 23f),
+        style = Stroke(width = 1f),
     )
     text(value?.let { "${fmt(it, 2)} bar" } ?: "—", cx, cy + 24, 15f, Ink, mono = true, bold = true)
     // Laskettu kylmäaineen lämpötila paineen mukaan on referenssi, jonka yläpuolella
@@ -680,7 +711,12 @@ private fun DrawScope.electrical(input: SchematicInput, tappable: Boolean = fals
     val cx = CompX + 36
     val extra = input.electricalCurrentA != null || input.electricalPhaseEstimate
     drawRect(
-        color = Paper,
+        color = Surface,
+        topLeft = Offset((cx - 126).toFloat(), 378f),
+        size = Size(252f, if (extra) 104f else 92f),
+    )
+    drawRect(
+        color = Line,
         topLeft = Offset((cx - 126).toFloat(), 378f),
         size = Size(252f, if (extra) 104f else 92f),
         style = Stroke(width = 0.8f),
@@ -762,13 +798,18 @@ private fun DrawScope.probe(
     val tone = if (below) LiquidColor else LowColor
     segment(x, y, x, if (below) tagY else tagY + 28, tone, 1f)
     val dot = Offset(x.toFloat(), (if (below) y + 8 else y - 8).toFloat())
-    drawCircle(color = Paper, radius = 3.4f, center = dot)
-    drawCircle(color = Ink, radius = 3.4f, center = dot, style = Stroke(width = 1.15f))
+    drawCircle(color = Surface, radius = 3.4f, center = dot)
+    drawCircle(color = Outline, radius = 3.4f, center = dot, style = Stroke(width = 1.15f))
     drawRect(
-        color = Paper,
+        color = Surface,
         topLeft = Offset((x - 43).toFloat(), tagY.toFloat()),
         size = Size(86f, 30f),
-        style = Stroke(width = 0.8f),
+    )
+    drawRect(
+        color = tone,
+        topLeft = Offset((x - 43).toFloat(), tagY.toFloat()),
+        size = Size(86f, 30f),
+        style = Stroke(width = 1f),
     )
     // Käsinsyöttöön avautuvat tunnisteet korostetaan: ne on tarkoitus painaa.
     if (tappable) {
@@ -895,6 +936,37 @@ private fun DrawScope.text(
         textAlign = android.graphics.Paint.Align.CENTER
     }
     drawContext.canvas.nativeCanvas.drawText(value, x.toFloat(), y.toFloat(), paint)
+}
+
+/**
+ * Piirtää tekstin taustanvärillä korostettuna, jotta viivat eivät peitä lukemaa.
+ *
+ * @param value teksti
+ * @param x keskipiste x
+ * @param y perustaso y
+ * @param size koko pikseleinä
+ * @param color väri
+ */
+private fun DrawScope.textHalo(
+    value: String,
+    x: Double,
+    y: Double,
+    size: Float,
+    color: Color,
+) {
+    val paint = android.graphics.Paint().apply {
+        isAntiAlias = true
+        textSize = size
+        typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+        textAlign = android.graphics.Paint.Align.CENTER
+    }
+    val width = paint.measureText(value)
+    drawRect(
+        color = Background,
+        topLeft = Offset((x - width / 2 - 2).toFloat(), (y - size).toFloat()),
+        size = Size((width + 4).toFloat(), (size * 1.3f).toFloat()),
+    )
+    text(value, x, y, size, color, bold = true)
 }
 
 /**
