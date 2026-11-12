@@ -238,6 +238,52 @@ public partial class MainWindow : Window {
         station.LocalSupplyPhase = SupplyPhaseBox.SelectedIndex == 1 ? 3 : 1;
     }
     private void OpenManualValues(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=2;ManualEditor.IsExpanded=true;}
+
+    // Piirikaavion ympärillä olevat paneelit voi piilottaa, jotta kaavio saa
+    // enemmän tilaa. Tila pidetään vain täällä, ei ViewModelissa.
+    private bool headerHidden;
+    private bool resultsHidden;
+    private bool diagnosisHidden;
+    // Tulospaneelin käyttäjän vetämä leveys säilyy piilottamisen yli.
+    private double resultsWidth = 240;
+
+    /// <summary>Piilottaa tai palauttaa yläreunan (logo, mittausvalitsin, tilapainikkeet).</summary>
+    private void ToggleHeaderClick(object sender,RoutedEventArgs e) {
+        headerHidden=!headerHidden;
+        HeaderPanel.Visibility=headerHidden?Visibility.Collapsed:Visibility.Visible;
+        HeaderRow.Height=headerHidden?new GridLength(0):GridLength.Auto;
+        HeaderToggleButton.Content=headerHidden?"YLÄREUNA ▲":"YLÄREUNA";
+    }
+
+    /// <summary>Piilottaa tai palauttaa laskentatulosten paneelin.</summary>
+    private void ToggleResultsClick(object sender,RoutedEventArgs e) {
+        if(!resultsHidden) {
+            // Muistetaan vetäämällä saatu leveys, jos sellainen on olemassa.
+            if(ResultsColumn.Width.IsAbsolute && ResultsColumn.Width.Value>0)resultsWidth=ResultsColumn.Width.Value;
+        }
+        resultsHidden=!resultsHidden;
+        if(resultsHidden) {
+            ResultsPanel.Visibility=Visibility.Collapsed;
+            ResultsSplitter.Visibility=Visibility.Collapsed;
+            ResultsColumn.Width=new GridLength(0);
+            SplitterColumn.Width=new GridLength(0);
+        }
+        else {
+            ResultsPanel.Visibility=Visibility.Visible;
+            ResultsSplitter.Visibility=Visibility.Visible;
+            ResultsColumn.Width=new GridLength(resultsWidth);
+            SplitterColumn.Width=new GridLength(6);
+        }
+        ResultsToggleButton.Content=resultsHidden?"TULOKSET ▲":"TULOKSET";
+    }
+
+    /// <summary>Piilottaa tai palauttaa arvio- ja diagnoosirivin.</summary>
+    private void ToggleDiagnosisClick(object sender,RoutedEventArgs e) {
+        diagnosisHidden=!diagnosisHidden;
+        DiagnosisPanel.Visibility=diagnosisHidden?Visibility.Collapsed:Visibility.Visible;
+        DiagnosisRow.Height=diagnosisHidden?new GridLength(0):GridLength.Auto;
+        DiagnosisToggleButton.Content=diagnosisHidden?"ARVIO ▲":"ARVIO";
+    }
     private void ClearManualValues(object sender,RoutedEventArgs e){foreach(var entry in station.ManualInputs)entry.Text="";foreach(var entry in station.ManualCalculatedInputs)entry.Text="";}
     private void OpenSensorSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=1;}
     private async void RemoveSavedUser(object sender,RoutedEventArgs e){if(MessageBox.Show("Poistetaanko tallennettu käyttäjä tältä PC:ltä? Pilvilähetys lopetetaan. PC:n paritus ja paikalliset mittaukset säilyvät.","Poista käyttäjä",MessageBoxButton.YesNo)==MessageBoxResult.Yes)await Guard(station.RemoveSavedUser);}

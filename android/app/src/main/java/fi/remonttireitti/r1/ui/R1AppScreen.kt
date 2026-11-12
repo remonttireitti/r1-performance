@@ -6,8 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,9 +64,11 @@ import fi.remonttireitti.r1.measurement.R1_PHASE_COUNT
 import fi.remonttireitti.r1.measurement.R1_THREE_PHASE_FACTOR
 import fi.remonttireitti.r1.measurement.R1_VOLTAGE_SINGLE_PHASE
 import fi.remonttireitti.r1.measurement.R1_VOLTAGE_THREE_PHASE
+import fi.remonttireitti.r1.measurement.ReliabilityNotice
 import fi.remonttireitti.r1.measurement.SensorLinkStatus
 import fi.remonttireitti.r1.measurement.SensorStability
 import fi.remonttireitti.r1.measurement.SupplyPhase
+import fi.remonttireitti.r1.schematic.HydronicAnchored
 import fi.remonttireitti.r1.report.ReportConfig
 import fi.remonttireitti.r1.report.ReportKind
 import fi.remonttireitti.r1.report.ServiceReport
@@ -125,8 +128,9 @@ fun R1AppScreen(
         return
     }
 
-    var tab by remember { mutableStateOf(AppTab.Measurement) }
-    var settingsTab by remember { mutableStateOf(SettingsTab.Connections) }
+    var tab by rememberSaveable { mutableStateOf(AppTab.Measurement) }
+    var settingsTab by rememberSaveable { mutableStateOf(SettingsTab.Connections) }
+    var schematicScope by rememberSaveable { mutableStateOf(SchematicScope.All) }
 
     Column(modifier = Modifier.fillMaxSize().background(R1Colors.BgPage)) {
         PcHeader(
@@ -137,33 +141,38 @@ fun R1AppScreen(
         )
         PcTabStrip(selected = tab, onSelect = { tab = it })
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                AppTab.Measurement -> MeasurementView(
-                    state = state,
-                    onStart = onStartMeasurement,
-                    onStop = onStopMeasurement,
-                    onHeatingModeChange = onHeatingModeChange,
-                    onStartRecording = onStartRecording,
-                    onStopRecording = onStopRecording,
-                    onManualSensorChange = onManualSensorChange,
-                    onCreateProject = onCreateProject,
-                    onManualElectricalChange = onManualElectricalChange,
-                )
+                // Kaavio täyttää koko sivun, joten sitä ei vieritetä.
                 AppTab.Schematic -> SchematicView(
                     state = state,
+                    scope = schematicScope,
+                    onScopeChange = { schematicScope = it },
                     onManualSensorChange = onManualSensorChange,
                     onManualElectricalChange = onManualElectricalChange,
                 )
-                AppTab.Trend -> TrendCombinedChartCard(history = state.history)
-                AppTab.Settings -> {
+                AppTab.Measurement -> ScrollablePage {
+                    MeasurementView(
+                        state = state,
+                        onStart = onStartMeasurement,
+                        onStop = onStopMeasurement,
+                        onHeatingModeChange = onHeatingModeChange,
+                        onStartRecording = onStartRecording,
+                        onStopRecording = onStopRecording,
+                        onManualSensorChange = onManualSensorChange,
+                        onCreateProject = onCreateProject,
+                    )
+                }
+                AppTab.Results -> ScrollablePage {
+                    ResultsPanel(state = state)
+                }
+                AppTab.Trend -> ScrollablePage {
+                    TrendCombinedChartCard(history = state.history)
+                }
+                AppTab.Diagnostics -> ScrollablePage {
+                    DiagnosticsView(state = state)
+                }
+                AppTab.Settings -> ScrollablePage {
                     SettingsTabStrip(selected = settingsTab, onSelect = { settingsTab = it })
                     when (settingsTab) {
                         SettingsTab.Connections -> ConnectionPanel(
@@ -209,7 +218,6 @@ fun R1AppScreen(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(16.dp))
         }
 
         PcStatusBar(state = state)
@@ -217,10 +225,28 @@ fun R1AppScreen(
 }
 
 /**
+ * Sivun sisältö vieritettävänä.
+ *
+ * @param content sivun sisältö
+ */
+@Composable
+private fun ScrollablePage(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        content = content,
+    )
+}
+
+/**
  * Mittausnäkymä.
  *
- * Piirikaavio ja laskentatulokset rinnakkain (leveällä näytöllä allekkain),
- * alla arvio, trendi ja mittausnapit.
+ * Vain mittaus: anturien lukemat, mittausnapit, projekti ja käsinsyöttö.
+ * Kaavio, laskentatulokset ja arvio ovat omilla sivuillaan, jotta kukin näkyy
+ * selvästi omassa ruudussaan.
  *
  * @param state sovelluksen tila
  * @param onStart mittauksen aloitus
@@ -236,66 +262,10 @@ private fun MeasurementView(
     onStopRecording: () -> Unit,
     onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
     onCreateProject: (R1ProjectDraft) -> Unit,
-    onManualElectricalChange: (Double?, Double?, Double?, Double?) -> Unit,
 ) {
-    // Kaavion anturitunnistetta painettaessa avautuu käsinsyöttö.
-    var manualKey by remember { mutableStateOf<ManualSensorKey?>(null) }
-    var manualPowerDialog by remember { mutableStateOf(false) }
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val wide = maxWidth >= 720.dp
-        if (wide) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SchematicPanel(
-                    state = state,
-                    modifier = Modifier.weight(1f),
-                    onProbeTap = { manualKey = it },
-                    onElectricalTap = { manualPowerDialog = true },
-                )
-                ResultsPanel(state = state, modifier = Modifier.width(300.dp))
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SchematicPanel(
-                    state = state,
-                    onProbeTap = { manualKey = it },
-                    onElectricalTap = { manualPowerDialog = true },
-                )
-                ResultsPanel(state = state)
-            }
-        }
-    }
+    LiveReadingsCard(state = state)
 
-    if (manualPowerDialog) {
-        ElectricalManualDialog(
-            powerKw = state.manualPowerKw,
-            currentA = state.manualCurrentA,
-            voltageV = state.manualVoltageV,
-            powerFactor = state.manualPowerFactor,
-            defaultVoltage = state.defaultVoltage,
-            onDismiss = { manualPowerDialog = false },
-            onConfirm = { power, current, voltage, factor ->
-                onManualElectricalChange(power, current, voltage, factor)
-                manualPowerDialog = false
-            },
-        )
-    }
-
-    manualKey?.let { key ->
-        ManualValueDialog(
-            key = key,
-            current = key.read(state.manualSensors),
-            onDismiss = { manualKey = null },
-            onConfirm = { value ->
-                onManualSensorChange(key, value)
-                manualKey = null
-            },
-        )
-    }
-
-    DiagnosticsPanel(assessments = state.assessments)
-
-    // Puuttuvat mittauspisteet täydennetään käsin.
-    ManualSensorPanel(state = state, onManualSensorChange = onManualSensorChange)
+    MeasurementActions(state = state, onStart = onStart, onStop = onStop)
 
     ProjectPanel(
         state = state,
@@ -305,34 +275,153 @@ private fun MeasurementView(
         onCreateProject = onCreateProject,
     )
 
-    MeasurementActions(state = state, onStart = onStart, onStop = onStop)
+    // Puuttuvat mittauspisteet täydennetään käsin.
+    ManualSensorPanel(state = state, onManualSensorChange = onManualSensorChange)
+}
+
+/**
+ * Anturien lukemat mittausnäkymässä.
+ *
+ * Kaikki mitatut arvot näkyvät pelkillä riveillä, jotta mittauksen tila on
+ * nähtävissä ilman kaaviota.
+ *
+ * @param state sovelluksen tila
+ */
+@Composable
+private fun LiveReadingsCard(state: AppState) {
+    val sensors = state.effectiveSensors
+    val rows = listOf(
+        "Imupaine" to (sensors.pLowBarG?.let { "${fiNumber(it, 2)} bar" } ?: "—"),
+        "Korkeapaine" to (sensors.pHighBarG?.let { "${fiNumber(it, 2)} bar" } ?: "—"),
+        "Imuputki" to (sensors.tSuctionC?.let { "${fiNumber(it, 1)} °C" } ?: "—"),
+        "Kuumakaasu" to (sensors.tDischargeC?.let { "${fiNumber(it, 1)} °C" } ?: "—"),
+        "Nestelinja" to (sensors.tLiquidC?.let { "${fiNumber(it, 1)} °C" } ?: "—"),
+        "TXV jälkeen" to (sensors.tExpansionOutC?.let { "${fiNumber(it, 1)} °C" } ?: "—"),
+        "Höyrystin kenno" to (sensors.evapCoilC?.let { "${fiNumber(it, 1)} °C" } ?: "—"),
+        "Lauhdutin kenno" to (sensors.condCoilC?.let { "${fiNumber(it, 1)} °C" } ?: "—"),
+        "Sähköteho" to (state.effectivePowerKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
+        "Virta" to (sensors.electricalCurrentA?.let { "${fiNumber(it, 1)} A" } ?: "—"),
+        "Jännite" to (sensors.electricalVoltageV?.let { "${fiNumber(it, 0)} V" } ?: "—"),
+        "Tehotoimijatekijä" to (sensors.electricalPowerFactor?.let { fiNumber(it, 2) } ?: "—"),
+    )
+    PanelCard(title = "MITATUT ARVOT") {
+        val half = (rows.size + 1) / 2
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.weight(1f)) {
+                rows.take(half).forEach { (label, value) -> ReadingRow(label, value) }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                rows.drop(half).forEach { (label, value) -> ReadingRow(label, value) }
+            }
+        }
+    }
+}
+
+/**
+ * Yksi lukemaparit mittausnäkymässä.
+ *
+ * @param label mittauksen nimi
+ * @param value mitattu arvo
+ */
+@Composable
+private fun ReadingRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = R1Colors.TextMuted,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = R1Colors.Text,
+            fontFamily = FontFamily.Monospace,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+        )
+    }
+}
+
+/**
+ * Diagnoosi omana sivuna.
+ *
+ * Arvioon kuuluvat myös mittauksen luotettavuus.
+ *
+ * @param state sovelluksen tila
+ */
+@Composable
+private fun DiagnosticsView(state: AppState) {
+    // Antureiden luotettavuus: Testo-lämpötiloilla tulos on yli 80 %.
+    if (ReliabilityNotice.testoTemperatureConnected(state.channelRoles, state.sensors)) {
+        PanelCard(title = "MITTAUKSEN LUOTETTAVUUS") {
+            Text(
+                ReliabilityNotice.TESTO,
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.TextMuted,
+            )
+        }
+    }
+    DiagnosticsPanel(assessments = state.assessments)
 }
 
 /**
  * Piirikaavio omana sivuna.
  *
- * Kaavio on koko sivun levyinen ja sitä voi käyttää kosketuksella: anturin
- * painallus avaa käsinsyötön. Alla ovat laskentatulokset ja käsinsyöttö.
+ * Kaavio täyttää koko sivun ja sitä voi käyttää kosketuksella: anturin
+ * painallus avaa käsinsyötön. Yläreunassa valitaan näytettävä piiri, ja
+ * zoomausnäppäimillä kaavio saa suurennettua.
  *
  * @param state sovelluksen tila
+ * @param scope valittu piiri
+ * @param onScopeChange piirin vaihto
  * @param onManualSensorChange käsinarvon asetus
- * @param onManualPowerChange sähkötehon asetus
+ * @param onManualElectricalChange sähkötehon käsinsyöttö
  */
 @Composable
 private fun SchematicView(
     state: AppState,
+    scope: SchematicScope,
+    onScopeChange: (SchematicScope) -> Unit,
     onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
     onManualElectricalChange: (Double?, Double?, Double?, Double?) -> Unit,
 ) {
     var manualKey by remember { mutableStateOf<ManualSensorKey?>(null) }
     var manualPowerDialog by remember { mutableStateOf(false) }
 
-    SchematicPanel(
-        state = state,
-        modifier = Modifier.fillMaxWidth(),
-        onProbeTap = { manualKey = it },
-        onElectricalTap = { manualPowerDialog = true },
-    )
+    // Näytettävät piirit riippuvat laitetyypistä: maalämpöpumpulla on sekä
+    // lämmitys- että keruupiiri, ilmalämpöpumpulla vain lämmityspiiri.
+    val equipment = state.projects.firstOrNull { it.id == state.projectId }?.equipmentType
+    val policy = HydronicAnchored.policy(equipment)
+    val scopes = buildList {
+        add(SchematicScope.Refrigerant)
+        if (policy.first) add(SchematicScope.Heating)
+        if (policy.second) add(SchematicScope.Collection)
+        add(SchematicScope.All)
+    }
+    // Jos valittu piiri ei ole käytettävissä, näytetään koko laite.
+    val shown = if (scope in scopes) scope else SchematicScope.All
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SchematicScopeStrip(selected = shown, scopes = scopes, onSelect = onScopeChange)
+        SchematicPanel(
+            state = state,
+            modifier = Modifier.fillMaxSize(),
+            scope = shown,
+            fill = true,
+            onProbeTap = { manualKey = it },
+            onElectricalTap = { manualPowerDialog = true },
+        )
+    }
 
     if (manualKey != null) {
         val key = manualKey ?: return
@@ -361,11 +450,6 @@ private fun SchematicView(
             },
         )
     }
-
-    ResultsPanel(state = state)
-
-    // Puuttuvat mittauspisteet täydennetään käsin.
-    ManualSensorPanel(state = state, onManualSensorChange = onManualSensorChange)
 }
 
 /**

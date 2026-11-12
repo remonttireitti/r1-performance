@@ -53,19 +53,25 @@ import java.util.Locale
 /**
  * Sovelluksen päänäkymät.
  *
- * Välilehdet ovat samat kuin R1 Mittari PC -sovelluksessa. Tabletilla kaavio
- * ja trendi ovat omilla sivuillaan, koska pieni näyttö ei mahdu samaan
- * ruutuun kuin laskentatulokset ja arvio.
+ * Jokainen sivu sisältää vain oman aiheensa: mittaus, piirikaavio,
+ * laskentatulokset, trendi, diagnoosi ja asetukset. Pieni näyttö ei mahdu
+ * samaan ruutuun kuin kaikki näyt, joten ne on jaettu omiksi sivukseen.
  */
 enum class AppTab(val label: String) {
-    /** Mittaus: laskentatulokset, arvio ja käsinsyöttö. */
+    /** Mittaus: mittausnapit, projekti ja käsinsyöttö. */
     Measurement("MITTAUS"),
 
-    /** Piirikaavio omana sivunaan. */
+    /** Piirikaavio omana sivunaan, jaettuna piireittäin. */
     Schematic("KAAVIO"),
+
+    /** Laskentatulokset omana sivunaan. */
+    Results("LASKENNAT"),
 
     /** Trendikaavio omana sivunaan. */
     Trend("TRENDI"),
+
+    /** Arvio ja diagnoosi omana sivunaan. */
+    Diagnostics("DIAGNOSOOSI"),
 
     /** Asetukset: yhteydet, anturit, mittaus ja käyttäjä. */
     Settings("ASETUKSET"),
@@ -430,12 +436,16 @@ fun PcStatusBar(state: AppState) {
  *
  * @param state sovelluksen tila
  * @param modifier asettelu
+ * @param scope näytettävä piiri
+ * @param fill täyttääkö kaavio koko alueen
  * @param onProbeTap käsinsyötön avaus painetusta
  */
 @Composable
 fun SchematicPanel(
     state: AppState,
     modifier: Modifier = Modifier,
+    scope: SchematicScope = SchematicScope.All,
+    fill: Boolean = false,
     onProbeTap: (ManualSensorKey) -> Unit = {},
     onElectricalTap: () -> Unit = {},
 ) {
@@ -455,7 +465,14 @@ fun SchematicPanel(
                     Text("KAAVIO KOKONAISUUDESSA", color = R1Colors.Ink, style = MaterialTheme.typography.labelSmall)
                 }
             }
-            CircuitSchematic(input = schematicInput(state), onProbeTap = onProbeTap, onElectricalTap = onElectricalTap)
+            CircuitSchematic(
+                input = schematicInput(state),
+                fill = fill,
+                scope = scope,
+                showZoomControls = fill,
+                onProbeTap = onProbeTap,
+                onElectricalTap = onElectricalTap,
+            )
         }
     }
     // Kaavio kokonaissuudessa: koko näyttö kaavioon, sulku oikeassa yläkulmassa.
@@ -475,6 +492,79 @@ fun SchematicPanel(
                 }
             }
         }
+    }
+}
+
+/**
+ * Kaavonäkymän suomenkielinen nimi.
+ *
+ * @return näkymän nimi välilehden painikkeessa
+ */
+fun SchematicScope.label(): String = when (this) {
+    SchematicScope.Refrigerant -> "KYLMÄAINE"
+    SchematicScope.Heating -> "LÄMMITYS"
+    SchematicScope.Collection -> "KERUU"
+    SchematicScope.All -> "KOKO LAITE"
+}
+
+/**
+ * Kaavion piirikohtainen valikko.
+ *
+ * Kaavio piirretään yhdellä kertaa joko kylmäainepiirinä tai yhtenä
+ * hydronisena piirinä, jotta se täyttää koko sivun selvästi.
+ *
+ * @param selected valittu näkymä
+ * @param scopes näytettävät näkymät laitetyypin mukaan
+ * @param onSelect näkymän vaihto
+ */
+@Composable
+fun SchematicScopeStrip(
+    selected: SchematicScope,
+    scopes: List<SchematicScope>,
+    onSelect: (SchematicScope) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(R1Colors.BgSurface)
+            .border(1.dp, R1Colors.Border, RoundedCornerShape(10.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        scopes.forEach { entry ->
+            ScopeButton(
+                label = entry.label(),
+                active = entry == selected,
+                onClick = { onSelect(entry) },
+            )
+        }
+    }
+}
+
+/** Piirikohtaisen valikon painike. */
+@Composable
+private fun ScopeButton(label: String, active: Boolean, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) R1Colors.BgSubtle else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (active) R1Colors.PrimaryText else R1Colors.TextMuted,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(if (active) R1Colors.Primary else Color.Transparent),
+        )
     }
 }
 
@@ -638,7 +728,7 @@ fun ResultsPanel(state: AppState, modifier: Modifier = Modifier) {
                         label,
                         style = MaterialTheme.typography.bodySmall,
                         color = R1Colors.TextMuted,
-                        modifier = Modifier.width(150.dp),
+                        modifier = Modifier.weight(1.5f),
                     )
                     Text(
                         value,

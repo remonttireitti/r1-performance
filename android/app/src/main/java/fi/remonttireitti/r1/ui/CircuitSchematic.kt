@@ -1,12 +1,32 @@
 package fi.remonttireitti.r1.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -17,6 +37,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.schematic.HydronicAnchored
 import fi.remonttireitti.r1.schematic.HydronicAnchoredCanvas
@@ -24,6 +45,7 @@ import fi.remonttireitti.r1.schematic.HydronicDrawing
 import fi.remonttireitti.r1.schematic.HydronicLayoutInput
 import fi.remonttireitti.r1.schematic.HydronicOptions
 import fi.remonttireitti.r1.schematic.HydronicPoint
+import fi.remonttireitti.r1.ui.theme.R1Colors
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.max
@@ -158,6 +180,110 @@ data class SchematicInput(
 )
 
 /**
+ * Piirikaavion näkymä.
+ *
+ * Näkymä määrää, mitkä piirit kaaviossa näkyvät. Kylmäainepiiri sisältää
+ * myös mittarit, anturitunnisteet ja sähkölaatikon.
+ */
+enum class SchematicScope {
+    /** Kylmäainepiiri: mittarit, kompressori, höyrystin, lauhdutin, paisuntaventtiili, sähkömittari. */
+    Refrigerant,
+
+    /** Lämmityspiiri: lauhduttimen vesipuolen kierto. */
+    Heating,
+
+    /** Keruupiiri: höyrystimen puolen kierto. */
+    Collection,
+
+    /** Koko laite yhtenä näkymänä (nykyinen toiminta). */
+    All,
+}
+
+/**
+ * Piirikaavion näkymän sisältö ja rajat.
+ *
+ * @param minX näkymän vasen reuna kaavion koordinaateissa
+ * @param maxX näkymän oikea reuna kaavion koordinaateissa
+ * @param height näkymän korkeus kaavion koordinaateissa
+ * @param anchored lämmitys- ja keruupiirin piirustus (null = piirejä ei ole)
+ * @param showRefrigerant piirretäänkö kylmäainepiiri
+ */
+data class SchematicScene(
+    val minX: Double,
+    val maxX: Double,
+    val height: Double,
+    val anchored: HydronicDrawing?,
+    val showRefrigerant: Boolean,
+)
+
+/**
+ * Piirikaavion näkymä kaavion arvojen perusteella.
+ *
+ * Lämmitys- ja kerunäkymä rajautuvat piirin omaan alueeseen. Jos laitetyyppi
+ * ei mahdu kyseiseen piiriin, näkymäksi tulee koko laite.
+ *
+ * @param input kaavion arvot
+ * @param scope näkymä
+ * @return näkymän sisältö ja rajat
+ */
+fun schematicScene(input: SchematicInput, scope: SchematicScope): SchematicScene {
+    val (heating, collection) = HydronicAnchored.policy(input.equipmentType)
+    return when (scope) {
+        SchematicScope.Refrigerant -> SchematicScene(
+            minX = 0.0,
+            maxX = RefrigerantWidth,
+            height = RefrigerantHeight,
+            anchored = null,
+            showRefrigerant = true,
+        )
+        SchematicScope.Heating -> if (heating) {
+            input.hydronicScene(heating = true, collection = false)
+        } else {
+            input.allScene()
+        }
+        SchematicScope.Collection -> if (collection) {
+            input.hydronicScene(heating = false, collection = true)
+        } else {
+            input.allScene()
+        }
+        SchematicScope.All -> input.allScene()
+    }
+}
+
+/**
+ * Koko laitteen näkymä: kylmäainepiiri ja hydroniset piirit yhdessä.
+ *
+ * @return näkymän sisältö ja rajat
+ */
+private fun SchematicInput.allScene(): SchematicScene {
+    val anchored = anchoredHydronic()
+    // Lämmitys- ja keruupiiri voi ulottua kylmäpiirin ohi, joten kaavion
+    // leveys lasketaan koko sisällön mukaan kuten PC-sovelluksessa.
+    val minX = min(0.0, anchored?.minX ?: 0.0)
+    val maxX = max(RefrigerantWidth, anchored?.maxX ?: 0.0)
+    val height = max(RefrigerantHeight, (anchored?.maxY ?: 0.0) + HydronicBottomMargin)
+    return SchematicScene(minX, maxX, height, anchored, showRefrigerant = true)
+}
+
+/**
+ * Yhden hydronisen piirin näkymä: rajaus piirin oman alueen mukaan.
+ *
+ * @param heating lämmityspiiri
+ * @param collection keruupiiri
+ * @return näkymän sisältö ja rajat
+ */
+private fun SchematicInput.hydronicScene(heating: Boolean, collection: Boolean): SchematicScene {
+    val drawing = hydronicDrawing(heating, collection) ?: return allScene()
+    return SchematicScene(
+        minX = drawing.minX,
+        maxX = drawing.maxX,
+        height = drawing.maxY + SceneMargin,
+        anchored = drawing,
+        showRefrigerant = false,
+    )
+}
+
+/**
  * Kylmäpiirin piirikaavio.
  *
  * Sama vektoriporttaus kuin R1 Mittari PC -sovelluksessa: kompressori,
@@ -165,68 +291,165 @@ data class SchematicInput(
  * sähkömittari ja anturitunnisteet.
  *
  * Anturitunnistetta, josta anturi ei lähetä lukemaa, voi painaa: painallus
- * avaa kyseisen mittauspisteen käsinsyötön.
+ * avaa kyseisen mittauspisteen käsinsyötön. Lämmitys- ja kerunäkymässä
+ * kylmäainepiiriä ei piirretä eikä käsinsyöttö ole käytössä.
  *
  * @param input kaavion arvot
  * @param modifier asettelu
  * @param fill täyttääkö kaavio koko alueen
+ * @param scope näkymä
+ * @param showZoomControls näytetäänkö zoomaus- ja panohjaimet
  * @param onProbeTap käsinsyötön avaus painetusta
+ * @param onElectricalTap sähkötehon käsinsyötön avaus painetusta
  */
 @Composable
 fun CircuitSchematic(
     input: SchematicInput,
     modifier: Modifier = Modifier,
     fill: Boolean = false,
+    scope: SchematicScope = SchematicScope.All,
+    showZoomControls: Boolean = false,
     onProbeTap: (ManualSensorKey) -> Unit = {},
     onElectricalTap: () -> Unit = {},
 ) {
-    val anchored = input.anchoredHydronic()
-    val width = 1004.0
-    // Lämmitys- ja keruupiiri voi ulottua kylmäpiirin ohi, joten kaavion
-    // leveys lasketaan koko sisällön mukaan kuten PC-sovelluksessa.
-    val minX = min(0.0, anchored?.minX ?: 0.0)
-    val maxX = max(width, anchored?.maxX ?: 0.0)
-    val totalWidth = maxX - minX
-    val height = if (anchored == null) 590.0 else max(590.0, anchored.maxY + 92)
-    val canvasModifier = if (fill) {
+    val scene = remember(input, scope) { schematicScene(input, scope) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    // Käsinsyötön avaukset käyttävät aina uusinta kutsua.
+    val currentProbeTap by rememberUpdatedState(onProbeTap)
+    val currentElectricalTap by rememberUpdatedState(onElectricalTap)
+    // Näkymän vaihtuessa kaavio palautetaan kokonaisuudessa.
+    LaunchedEffect(scope) {
+        zoom = MinZoom
+        pan = Offset.Zero
+    }
+    val totalWidth = scene.maxX - scene.minX
+    val height = scene.height
+    val boxModifier = if (fill) {
         modifier.fillMaxSize()
     } else {
         modifier.fillMaxWidth().aspectRatio(totalWidth.toFloat() / height.toFloat())
     }
-    Canvas(
-        modifier = canvasModifier.pointerInput(input.probes, input.electricalMissing) {
-            detectTapGestures { offset ->
-                val scale = minOf(size.width / totalWidth.toFloat(), size.height / height.toFloat())
-                if (scale <= 0f) return@detectTapGestures
-                val dx = (size.width - totalWidth * scale) / 2f
-                val dy = (size.height - height * scale) / 2f
-                val x = (offset.x - dx) / scale + minX
-                val y = (offset.y - dy) / scale
-                val hit = input.probes.hitProbe(x, y)
-                if (hit != null) {
-                    hit.manualKey?.let(onProbeTap)
-                    return@detectTapGestures
-                }
-                // Sähkölaatikon painallus avaa sähkötehon käsinsyötön.
-                if (input.electricalMissing) {
-                    val (left, top, boxWidth) = electricalRect()
-                    val boxHeight = if (input.electricalCurrentA != null || input.electricalPhaseEstimate) 104.0 else 92.0
-                    val rect = Rect(left.toFloat(), top.toFloat(), (left + boxWidth).toFloat(), (top + boxHeight).toFloat())
-                    if (rect.contains(Offset(x.toFloat(), y.toFloat()))) onElectricalTap()
+    Box(modifier = boxModifier) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                // Pan on käytössä vain suurennuksessa: muuten sormenveto jää
+                // vanhempien vierityskestien käyttöön.
+                .then(
+                    if (zoom > MinZoom) {
+                        Modifier.pointerInput(Unit) {
+                            detectDragGestures { _, dragAmount ->
+                                pan += dragAmount
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
+                .pointerInput(
+                    scene,
+                    input.probes,
+                    input.electricalMissing,
+                    input.electricalCurrentA,
+                    input.electricalPhaseEstimate,
+                ) {
+                    detectTapGestures { offset ->
+                        val scale = minOf(size.width / totalWidth.toFloat(), size.height / height.toFloat()) * zoom
+                        if (scale <= 0f) return@detectTapGestures
+                        val dx = (size.width - totalWidth * scale) / 2f + pan.x
+                        val dy = (size.height - height * scale) / 2f + pan.y
+                        val x = (offset.x - dx) / scale + scene.minX
+                        val y = (offset.y - dy) / scale
+                        // Kylmäainepiirin tunnisteet ja sähkölaatikko eivät ole
+                        // lämmitys- eikä kerunäkymässä käytössä.
+                        if (!scene.showRefrigerant) return@detectTapGestures
+                        val hit = input.probes.hitProbe(x, y)
+                        if (hit != null) {
+                            hit.manualKey?.let { currentProbeTap(it) }
+                            return@detectTapGestures
+                        }
+                        // Sähkölaatikon painallus avaa sähkötehon käsinsyötön.
+                        if (input.electricalMissing) {
+                            val (left, top, boxWidth) = electricalRect()
+                            val boxHeight = if (input.electricalCurrentA != null || input.electricalPhaseEstimate) 104.0 else 92.0
+                            val rect = Rect(left.toFloat(), top.toFloat(), (left + boxWidth).toFloat(), (top + boxHeight).toFloat())
+                            if (rect.contains(Offset(x.toFloat(), y.toFloat()))) currentElectricalTap()
+                        }
+                    }
+                },
+        ) {
+            // Tausta täyttää koko canvasta myös suurennuksessa.
+            drawRect(color = Background)
+            val fit = minOf(size.width / totalWidth.toFloat(), size.height / height.toFloat())
+            if (fit <= 0f) return@Canvas
+            val scale = fit * zoom
+            val dx = (size.width - totalWidth * scale) / 2f + pan.x
+            val dy = (size.height - height * scale) / 2f + pan.y
+            drawContext.canvas.save()
+            drawContext.canvas.translate(dx.toFloat(), dy.toFloat())
+            drawContext.canvas.scale(scale, scale)
+            drawContext.canvas.translate((-scene.minX).toFloat(), 0f)
+            if (scene.showRefrigerant) {
+                drawSchematic(input, scene.anchored)
+            }
+            scene.anchored?.let { drawAnchoredHydronic(it, input) }
+            drawContext.canvas.restore()
+        }
+        if (showZoomControls) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SchematicControl("−") { zoom = (zoom - ZoomStep).coerceAtLeast(MinZoom) }
+                SchematicControl(zoomLabel(zoom)) { zoom = if (zoom > 1.5f) MinZoom else 2f }
+                SchematicControl("+") { zoom = (zoom + ZoomStep).coerceAtMost(MaxZoom) }
+                SchematicControl("KOKO") {
+                    zoom = MinZoom
+                    pan = Offset.Zero
                 }
             }
-        },
-    ) {
-        val scale = minOf(size.width / totalWidth.toFloat(), size.height / height.toFloat())
-        if (scale <= 0f) return@Canvas
-        drawContext.canvas.save()
-        drawContext.canvas.translate(((size.width - totalWidth * scale) / 2f).toFloat(), ((size.height - height * scale) / 2f).toFloat())
-        drawContext.canvas.scale(scale, scale)
-        drawContext.canvas.translate((-minX).toFloat(), 0f)
-        drawSchematic(input, anchored)
-        anchored?.let { drawAnchoredHydronic(it, input) }
-        drawContext.canvas.restore()
+        }
     }
+}
+
+/**
+ * Kaavion ohjaimen painike.
+ *
+ * @param label painikkeen teksti
+ * @param onClick painalluksen käsittely
+ */
+@Composable
+private fun SchematicControl(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(R1Colors.BgSurface)
+            .border(1.dp, R1Colors.Border, RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Text(label, color = R1Colors.Text, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/**
+ * Zoomauskertoimen teksti.
+ *
+ * @param zoom kerroin
+ * @return teksti, esimerkiksi 1,5x
+ */
+private fun zoomLabel(zoom: Float): String {
+    val rounded = Math.round(zoom * 10f) / 10f
+    val number = if (rounded == rounded.toInt().toFloat()) {
+        rounded.toInt().toString()
+    } else {
+        String.format(Locale("fi", "FI"), "%.1f", rounded)
+    }
+    return "$number×"
 }
 
 /**
@@ -240,7 +463,18 @@ fun CircuitSchematic(
 private fun SchematicInput.anchoredHydronic(): HydronicDrawing? {
     val (heating, collection) = HydronicAnchored.policy(equipmentType)
     if (!heating && !collection) return null
-    return HydronicAnchored.layout(
+    return hydronicDrawing(heating, collection)
+}
+
+/**
+ * Lämmitys- ja keruupiirin piirustus kylmäainepiirin koordinaateissa.
+ *
+ * @param heating piirretäänkö lämmityspiiri
+ * @param collection piirretäänkö keruupiiri
+ * @return piirustus tai null, jos piirejä ei ole
+ */
+private fun SchematicInput.hydronicDrawing(heating: Boolean, collection: Boolean): HydronicDrawing? =
+    HydronicAnchored.layout(
         HydronicLayoutInput(
             heating = heating,
             collection = collection,
@@ -255,7 +489,6 @@ private fun SchematicInput.anchoredHydronic(): HydronicDrawing? {
             collectionMedium = if (evapSide == "brine") "KERUULIUOS" else "VESI",
         ),
     )
-}
 
 /**
  * Piirtää lämmitys- ja keruupiirin kylmäainepiirin päälle.
@@ -363,6 +596,27 @@ private const val CondX = 700.0
 private const val PipeY = 318.0
 private const val BottomY = 494.0
 private const val CompY = 282.0
+
+/** Kylmäainepiirin leveys kaavion koordinaateissa. */
+private const val RefrigerantWidth = 1004.0
+
+/** Kylmäainepiirin peruskorkeus kaavion koordinaateissa. */
+private const val RefrigerantHeight = 590.0
+
+/** Tila hydronisen piirin alle koko näkymässä. */
+private const val HydronicBottomMargin = 92.0
+
+/** Marginaali hydronisen piirin rajauksen ympärillä. */
+private const val SceneMargin = 8.0
+
+/** Zoomauskerroksen askel. */
+private const val ZoomStep = 0.5f
+
+/** Pienin zoomauskerroin. */
+private const val MinZoom = 1f
+
+/** Suurin zoomauskerroin. */
+private const val MaxZoom = 4f
 
 /**
  * Piirtää koko kaavion.
