@@ -64,11 +64,17 @@ Test("Serial + DeviceId + channel role survives restart",()=>{
 });
 Test("Upload adapter uses exact device-key/header/contract (mock only)",()=>{
     using var client=new Cloud(new StubHandler(async req=>{
-        Assert(req.RequestUri!.AbsolutePath=="/functions/v1/r1-monitor-ingest");Assert(req.Headers.GetValues("x-device-key").Single()==new string('a',64));Assert(!req.Headers.Contains("Authorization"));
+        Assert(req.RequestUri!.AbsolutePath=="/functions/v1/r1-monitor-ingest");Assert(req.Headers.GetValues("x-device-key").Single()==new string('a',64));Assert(req.Headers.Authorization!.ToString()=="Bearer test-token");
         using var json=JsonDocument.Parse(await req.Content!.ReadAsStringAsync());Assert(json.RootElement.GetProperty("hardware_id").GetString()=="PC-TEST");Assert(json.RootElement.GetProperty("readings").GetArrayLength()==1);Assert(!json.RootElement.TryGetProperty("project_id",out _));
         return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent("{\"accepted\":1}")};
     }));
-    Assert(client.Ingest("PC-TEST",new string('a',64),new(){partial}).GetAwaiter().GetResult().GetProperty("accepted").GetInt32()==1);
+    Assert(client.Ingest("PC-TEST",new string('a',64),new(){partial},token:"test-token").GetAwaiter().GetResult().GetProperty("accepted").GetInt32()==1);
+});
+Test("Upload carries the logged-in user token so the cloud can verify the login (mock only)",()=>{
+    string? seen=null;
+    using var client=new Cloud(new StubHandler(req=>{seen=req.Headers.Authorization?.ToString();return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent("{\"accepted\":1}")});}));
+    client.Ingest("PC-TEST",new string('a',64),new(){partial},token:"user-access-token").GetAwaiter().GetResult();
+    Assert(seen=="Bearer user-access-token");
 });
 Test("Upload carries the selected project so the device links to it (mock only)",()=>{
     using var client=new Cloud(new StubHandler(async req=>{

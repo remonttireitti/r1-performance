@@ -363,11 +363,25 @@ public sealed class Station : Notify, IDisposable {
         var reading=Current;if(reading==null)return;
         lastLiveUpload=now;lastUpload=now;sending=true;
         try {
-            await cloud.Ingest(HardwareId,secrets.DeviceKey,new List<Reading>{reading},life.Token,null,null,true);
+            await IngestAsync(new List<Reading>{reading},null,null,true);
             lastSuccessfulUpload=DateTimeOffset.UtcNow;
             CloudStatus="Live-lähetys toimii";CloudDetail="Lukema lähetetään pilveen, mutta sitä ei tallenneta projektiin. Aloita tallennus, jotta historia syntyy.";
         } catch(Exception e){CloudStatus="Live-lähetys epäonnistui";CloudDetail=e.Message;}
         finally{sending=false;Refresh();}
+    }
+    /// Lähettää näytteet pilveen käyttäjän tunnuksella.
+    ///
+    /// Palvelin vaatii kirjautuneen käyttäjän: pelkkä laiteavain ei riitä.
+    /// Hylätty tunnus (401) uudistetaan kerran ja lähetys yritetään uudelleen.
+    private async Task<JsonElement> IngestAsync(List<Reading> readings,string? projectId,List<ProbeRoleReport>? probeRoles,bool liveOnly=false) {
+        var token=await AccessToken();
+        try {
+            return await cloud.Ingest(HardwareId,secrets.DeviceKey,readings,life.Token,projectId,probeRoles,liveOnly,token);
+        }
+        catch(IngestHttpException rejected) when(rejected.StatusCode==System.Net.HttpStatusCode.Unauthorized) {
+            var fresh=await AccessToken(forceRefresh:true);
+            return await cloud.Ingest(HardwareId,secrets.DeviceKey,readings,life.Token,projectId,probeRoles,liveOnly,fresh);
+        }
     }
     public void TogglePause() {paused=!paused;if(!paused)sampleCadence.Reset();Message=paused ? "Mittaus ja lähetys tauolla. Anturien live-näkymä jatkuu." : "Mittaus ja lähetys jatkuvat automaattisesti.";Refresh();}
     private void WriteIngestDiagnostics(bool success,string? error=null) {
@@ -395,12 +409,12 @@ public sealed class Station : Notify, IDisposable {
             try {
                 // Projektitunnus mukana: palvelin liittää tämän laitteen
                 // valittuun projektiin ja kopioii lukemat projektin näkymään.
-                res=await cloud.Ingest(HardwareId,secrets.DeviceKey,group.Select(s=>s.Reading).ToList(),life.Token,group.Key,probeRoles);
+                res=await IngestAsync(group.Select(s=>s.Reading).ToList(),group.Key,probeRoles);
             }
             catch(IngestHttpException rejected) when(group.Key!=null&&(rejected.StatusCode==System.Net.HttpStatusCode.Forbidden||rejected.StatusCode==System.Net.HttpStatusCode.NotFound)) {
                 // Projekti ei kuulu tälle laitteelle: lähetetään ilman sitä,
                 // jottei näytteet jää jonoon turhaan.
-                res=await cloud.Ingest(HardwareId,secrets.DeviceKey,group.Select(s=>s.Reading).ToList(),life.Token,null,probeRoles);
+                res=await IngestAsync(group.Select(s=>s.Reading).ToList(),null,probeRoles);
             }
             if(!res.TryGetProperty("accepted",out var count) || count.GetInt32()!=group.Count())throw new IOException("Palvelin ei vahvistanut kaikkia näytteitä; jono säilytetään.");
             accepted+=count.GetInt32();

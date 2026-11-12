@@ -18,6 +18,7 @@ import fi.remonttireitti.r1.data.R1Reading
 import fi.remonttireitti.r1.data.SessionManager
 import fi.remonttireitti.r1.data.SessionState
 import fi.remonttireitti.r1.data.SupabaseClient
+import fi.remonttireitti.r1.data.SupabaseErrorKind
 import fi.remonttireitti.r1.data.SupabaseException
 import fi.remonttireitti.r1.data.measuresHighPressure
 import fi.remonttireitti.r1.data.supportsHeatingMode
@@ -1220,11 +1221,12 @@ class MeasurementViewModel(
             return
         }
 
-        val token = deviceStore.accessToken()
+        var token = deviceStore.accessToken()
         if (token.isNullOrBlank()) {
             // Access token puuttuu, mutta refresh tokenilla istunto voidaan
             // vielä uudistaa - käyttäjän ei tarvitse kirjautua uudelleen.
-            if (sessionManager.refreshAccessToken() == null) {
+            token = sessionManager.refreshAccessToken()
+            if (token.isNullOrBlank()) {
                 _state.value = _state.value.copy(
                     syncError = "Kirjautuminen on vanhentunut – kirjaudu uudelleen",
                     pendingUpload = offlineQueue.count(),
@@ -1246,10 +1248,17 @@ class MeasurementViewModel(
         // Lähetetään jonon ensimmäinen erä.
         val batch = offlineQueue.take(UPLOAD_BATCH)
         if (batch.isNotEmpty()) {
-            var result = supabase.ingest(deviceKey, batch, probeRoles, projectId)
+            var result = supabase.ingest(token, deviceKey, batch, probeRoles, projectId)
             if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
                 // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
-                result = supabase.ingest(deviceStore.deviceKey() ?: deviceKey, batch, probeRoles, projectId)
+                // Uudistettu istunto tallennettiin, joten token luetaan uudelleen.
+                result = supabase.ingest(
+                    deviceStore.accessToken() ?: token,
+                    deviceStore.deviceKey() ?: deviceKey,
+                    batch,
+                    probeRoles,
+                    projectId,
+                )
             }
 
             result
@@ -1282,9 +1291,10 @@ class MeasurementViewModel(
             val now = System.currentTimeMillis()
             if (now - lastLiveAt >= LIVE_INTERVAL_MS) {
                 lastLiveAt = now
-                var live = supabase.ingest(deviceKey, listOf(reading), probeRoles, null, liveOnly = true)
+                var live = supabase.ingest(token, deviceKey, listOf(reading), probeRoles, null, liveOnly = true)
                 if (live.isFailure && recoverFromSendFailure(live.exceptionOrNull())) {
                     live = supabase.ingest(
+                        deviceStore.accessToken() ?: token,
                         deviceStore.deviceKey() ?: deviceKey,
                         listOf(reading),
                         probeRoles,
@@ -1382,9 +1392,15 @@ class MeasurementViewModel(
 
     /**
      * Onko palvelin hylännyt laitteen avaimen (401).
+     *
+     * Istunnon vanheneminen ei ole laitteen virhe: silloin avainta ei kierretä,
+     * vaan uudistetaan käyttäjän tunnukset.
      */
-    private fun isDeviceKeyRejected(error: Throwable?): Boolean =
-        (error as? SupabaseException)?.code == 401
+    private fun isDeviceKeyRejected(error: Throwable?): Boolean {
+        val exception = error as? SupabaseException ?: return false
+        if (exception.kind == SupabaseErrorKind.Session) return false
+        return exception.code == 401 && exception.kind == SupabaseErrorKind.DeviceKey
+    }
 
     // ------------------------------------------------------------ sydänmentys
 
@@ -1420,11 +1436,22 @@ class MeasurementViewModel(
             return
         }
 
+        // Palvelin vaatii käyttäjän tunnuksen myös sydäntykseen.
+        val token = deviceStore.accessToken() ?: sessionManager.refreshAccessToken()
+        if (token.isNullOrBlank()) {
+            setHeartbeatError("Kirjaudu uudelleen sisään")
+            return
+        }
+
         val probeRoles = ProbeRoles.reports(_state.value.testoProbes, _state.value.channelRoles)
-        var result = supabase.sendHeartbeat(deviceKey, probeRoles)
+        var result = supabase.sendHeartbeat(token, deviceKey, probeRoles)
         if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
             // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
-            result = supabase.sendHeartbeat(deviceStore.deviceKey() ?: deviceKey, probeRoles)
+            result = supabase.sendHeartbeat(
+                deviceStore.accessToken() ?: token,
+                deviceStore.deviceKey() ?: deviceKey,
+                probeRoles,
+            )
         }
 
         result

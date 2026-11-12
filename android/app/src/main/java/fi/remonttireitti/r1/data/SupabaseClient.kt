@@ -445,12 +445,14 @@ class SupabaseClient(
     /**
      * Lähettää mittausnäytteet bc-smartappiin.
      *
+     * @param accessToken käyttäjän access token
      * @param deviceKey laitteen rekisteröinnissä saatu avain
      * @param readings lähetettävät näytteet
      * @param probeRoles anturien roolit: pilvi näyttää saman roolin verkko-UI:ssa
      * @param projectId mittausprojekti, johon näytteet tallennetaan
      */
     suspend fun ingest(
+        accessToken: String,
         deviceKey: String,
         readings: List<R1Reading>,
         probeRoles: List<ProbeRoleReport> = emptyList(),
@@ -470,13 +472,10 @@ class SupabaseClient(
                 liveOnly = liveOnly,
             )
 
-            val response = postIngest(deviceKey, payload)
+            val response = postIngest(accessToken, deviceKey, payload)
 
             if (response.code !in 200..299) {
-                throw SupabaseException(
-                    translateIngestError(response.body, response.code),
-                    response.code,
-                )
+                throw ingestError(response.body, response.code)
             }
             supabaseJson.decodeFromString(IngestResponse.serializer(), response.body)
         }
@@ -717,9 +716,14 @@ class SupabaseClient(
      * silloin, kun mittausta ei ole käynnissä, ja käyttäjä näkee trendit
      * suoraan live-antureista.
      *
+     * @param accessToken käyttäjän access token
      * @param deviceKey laitteen rekisteröinnissä saatu avain
      */
-    suspend fun sendHeartbeat(deviceKey: String, probeRoles: List<ProbeRoleReport> = emptyList()): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun sendHeartbeat(
+        accessToken: String,
+        deviceKey: String,
+        probeRoles: List<ProbeRoleReport> = emptyList(),
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = IngestRequest(
                 hardwareId = deviceIdentity.hardwareId,
@@ -728,28 +732,21 @@ class SupabaseClient(
                 probeRoles = probeRoles,
             )
 
-            val response = postIngest(deviceKey, payload)
+            val response = postIngest(accessToken, deviceKey, payload)
 
             if (response.code !in 200..299) {
-                throw SupabaseException(
-                    translateIngestError(response.body, response.code),
-                    response.code,
-                )
+                throw ingestError(response.body, response.code)
             }
         }
     }
 
     /** Lähettää ingest-pyynnön bc-smartapin reunatoimintoon. */
-    private fun postIngest(deviceKey: String, payload: IngestRequest): HttpResult {
+    private fun postIngest(accessToken: String, deviceKey: String, payload: IngestRequest): HttpResult {
         val body = supabaseJson.encodeToString(IngestRequest.serializer(), payload)
         return request(
             method = "POST",
             path = "/functions/v1/r1-monitor-ingest",
-            headers = mapOf(
-                "apikey" to anonKey,
-                "x-device-key" to deviceKey,
-                "Content-Type" to jsonMediaType,
-            ),
+            headers = ingestHeaders(anonKey, accessToken, deviceKey),
             body = body,
         )
     }
@@ -779,32 +776,8 @@ class SupabaseClient(
         }
     }
 
-    /** Kääntää ingest-virheen suomalaiseksi. */
-    private fun translateIngestError(body: String, code: Int): String {
-        val message = extractMessage(body)
-        return when {
-            code == 401 -> "Laitetunnus ei kelpaa. Rekisteröi laite uudelleen."
-            code == 403 -> "Laitetunnus ei vastaa rekisteröityä laitetta"
-            code == 413 -> "Lähetettävä data on liian suuri"
-            else -> message.ifBlank { "Mittausten lähetys epäonnistui ($code)" }
-        }
-    }
-
     /** Poimii virheviestin JSON-rakenteesta. */
-    private fun extractMessage(body: String): String {
-        if (body.isBlank()) return ""
-        return runCatching {
-            val element = supabaseJson.parseToJsonElement(body)
-            when (element) {
-                is JsonObject ->
-                    element["error"]?.toString()?.trim('"')
-                        ?: element["message"]?.toString()?.trim('"')
-                        ?: element["msg"]?.toString()?.trim('"')
-                        ?: ""
-                else -> body.take(200)
-            }
-        }.getOrDefault(body.take(200))
-    }
+    private fun extractMessage(body: String): String = extractSupabaseMessage(body)
 
     private companion object {
         /** Yhteydenottoaika (ms). */
@@ -819,5 +792,44 @@ class SupabaseClient(
  * Yksilöllinen virhe, jonka viesti näytetään käyttäjälle sellaisenaan.
  *
  * @param code HTTP-tilakoodi, jos virhe syntyi palvelinvastausta
+ * @param kind virheen laatu: erottaa istunnon vanhenemisen laitteen avaimen
+ *   hylkäyksestä, jotta laiteavainta ei kierretä turhaan
  */
-class SupabaseException(message: String, val code: Int? = null) : Exception(message)
+class SupabaseException(
+    message: String,
+    val code: Int? = null,
+    val kind: SupabaseErrorKind? = null,
+) : Exception(message)
+
+/** Palvelinvirheen laatu. */
+enum class SupabaseErrorKind {
+    /** Käyttäjän istunto puuttuu tai on vanhentunut (401). */
+    Session,
+
+    /** Laitteen avain hylättiin tai laite ei vastaa rekisteröityä (401/403). */
+    DeviceKey,
+
+    /** Käyttäjällä ei ole oikeutta laitteeseen (403). */
+    Permission,
+}
+
+/**
+ * Poimii virheviestin palvelimen JSON-rakenteesta.
+ *
+ * Jaettu sekä kirjautumis- että lähetysvirheille, jotta molemmissa
+ * luetaan sama viesti samalla tavalla.
+ */
+internal fun extractSupabaseMessage(body: String): String {
+    if (body.isBlank()) return ""
+    return runCatching {
+        val element = supabaseJson.parseToJsonElement(body)
+        when (element) {
+            is JsonObject ->
+                element["error"]?.toString()?.trim('"')
+                    ?: element["message"]?.toString()?.trim('"')
+                    ?: element["msg"]?.toString()?.trim('"')
+                    ?: ""
+            else -> body.take(200)
+        }
+    }.getOrDefault(body.take(200))
+}

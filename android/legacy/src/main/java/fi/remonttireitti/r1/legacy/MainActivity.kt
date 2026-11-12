@@ -27,6 +27,7 @@ import fi.remonttireitti.r1.data.AlreadyRegisteredException
 import fi.remonttireitti.r1.data.SessionManager
 import fi.remonttireitti.r1.data.SessionState
 import fi.remonttireitti.r1.data.SupabaseClient
+import fi.remonttireitti.r1.data.SupabaseErrorKind
 import fi.remonttireitti.r1.data.SupabaseException
 import fi.remonttireitti.r1.device.DeviceIdentity
 import fi.remonttireitti.r1.measurement.AirDuct
@@ -1072,13 +1073,26 @@ class MainActivity : Activity() {
         )
 
         scope.launch {
+            // Palvelin vaatii käyttäjän tunnuksen: pelkkä laiteavain ei riitä.
+            var token = prefs.accessToken
+            if (token.isNullOrBlank()) token = sessionManager.refreshAccessToken()
+            if (token.isNullOrBlank()) {
+                syncStatus.text = "Kirjaudu uudelleen sisään"
+                pill(syncStatus, Tone.BAD)
+                return@launch
+            }
             // Anturiroolit mukana: pilvi näyttää saman roolin verkko-UI:ssa heti,
             // kun rooli vaihtuu tässä sovelluksessa.
             val roleReports = ProbeRoles.reports(currentProbes(), probeRoles)
-            var result = supabase.ingest(deviceKey, listOf(reading), roleReports)
+            var result = supabase.ingest(token, deviceKey, listOf(reading), roleReports)
             if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
                 // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
-                result = supabase.ingest(prefs.deviceKey ?: deviceKey, listOf(reading), roleReports)
+                result = supabase.ingest(
+                    prefs.accessToken ?: token,
+                    prefs.deviceKey ?: deviceKey,
+                    listOf(reading),
+                    roleReports,
+                )
             }
             result
                 .onSuccess {
@@ -1107,8 +1121,9 @@ class MainActivity : Activity() {
         val accessToken = sessionManager.refreshAccessToken() ?: return false
 
         // Laitteen avain hyljättiin: rekisteröidään laite uudelleen, jotta
-        // saadaan uusi avain. Avain kiertyy vain virhetilanteessa.
-        if ((error as? SupabaseException)?.code == 401) {
+        // saadaan uusi avain. Avain kiertyy vain virhetilanteessa. Istunnon
+        // vanheneminen ei ole laitteen virhe, joten silloin avainta ei kierretä.
+        if (isDeviceKeyRejected(error)) {
             val profile = supabase.fetchProfile(accessToken).getOrNull()
             val registration = sessionManager.ensureDeviceRegistered(
                 accessToken = accessToken,
@@ -1120,6 +1135,18 @@ class MainActivity : Activity() {
             refreshUserCard()
         }
         return true
+    }
+
+    /**
+     * Onko palvelin hylännyt laitteen avaimen.
+     *
+     * Istunnon vanheneminen (401) ei ole laitteen virhe: silloin uudistetaan
+     * vain käyttäjän tunnukset eikä laitteen avainta kierretä.
+     */
+    private fun isDeviceKeyRejected(error: Throwable?): Boolean {
+        val exception = error as? SupabaseException ?: return false
+        if (exception.kind == SupabaseErrorKind.Session) return false
+        return exception.code == 401 && exception.kind == SupabaseErrorKind.DeviceKey
     }
 
     // ---------------------------------------------------------- sydänmentys
@@ -1152,9 +1179,16 @@ class MainActivity : Activity() {
         if (deviceKey.isNullOrBlank()) return false
 
         val roleReports = ProbeRoles.reports(currentProbes(), probeRoles)
-        var result = supabase.sendHeartbeat(deviceKey, roleReports)
+        // Palvelin vaatii käyttäjän tunnuksen myös sydäntykseen.
+        val token = prefs.accessToken ?: sessionManager.refreshAccessToken()
+        if (token.isNullOrBlank()) return false
+        var result = supabase.sendHeartbeat(token, deviceKey, roleReports)
         if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
-            result = supabase.sendHeartbeat(prefs.deviceKey ?: deviceKey, roleReports)
+            result = supabase.sendHeartbeat(
+                prefs.accessToken ?: token,
+                prefs.deviceKey ?: deviceKey,
+                roleReports,
+            )
         }
         return result.isSuccess.also { ok ->
             if (ok) {
