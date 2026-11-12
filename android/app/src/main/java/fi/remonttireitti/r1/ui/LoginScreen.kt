@@ -37,28 +37,26 @@ import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.ui.theme.R1Colors
 
 /**
- * Kirjautumisnäkymä.
+ * Kirjautumiskortti.
  *
- * Kirjaudutaan bc-smartappin Supabase-tunnuksilla, jotta tabletilla mitatut
- * tiedot näkyvät samassa yrityksessä kuin muu huoltohistoria.
+ * Kirjautuminen ei ole mittauksen ehto: ilman tunnuksia anturit, piirikaavio
+ * ja analyysi toimivat, mutta mittauksia ei lähetä bc-smartappiin. Kortti on
+ * siksi mittausnäkymän yläosassa eikä koko sovelluksen edessä.
  */
 @Composable
-fun LoginScreen(
+fun LoginCard(
     state: AppState,
     onLogin: (String, String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
-    Box(
-        modifier = Modifier.fillMaxSize().background(R1Colors.Header),
-        contentAlignment = Alignment.Center,
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = R1Colors.BgSurface),
+        modifier = modifier,
     ) {
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = R1Colors.BgSurface),
-            modifier = Modifier.width(420.dp).padding(24.dp),
-        ) {
             Column(modifier = Modifier.padding(28.dp)) {
                 Box(
                     modifier = Modifier
@@ -146,8 +144,10 @@ fun LoginScreen(
                 // Kerrotaan käyttäjälle, mihin tiedot menevät ja miksi
                 // kirjautuminen kannattaa.
                 Text(
-                    "Kirjaudutaan bc-smartappiin, jotta mittaukset tallentuvat " +
-                        "huoltohistoriaan ja näkyvät verkkosivustolla.",
+                    "Mittaus toimii myös ilman kirjautumista: anturit, kaavio " +
+                        "ja analyysi toimivat paikallisesti, mutta mittauksia ei " +
+                        "tallenneta huoltohistoriaan. Kirjautumalla ne tallentuvat " +
+                        "bc-smartappiin ja näkyvät verkkosivustolla.",
                     style = MaterialTheme.typography.bodySmall,
                     color = R1Colors.TextSubtle,
                 )
@@ -164,5 +164,4 @@ fun LoginScreen(
                 }
             }
         }
-    }
 }

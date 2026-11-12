@@ -124,11 +124,9 @@ fun R1AppScreen(
     onDeleteReport: (String) -> Unit,
     onExportReport: (ServiceReport) -> Unit,
 ) {
-    if (!state.loggedIn) {
-        LoginScreen(state = state, onLogin = onLogin)
-        return
-    }
-
+    // Kirjautuminen ei estä mittausta: ilman tunnuksia anturit, piirikaavio
+    // ja analyysi toimivat paikallisesti, mutta pilvisyötti on pois. Sama
+    // periaate kuin legacy-versiossa.
     var tab by rememberSaveable { mutableStateOf(AppTab.Measurement) }
     var settingsTab by rememberSaveable { mutableStateOf(SettingsTab.Connections) }
     // Kaaviosivun oletusnäkymä on kylmäainepiiri: se on selkein ja täyttää
@@ -163,6 +161,36 @@ fun R1AppScreen(
                     onManualElectricalChange = onManualElectricalChange,
                 )
                 AppTab.Measurement -> ScrollablePage {
+                    // Kirjautuminen ei estä mittausta: ilman tunnuksia
+                    // anturit, piirikaavio ja analyysi toimivat paikallisesti
+                    // ja pilvisyötti on pois. Sama periaate kuin
+                    // legacy-versiossa.
+                    if (!state.loggedIn) {
+                        var loginOpen by rememberSaveable { mutableStateOf(false) }
+                        if (loginOpen) {
+                            LoginCard(
+                                state = state,
+                                onLogin = onLogin,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                        } else {
+                            PanelCard(title = "PILVISYÖTTI POIS") {
+                                Text(
+                                    "Mittaus, piirikaavio ja analyysi toimivat ilman " +
+                                        "kirjautumista. Kirjautumalla mittaukset tallentuvat " +
+                                        "bc-smartappiin ja näkyvät huoltohistoriassa.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = R1Colors.TextMuted,
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedButton(onClick = { loginOpen = true }) {
+                                    Text("Kirjaudu bc-smartappiin")
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
+                    }
                     MeasurementView(
                         state = state,
                         onStart = onStartMeasurement,
@@ -225,7 +253,19 @@ fun R1AppScreen(
                             onDelete = onDeleteReport,
                             onExport = onExportReport,
                         )
-                        SettingsTab.User -> DeviceInfoCard(state = state, onSwitchUser = onLogout)
+                        SettingsTab.User -> {
+                            // Kirjautuminen on vapaaehtoinen, mutta se löytyy
+                            // myös asetuksista.
+                            if (!state.loggedIn) {
+                                LoginCard(
+                                    state = state,
+                                    onLogin = onLogin,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                            }
+                            DeviceInfoCard(state = state, onSwitchUser = onLogout)
+                        }
                     }
                 }
             }
