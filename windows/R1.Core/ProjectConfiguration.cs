@@ -21,8 +21,9 @@ public sealed class ProjectConfiguration {
     public int? SupplyPhase {get;init;}
     /// Mitataanko kylmäaineen korkeapaine. null = ei asetettu.
     public bool? HighPressureMeasured {get;init;}
-    /// Onko laite ilmalämpöpumppu, jossa korkeapaine jää usein mittaamatta.
-    public bool IsAirHeatPump=>Equipment is "air_to_water_hp" or "air_to_air_hp" or "exhaust_air_hp" or "water_to_air_hp";
+    /// Onko laite ilma-ilmalämpöpumppu, jossa korkeapaine jää usein
+    /// mittaamatta ja lämmitystoiminto voidaan mitata.
+    public bool IsAirHeatPump=>Equipment is "air_to_air_hp";
     /// Mitataanko korkeapaine tässä mittauksessa.
     public bool MeasuresHighPressure=>HighPressureMeasured ?? !IsAirHeatPump;
     public Compressor Compressor {get;init;}=new();

@@ -31,7 +31,8 @@ public sealed class Station : Notify, IDisposable {
     /// höyrystin ja lauhdutin vaihtavat paikka, joten lämpöteho mitataan
     /// siseyksikön puolelta.
     private bool heatingMode;
-    public bool HeatingMode {get=>heatingMode;set=>Set(ref heatingMode,value);}
+    public bool CanSelectHeatingMode=>SelectedProjectConfiguration?.Equipment=="air_to_air_hp";
+    public bool HeatingMode{get=>CanSelectHeatingMode&&heatingMode;set=>Set(ref heatingMode,CanSelectHeatingMode&&value);}
     /// Mitataanko kylmäaineen korkeapaine tässä mittauksessa.
     public bool MeasuresHighPressure=>SelectedProjectConfiguration?.MeasuresHighPressure??true;
     private readonly TestoClient testo=new();private readonly Cloud cloud=new();private readonly Measurement engine=new();

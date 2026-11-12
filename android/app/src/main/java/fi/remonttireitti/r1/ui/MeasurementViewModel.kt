@@ -18,6 +18,8 @@ import fi.remonttireitti.r1.data.SessionManager
 import fi.remonttireitti.r1.data.SessionState
 import fi.remonttireitti.r1.data.SupabaseClient
 import fi.remonttireitti.r1.data.SupabaseException
+import fi.remonttireitti.r1.data.measuresHighPressure
+import fi.remonttireitti.r1.data.supportsHeatingMode
 import fi.remonttireitti.r1.device.DeviceIdentity
 import fi.remonttireitti.r1.measurement.AirDuct
 import fi.remonttireitti.r1.measurement.Assessment
@@ -634,15 +636,16 @@ class MeasurementViewModel(
     /**
      * Asettaa mittauksen toiminnon: jäähdytys tai lämmitys.
      *
-     * Ilma-ilmalämpöpumpussa lämmityksessä höyrystin ja lauhdutin vaihtavat
-     * paikka, joten lämpöteho mitataan siseyksikön eli lämmityksessä
-     * höyrystin puolelta.
+     * Ilma-ilmalämpöpumpussa lämmityksessä siseyksikkö toimii lauhduttimena,
+     * joten lämpöteho mitataan lauhduttimen puolelta.
      *
      * @param heatingMode true, kun mitataan lämmitystoimintoa
      */
     fun setHeatingMode(heatingMode: Boolean) {
-        _state.value = _state.value.copy(heatingMode = heatingMode)
-        engine.setHeatingMode(heatingMode)
+        val project = _state.value.projects.firstOrNull { it.id == _state.value.projectId }
+        val effective = heatingMode && project?.supportsHeatingMode() == true
+        _state.value = _state.value.copy(heatingMode = effective)
+        engine.setHeatingMode(effective)
     }
 
     /**
@@ -655,8 +658,8 @@ class MeasurementViewModel(
     private fun applyProjectMeasurementSettings() {
         val project = _state.value.projects.firstOrNull { it.id == _state.value.projectId }
         val equipment = project?.equipmentType
-        val measured = project?.highPressureMeasured
-            ?: (equipment != "air_to_water_hp" && equipment != "air_to_air_hp")
+        if (project?.supportsHeatingMode() != true) setHeatingMode(false)
+        val measured = project?.measuresHighPressure() ?: true
         engine.setHighPressureMeasured(measured)
     }
 

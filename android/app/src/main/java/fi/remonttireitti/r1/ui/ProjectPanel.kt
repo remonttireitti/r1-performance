@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.data.R1EquipmentType
 import fi.remonttireitti.r1.data.R1Project
 import fi.remonttireitti.r1.data.measuresHighPressure
+import fi.remonttireitti.r1.data.supportsHeatingMode
 import fi.remonttireitti.r1.measurement.ProjectRequirements
 import fi.remonttireitti.r1.ui.theme.R1Colors
 
@@ -111,6 +112,7 @@ fun ProjectPanel(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        if (project.supportsHeatingMode()) {
         // Toiminto: ilma-ilmalämpöpumpussa lämmityksessä höyrystin ja
         // lauhdutin vaihtavat paikka.
         Text(
@@ -142,6 +144,7 @@ fun ProjectPanel(
             color = R1Colors.TextSubtle,
         )
 
+        }
         val cop = state.cop?.cop ?: if (state.heatingMode) state.condSideCop else state.sideCop
         if (cop != null) {
             Text(

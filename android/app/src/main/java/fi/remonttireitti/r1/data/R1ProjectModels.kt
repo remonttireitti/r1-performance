@@ -51,7 +51,15 @@ data class R1Project(
  * ei oletuksena mitata, koska se jää usein mittaamatta.
  */
 fun R1Project.measuresHighPressure(): Boolean =
-    highPressureMeasured ?: (equipmentType != "air_to_water_hp" && equipmentType != "air_to_air_hp")
+    highPressureMeasured ?: (equipmentType != "air_to_air_hp")
+
+/**
+ * Onko projekti ilma-ilmalämpöpumppu.
+ *
+ * Vain siinä lämmitystoiminto voidaan mitata: lämmityksessä siseyksikkö
+ * toimii lauhduttimena ja lämpöteho mitataan sen ilmalta.
+ */
+fun R1Project.supportsHeatingMode(): Boolean = equipmentType == "air_to_air_hp"
 
 /** Uuden mittausprojektin tiedot. */data class R1ProjectDraft(
     val name: String,
