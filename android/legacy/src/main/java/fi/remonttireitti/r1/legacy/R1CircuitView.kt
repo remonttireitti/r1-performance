@@ -8,9 +8,12 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.View
-import fi.remonttireitti.r1.measurement.Hydronic
-import fi.remonttireitti.r1.measurement.HydronicCircuit
-import fi.remonttireitti.r1.measurement.HydronicSymbolKind
+import fi.remonttireitti.r1.schematic.HydronicAnchored
+import fi.remonttireitti.r1.schematic.HydronicAnchoredCanvas
+import fi.remonttireitti.r1.schematic.HydronicDrawing
+import fi.remonttireitti.r1.schematic.HydronicLayoutInput
+import fi.remonttireitti.r1.schematic.HydronicOptions
+import fi.remonttireitti.r1.schematic.HydronicPoint
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.max
@@ -160,7 +163,7 @@ class R1CircuitView @JvmOverloads constructor(
      * @param value kaavion sisältö
      */
     fun update(value: R1CircuitModel) {
-        val circuitsChanged = hydronicCircuits(value).size != hydronicCircuits(model).size
+        val circuitsChanged = (anchoredHydronic(value) != null) != (anchoredHydronic(model) != null)
         model = value
         if (circuitsChanged) requestLayout()
         invalidate()
@@ -187,7 +190,7 @@ class R1CircuitView @JvmOverloads constructor(
             return
         }
         // Kuvasuhde sama kuin modernissa sovelluksessa.
-        val measuredHeight = (measuredWidth * contentHeight() / CANVAS_WIDTH).toInt()
+        val measuredHeight = (measuredWidth * contentHeight() / totalWidth()).toInt()
         setMeasuredDimension(measuredWidth, measuredHeight)
     }
 
@@ -195,36 +198,94 @@ class R1CircuitView @JvmOverloads constructor(
         super.onDraw(canvas)
 
         val current = model
-        val circuits = hydronicCircuits(current)
-        val contentH = BASE_HEIGHT + circuits.size * Hydronic.BLOCK_HEIGHT
+        val anchored = anchoredHydronic(current)
+        val contentH = if (anchored == null) BASE_HEIGHT else max(BASE_HEIGHT, anchored.maxY + 92)
+        // Lämmitys- ja keruupiiri voi ulottua kylmäpiirin ohi, joten kaavion
+        // leveys lasketaan koko sisällön mukaan kuten PC-sovelluksessa.
+        val minX = min(0.0, anchored?.minX ?: 0.0)
+        val maxX = max(CANVAS_WIDTH, anchored?.maxX ?: 0.0)
+        val totalW = maxX - minX
         if (width <= 0 || height <= 0) return
 
         fillPaint.color = PAPER
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fillPaint)
 
-        val scale = min(width.toDouble() / CANVAS_WIDTH, height.toDouble() / contentH)
+        val scale = min(width.toDouble() / totalW, height.toDouble() / contentH)
         if (scale <= 0.0) return
 
         canvas.save()
         canvas.translate(
-            ((width - CANVAS_WIDTH * scale) / 2.0).toFloat(),
+            ((width - totalW * scale) / 2.0 - minX * scale).toFloat(),
             ((height - contentH * scale) / 2.0).toFloat(),
         )
         canvas.scale(scale.toFloat(), scale.toFloat())
-        drawSchematic(canvas, current)
-        circuits.forEach { drawHydronic(canvas, it, BASE_HEIGHT) }
+        drawSchematic(canvas, current, anchored)
+        anchored?.let { drawAnchoredHydronic(canvas, it, current) }
         canvas.restore()
     }
 
     /** Kaavion korkeus nykyisen sisällön mukaan. */
     private fun contentHeight(): Double {
-        val circuits = hydronicCircuits(model)
-        return BASE_HEIGHT + circuits.size * Hydronic.BLOCK_HEIGHT
+        val anchored = anchoredHydronic(model)
+        return if (anchored == null) BASE_HEIGHT else max(BASE_HEIGHT, anchored.maxY + 92)
     }
 
-    /** Lämmitys- ja kerupiirit nykyisen sisällön mukaan. */
-    private fun hydronicCircuits(value: R1CircuitModel): List<HydronicCircuit> =
-        Hydronic.build(value.equipmentType, value.evapSide, value.condSide, CANVAS_WIDTH)
+    /** Kaavion leveys nykyisen sisällön mukaan. */
+    private fun totalWidth(): Double {
+        val anchored = anchoredHydronic(model)
+        return max(CANVAS_WIDTH, anchored?.maxX ?: 0.0) - min(0.0, anchored?.minX ?: 0.0)
+    }
+
+    /**
+     * Lämmitys- ja kerupiirin kiinnitys kylmäainepiiriin.
+     *
+     * Sama politiikka kuin verkkokäyttöliittymässä ja PC-sovelluksessa:
+     * lämmityspiiri on MLP:llä, ILP:llä ja PILP:llä, keruupiiri vain MLP:llä.
+     *
+     * @param value kaavion sisältö
+     * @return piirustus tai null, jos piirejä ei ole
+     */
+    private fun anchoredHydronic(value: R1CircuitModel): HydronicDrawing? {
+        val (heating, collection) = HydronicAnchored.policy(value.equipmentType)
+        if (!heating && !collection) return null
+        return HydronicAnchored.layout(
+            HydronicLayoutInput(
+                heating = heating,
+                collection = collection,
+                options = HydronicOptions.Default,
+                evapOut = HydronicPoint(EVAP_X.toDouble() - 34, 348.0),
+                evapIn = HydronicPoint(EVAP_X.toDouble() - 34, 292.0),
+                evapFaceX = EVAP_X.toDouble(),
+                condOut = HydronicPoint(COND_X.toDouble() + 170, 348.0),
+                condIn = HydronicPoint(COND_X.toDouble() + 170, 292.0),
+                condFaceX = COND_X.toDouble() + 136,
+                heatingMedium = "VESI",
+                collectionMedium = if (value.evapSide == "brine") "KERUULIUOS" else "VESI",
+            ),
+        )
+    }
+
+    /**
+     * Piirtää lämmitys- ja keruupiirin kylmäainepiirin päälle.
+     *
+     * @param canvas piirtoalusta
+     * @param drawing piirustus
+     * @param m kaavion arvot
+     */
+    private fun drawAnchoredHydronic(canvas: Canvas, drawing: HydronicDrawing, m: R1CircuitModel) {
+        val values = mapOf(
+            "cond_out_c" to m.condPanel?.outValue,
+            "cond_in_c" to m.condPanel?.inValue,
+            "cond_flow" to m.condPanel?.flowValue,
+            "evap_out_c" to m.evapPanel?.outValue,
+            "evap_in_c" to m.evapPanel?.inValue,
+            // Keruupiirin virtaama on liuksen virtaama, ei ilman.
+            "evap_flow" to m.evapPanel?.flowValue?.takeIf { m.evapPanel?.flowUnit == "l/min" },
+            "heat_circuit_flow" to m.condPanel?.flowValue,
+            "dhw_supply_c" to null,
+        )
+        HydronicAnchoredCanvas.draw(canvas, drawing, values)
+    }
 
     // ------------------------------------------------------------ piirros
 
@@ -233,8 +294,9 @@ class R1CircuitView @JvmOverloads constructor(
      *
      * @param canvas piirtoalusta
      * @param m kaavion arvot
+     * @param anchored lämmitys- ja kerupiirin piirustus (null = piirejä ei ole)
      */
-    private fun drawSchematic(canvas: Canvas, m: R1CircuitModel) {
+    private fun drawSchematic(canvas: Canvas, m: R1CircuitModel, anchored: HydronicDrawing?) {
         // Putkisto: imukaasu, kuumakaasu ja nestelinja.
         segment(canvas, 304f, PIPE_Y, COMP_X, PIPE_Y, LOW, 2f)
         segment(canvas, COMP_X + 72f, PIPE_Y, COND_X, PIPE_Y, HIGH, 2f)
@@ -274,8 +336,10 @@ class R1CircuitView @JvmOverloads constructor(
         electrical(canvas, m)
 
         // Lämmönvaihtimien puolipaneelit: liousten lämpötilat ja virtaama.
-        m.evapPanel?.let { sidePanel(canvas, 80f, it) }
-        m.condPanel?.let { sidePanel(canvas, COND_X + 218f, it) }
+        // Kun lämmitys- tai kerupiiri on kiinnitetty lämpönvaihdimeen, sen puolen
+        // lämpötilat näytetään piirin arvolaatikoissa.
+        m.evapPanel?.let { sidePanel(canvas, 80f, it, anchored?.collection == true) }
+        m.condPanel?.let { sidePanel(canvas, COND_X + 218f, it, anchored?.heating == true) }
 
         // Yläreunan teksti: kylmäaine ja yksiköt.
         text(canvas, "${m.fluid} · bar(g) / °C", 502f, 21f, 11f, MUTED, bold = true)
@@ -293,13 +357,28 @@ class R1CircuitView @JvmOverloads constructor(
      * @param canvas piirtoalusta
      * @param x paneelin keskipiste
      * @param panel puolen mittausarvot
+     * @param owned true, kun puolen piiri on kiinnitetty lämpönvaihdimeen: silloin
+     *   lämpötilat näytetään piirin arvolaatikoissa ja paneelissa on vain kennon lämpö
      */
-    private fun sidePanel(canvas: Canvas, x: Float, panel: R1CircuitSidePanel) {
+    private fun sidePanel(canvas: Canvas, x: Float, panel: R1CircuitSidePanel, owned: Boolean = false) {
         val medium = when (panel.medium) {
             "water" -> "VESI"
             "glycol" -> "GLYKOLI"
             "brine" -> "KERUULIUOS"
             else -> "ILMA"
+        }
+        if (owned) {
+            text(canvas, "KENNON LÄMPÖTILA", x, 376f, 8.5f, MUTED)
+            text(
+                canvas,
+                panel.coilValue?.let { "${fmt(it, 1)} °C" } ?: "ei mitattu",
+                x,
+                392f,
+                if (panel.coilValue == null) 10f else 13f,
+                if (panel.coilValue == null) MUTED else INK,
+                mono = true,
+            )
+            return
         }
         text(canvas, medium, x, 247f, 10f, MUTED, bold = true)
         temperatureBox(canvas, x, "SISÄÄN", panel.inValue, 272f)
@@ -618,220 +697,6 @@ class R1CircuitView @JvmOverloads constructor(
         )
     }
 
-    /**
-     * Piirtää lämmitys- tai lähtevän piirin kylmäpiirin alalaidalle.
-     *
-     * @param canvas piirtoalusta
-     * @param circuit piiri ja sen osien paikat
-     * @param baseY kylmäpiirin alareunan koordinaatti
-     */
-    private fun drawHydronic(canvas: Canvas, circuit: HydronicCircuit, baseY: Double) {
-        // Piirin taustavyöhyke.
-        fillPaint.color = BAND
-        rect.set(
-            0f,
-            (baseY + circuit.bandTop).toFloat(),
-            circuit.width.toFloat(),
-            (baseY + circuit.bandTop + circuit.bandHeight).toFloat(),
-        )
-        canvas.drawRoundRect(rect, 10f, 10f, fillPaint)
-
-        text(
-            canvas,
-            circuit.title,
-            (circuit.titleX + circuit.title.length * 3.2).toFloat(),
-            (baseY + circuit.top).toFloat(),
-            10f,
-            INK,
-            bold = true,
-        )
-        textLeft(
-            canvas,
-            circuit.medium,
-            (circuit.titleX + circuit.title.length * 6.4 + 10).toFloat(),
-            (baseY + circuit.top).toFloat(),
-            9f,
-            MUTED,
-        )
-
-        val supply = circuit.symbols.filter { it.line == "supply" }
-        val returned = circuit.symbols.filter { it.line == "return" }
-        val endX = circuit.supplyEndX
-        val cornerX = max(endX - 14.0, circuit.supplyStartX + 60.0)
-
-        // Lämmin lähtöputki: katkeaa osien kohdalla, jotta osat näkyvät.
-        for (part in Hydronic.pipeSegments(circuit.supplyStartX, cornerX, supply)) {
-            segment(
-                canvas,
-                part.first.toFloat(),
-                (baseY + circuit.supplyY).toFloat(),
-                part.second.toFloat(),
-                (baseY + circuit.supplyY).toFloat(),
-                SUPPLY,
-                1.6f,
-            )
-        }
-        corner(canvas, cornerX, baseY + circuit.supplyY, endX, baseY + circuit.returnY, 14.0, SUPPLY)
-
-        // Viileä paluuputki.
-        for (part in Hydronic.pipeSegments(circuit.returnStartX, cornerX, returned)) {
-            segment(
-                canvas,
-                part.first.toFloat(),
-                (baseY + circuit.returnY).toFloat(),
-                part.second.toFloat(),
-                (baseY + circuit.returnY).toFloat(),
-                RETURN,
-                1.6f,
-            )
-        }
-        arrow(canvas, (cornerX - 8.0).toFloat(), (baseY + circuit.supplyY).toFloat(), SUPPLY)
-        arrow(
-            canvas,
-            (circuit.returnStartX + 8.0).toFloat(),
-            (baseY + circuit.returnY).toFloat(),
-            RETURN,
-            left = true,
-        )
-        textLeft(
-            canvas,
-            circuit.supplyLabel,
-            circuit.supplyStartX.toFloat(),
-            (baseY + circuit.supplyY - 12).toFloat(),
-            8f,
-            MUTED,
-        )
-        textLeft(
-            canvas,
-            circuit.returnLabel,
-            circuit.returnStartX.toFloat(),
-            (baseY + circuit.returnY - 12).toFloat(),
-            8f,
-            MUTED,
-        )
-        textLeft(
-            canvas,
-            circuit.endLabel,
-            circuit.endLabelX.toFloat(),
-            (baseY + circuit.supplyY + 3).toFloat(),
-            9f,
-            INK,
-        )
-
-        circuit.symbols.forEach { symbol ->
-            canvas.save()
-            canvas.translate(symbol.x.toFloat(), (baseY + symbol.y).toFloat())
-            hydronicSymbol(canvas, symbol.kind)
-            canvas.restore()
-            text(
-                canvas,
-                symbol.label,
-                (symbol.x + symbol.w / 2).toFloat(),
-                (baseY + symbol.y + if (symbol.labelAbove) -6.0 else symbol.h + 12.0).toFloat(),
-                8f,
-                MUTED,
-            )
-        }
-    }
-
-    /**
-     * Putken kaarre: vaakasuora osuus muuttuu pystyksi ja takaisin.
-     */
-    private fun corner(
-        canvas: Canvas,
-        x1: Double,
-        y1: Double,
-        x2: Double,
-        y2: Double,
-        radius: Double,
-        color: Int,
-    ) {
-        path.reset()
-        path.moveTo(x1.toFloat(), y1.toFloat())
-        path.quadTo(x2.toFloat(), y1.toFloat(), x2.toFloat(), (y1 + radius).toFloat())
-        path.lineTo(x2.toFloat(), (y2 - radius).toFloat())
-        path.quadTo(x2.toFloat(), y2.toFloat(), x1.toFloat(), y2.toFloat())
-        strokePath(canvas, color, 1.6f)
-    }
-
-    /**
-     * Piirtää piirin osan symbolin omassa koordinaatistossa.
-     *
-     * @param canvas piirtoalusta
-     * @param kind osan laji
-     */
-    private fun hydronicSymbol(canvas: Canvas, kind: HydronicSymbolKind) {
-        when (kind) {
-            HydronicSymbolKind.CIRCULATION_PUMP -> {
-                fillPaint.color = BAND
-                canvas.drawCircle(19f, 19f, 16f, fillPaint)
-                strokeCircle(canvas, INK, 1.15f, 19f, 19f, 16f)
-                path.reset()
-                path.moveTo(12f, 11f)
-                path.lineTo(27f, 19f)
-                path.lineTo(12f, 27f)
-                path.close()
-                strokePath(canvas, INK, 1.15f)
-            }
-
-            HydronicSymbolKind.THREE_WAY_VALVE -> {
-                val bowtie = Path()
-                bowtie.moveTo(4f, 7f)
-                bowtie.lineTo(24f, 15f)
-                bowtie.lineTo(4f, 23f)
-                bowtie.close()
-                bowtie.moveTo(44f, 7f)
-                bowtie.lineTo(24f, 15f)
-                bowtie.lineTo(44f, 23f)
-                bowtie.close()
-                fillPaint.color = BAND
-                canvas.drawPath(bowtie, fillPaint)
-                path.reset()
-                path.addPath(bowtie)
-                strokePath(canvas, INK, 1.15f)
-                segment(canvas, 24f, 15f, 24f, 2f, INK, 1.15f)
-                // Kolmas portti ylös ja sekoitussuunta.
-                segment(canvas, 20f, 6f, 24f, 2f, INK, 1.15f)
-                segment(canvas, 28f, 6f, 24f, 2f, INK, 1.15f)
-            }
-
-            HydronicSymbolKind.FLOW_RESISTANCE -> {
-                val bowtie = Path()
-                bowtie.moveTo(4f, 7f)
-                bowtie.lineTo(24f, 15f)
-                bowtie.lineTo(4f, 23f)
-                bowtie.close()
-                bowtie.moveTo(44f, 7f)
-                bowtie.lineTo(24f, 15f)
-                bowtie.lineTo(44f, 23f)
-                bowtie.close()
-                fillPaint.color = BAND
-                canvas.drawPath(bowtie, fillPaint)
-                path.reset()
-                path.addPath(bowtie)
-                strokePath(canvas, INK, 1.15f)
-                segment(canvas, 8f, 24f, 40f, 6f, INK, 0.9f)
-                segment(canvas, 40f, 6f, 33f, 8f, INK, 0.9f)
-                segment(canvas, 40f, 6f, 38f, 12f, INK, 0.9f)
-            }
-
-            else -> {
-                fillPaint.color = BAND
-                rect.set(4f, 4f, 50f, 76f)
-                canvas.drawRoundRect(rect, 23f, 23f, fillPaint)
-                strokeRoundRect(canvas, INK, 1.15f, 4f, 4f, 50f, 76f, 23f)
-                if (kind == HydronicSymbolKind.DHW_TANK) {
-                    // Käyttöveden varaajassa on lämpöristukia.
-                    segment(canvas, 6f, 34f, 48f, 34f, INK, 0.9f)
-                    segment(canvas, 6f, 46f, 48f, 46f, INK, 0.9f)
-                } else {
-                    // Paisuntunesäiliössä on ilmakolmio.
-                    segment(canvas, 6f, 26f, 48f, 26f, INK, 0.9f)
-                }
-            }
-        }
-    }
-
     // ------------------------------------------------------------ apurajat
 
     /**
@@ -922,24 +787,6 @@ class R1CircuitView @JvmOverloads constructor(
     }
 
     /**
-     * Piirtää tekstin vasemman reunan mukaan.
-     */
-    private fun textLeft(
-        canvas: Canvas,
-        value: String,
-        x: Float,
-        y: Float,
-        size: Float,
-        color: Int,
-    ) {
-        textPaint.textSize = size
-        textPaint.color = color
-        textPaint.typeface = sansFont
-        textPaint.textAlign = Paint.Align.LEFT
-        canvas.drawText(value, x, y, textPaint)
-    }
-
-    /**
      * Piirtää suorakulmion reunat.
      */
     private fun stroke(
@@ -971,25 +818,6 @@ class R1CircuitView @JvmOverloads constructor(
         strokePaint.color = color
         strokePaint.strokeWidth = width
         canvas.drawCircle(cx, cy, radius, strokePaint)
-    }
-
-    /**
-     * Piirtää pyöristetyn suorakulmion reunat.
-     */
-    private fun strokeRoundRect(
-        canvas: Canvas,
-        color: Int,
-        width: Float,
-        left: Float,
-        top: Float,
-        right: Float,
-        bottom: Float,
-        radius: Float,
-    ) {
-        strokePaint.color = color
-        strokePaint.strokeWidth = width
-        rect.set(left, top, right, bottom)
-        canvas.drawRoundRect(rect, radius, radius, strokePaint)
     }
 
     /**
@@ -1032,6 +860,5 @@ class R1CircuitView @JvmOverloads constructor(
         val LIQUID = 0xFF8A6A32.toInt()
         val SUPPLY = 0xFFB4472F.toInt()
         val RETURN = 0xFF2F628F.toInt()
-        val BAND = 0xFFEAF1F6.toInt()
     }
 }

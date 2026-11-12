@@ -20,8 +20,8 @@ android {
         applicationId = "fi.remonttireitti.r1.legacy"
         minSdk = 19
         targetSdk = 28
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 15
+        versionName = "1.0.15"
 
         buildConfigField("String", "SUPABASE_URL", "\"${project.findProperty("SUPABASE_URL") ?: "https://qvqmemeexberatbqxivw.supabase.co"}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${project.findProperty("SUPABASE_ANON_KEY") ?: "sb_publishable_Ljypp6-QPEgUWYpgeTEt_g_VeMh_HlD"}\"")
@@ -77,6 +77,7 @@ android {
                 "../app/src/main/java/fi/remonttireitti/r1/cop",
                 "../app/src/main/java/fi/remonttireitti/r1/compressor",
                 "../app/src/main/java/fi/remonttireitti/r1/measurement",
+                "../app/src/main/java/fi/remonttireitti/r1/schematic",
                 "../app/src/main/java/fi/remonttireitti/r1/device",
                 "../app/src/main/java/fi/remonttireitti/r1/power",
                 "../app/src/main/java/fi/remonttireitti/r1/testo",

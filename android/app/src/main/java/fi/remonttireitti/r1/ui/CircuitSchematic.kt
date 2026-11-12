@@ -14,14 +14,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
-import fi.remonttireitti.r1.measurement.Hydronic
-import fi.remonttireitti.r1.measurement.HydronicCircuit
-import fi.remonttireitti.r1.measurement.HydronicSymbolKind
 import fi.remonttireitti.r1.measurement.ManualSensorKey
+import fi.remonttireitti.r1.schematic.HydronicAnchored
+import fi.remonttireitti.r1.schematic.HydronicAnchoredCanvas
+import fi.remonttireitti.r1.schematic.HydronicDrawing
+import fi.remonttireitti.r1.schematic.HydronicLayoutInput
+import fi.remonttireitti.r1.schematic.HydronicOptions
+import fi.remonttireitti.r1.schematic.HydronicPoint
 import java.util.Locale
 import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -174,22 +180,27 @@ fun CircuitSchematic(
     onProbeTap: (ManualSensorKey) -> Unit = {},
     onElectricalTap: () -> Unit = {},
 ) {
+    val anchored = input.anchoredHydronic()
     val width = 1004.0
-    val hydronic = Hydronic.build(input.equipmentType, input.evapSide, input.condSide, width)
-    val height = 590.0 + hydronic.size * Hydronic.BLOCK_HEIGHT
+    // Lämmitys- ja keruupiiri voi ulottua kylmäpiirin ohi, joten kaavion
+    // leveys lasketaan koko sisällön mukaan kuten PC-sovelluksessa.
+    val minX = min(0.0, anchored?.minX ?: 0.0)
+    val maxX = max(width, anchored?.maxX ?: 0.0)
+    val totalWidth = maxX - minX
+    val height = if (anchored == null) 590.0 else max(590.0, anchored.maxY + 92)
     val canvasModifier = if (fill) {
         modifier.fillMaxSize()
     } else {
-        modifier.fillMaxWidth().aspectRatio(width.toFloat() / height.toFloat())
+        modifier.fillMaxWidth().aspectRatio(totalWidth.toFloat() / height.toFloat())
     }
     Canvas(
         modifier = canvasModifier.pointerInput(input.probes, input.electricalMissing) {
             detectTapGestures { offset ->
-                val scale = minOf(size.width / width.toFloat(), size.height / height.toFloat())
+                val scale = minOf(size.width / totalWidth.toFloat(), size.height / height.toFloat())
                 if (scale <= 0f) return@detectTapGestures
-                val dx = (size.width - width * scale) / 2f
+                val dx = (size.width - totalWidth * scale) / 2f
                 val dy = (size.height - height * scale) / 2f
-                val x = (offset.x - dx) / scale
+                val x = (offset.x - dx) / scale + minX
                 val y = (offset.y - dy) / scale
                 val hit = input.probes.hitProbe(x, y)
                 if (hit != null) {
@@ -206,16 +217,74 @@ fun CircuitSchematic(
             }
         },
     ) {
-        val scale = minOf(size.width / width.toFloat(), size.height / height.toFloat())
+        val scale = minOf(size.width / totalWidth.toFloat(), size.height / height.toFloat())
         if (scale <= 0f) return@Canvas
         drawContext.canvas.save()
-        drawContext.canvas.translate(((size.width - width * scale) / 2f).toFloat(), ((size.height - height * scale) / 2f).toFloat())
+        drawContext.canvas.translate(((size.width - totalWidth * scale) / 2f).toFloat(), ((size.height - height * scale) / 2f).toFloat())
         drawContext.canvas.scale(scale, scale)
-        drawSchematic(input)
-        hydronic.forEach { drawHydronic(it, 590.0) }
+        drawContext.canvas.translate((-minX).toFloat(), 0f)
+        drawSchematic(input, anchored)
+        anchored?.let { drawAnchoredHydronic(it, input) }
         drawContext.canvas.restore()
     }
 }
+
+/**
+ * Lämmitys- ja keruupiirin kiinnitys kylmäainepiiriin.
+ *
+ * Sama politiikka kuin verkkokäyttöliittymässä ja PC-sovelluksessa:
+ * lämmityspiiri on MLP:llä, ILP:llä ja PILP:llä, keruupiiri vain MLP:llä.
+ *
+ * @return piirustus tai null, jos piirejä ei ole
+ */
+private fun SchematicInput.anchoredHydronic(): HydronicDrawing? {
+    val (heating, collection) = HydronicAnchored.policy(equipmentType)
+    if (!heating && !collection) return null
+    return HydronicAnchored.layout(
+        HydronicLayoutInput(
+            heating = heating,
+            collection = collection,
+            options = HydronicOptions.Default,
+            evapOut = HydronicPoint(EvapX - 34, 348.0),
+            evapIn = HydronicPoint(EvapX - 34, 292.0),
+            evapFaceX = EvapX,
+            condOut = HydronicPoint(CondX + 136 + 34, 348.0),
+            condIn = HydronicPoint(CondX + 136 + 34, 292.0),
+            condFaceX = CondX + 136,
+            heatingMedium = "VESI",
+            collectionMedium = if (evapSide == "brine") "KERUULIUOS" else "VESI",
+        ),
+    )
+}
+
+/**
+ * Piirtää lämmitys- ja keruupiirin kylmäainepiirin päälle.
+ *
+ * @param drawing piirustus
+ * @param input kaavion arvot
+ */
+private fun DrawScope.drawAnchoredHydronic(drawing: HydronicDrawing, input: SchematicInput) {
+    drawIntoCanvas { canvas ->
+        HydronicAnchoredCanvas.draw(canvas.nativeCanvas, drawing, input.hydronicValues())
+    }
+}
+
+/**
+ * Piirin arvolaatikkojen arvot.
+ *
+ * @return arvot avaimen mukaan
+ */
+private fun SchematicInput.hydronicValues(): Map<String, Double?> = mapOf(
+    "cond_out_c" to condPanel?.outValue,
+    "cond_in_c" to condPanel?.inValue,
+    "cond_flow" to condPanel?.flowValue,
+    "evap_out_c" to evapPanel?.outValue,
+    "evap_in_c" to evapPanel?.inValue,
+    // Keruupiirin virtaama on liuksen virtaama, ei ilman.
+    "evap_flow" to evapPanel?.flowValue?.takeIf { evapPanel?.flowUnit == "l/min" },
+    "heat_circuit_flow" to condPanel?.flowValue,
+    "dhw_supply_c" to null,
+)
 
 /**
  * Anturitunnisteen kiinnityskohta kaavion koordinaateissa.
@@ -275,8 +344,6 @@ private val HighColor = Color(0xFF8F4D3A)
 private val LiquidColor = Color(0xFF8A6A32)
 private val SecondaryColor = Color(0xFF3F6F66)
 private val SupplyColor = Color(0xFFB4472F)
-private val ReturnColor = Color(0xFF2F628F)
-private val BandColor = Color(0xFFEAF1F6)
 
 /** Piirikaavion mitat (PC-sovelluksen koordinaattitila). */
 private const val EvapX = 168.0
@@ -290,8 +357,9 @@ private const val CompY = 282.0
  * Piirtää koko kaavion.
  *
  * @param input kaavion arvot
+ * @param anchored lämmitys- ja keruupiirin piirustus (null = piirejä ei ole)
  */
-private fun DrawScope.drawSchematic(input: SchematicInput) {
+private fun DrawScope.drawSchematic(input: SchematicInput, anchored: HydronicDrawing?) {
     drawRect(color = Paper)
 
     // Putkisto: imukaasu, kuumakaasu ja nestelinja.
@@ -343,8 +411,11 @@ private fun DrawScope.drawSchematic(input: SchematicInput) {
     electrical(input, tappable = input.electricalMissing)
 
     // Lämmönvaihtimien puolipaneelit: liousten lämpötilat ja virtaama.
-    input.evapPanel?.let { sidePanel(80.0, it) }
-    input.condPanel?.let { sidePanel(CondX + 218.0, it) }
+    // Kun lämmitys- tai kerupiiri on kiinnitetty lämpönvaihdimeen, sen puolen
+    // lämpötilat näytetään piirin arvolaatikoissa: sivupaneeli jätetään silloin
+    // pois, kuten verkkokäyttöliittymässä ja PC-sovelluksessa.
+    input.evapPanel?.let { sidePanel(80.0, it, anchored?.collection == true) }
+    input.condPanel?.let { sidePanel(CondX + 218.0, it, anchored?.heating == true) }
 
     // Yläreunan teksti: kylmäaine ja yksiköt.
     text("${input.fluid} · bar(g) / °C", 502.0, 21.0, 11f, Muted, bold = true)
@@ -369,13 +440,27 @@ private fun DrawScope.drawSchematic(input: SchematicInput) {
  *
  * @param x paneelin keskipiste
  * @param panel puolen mittausarvot
+ * @param owned true, kun puolen piiri on kiinnitetty lämpönvaihdimeen: silloin
+ *   lämpötilat näytetään piirin arvolaatikoissa ja paneelissa on vain kennon lämpö
  */
-private fun DrawScope.sidePanel(x: Double, panel: SchematicSidePanel) {
+private fun DrawScope.sidePanel(x: Double, panel: SchematicSidePanel, owned: Boolean = false) {
     val medium = when (panel.medium) {
         "water" -> "VESI"
         "glycol" -> "GLYKOLI"
         "brine" -> "KERUULIUOS"
         else -> "ILMA"
+    }
+    if (owned) {
+        text("KENNON LÄMPÖTILA", x, 376.0, 8.5f, Muted)
+        text(
+            panel.coilValue?.let { "${fmt(it, 1)} °C" } ?: "ei mitattu",
+            x,
+            392.0,
+            if (panel.coilValue == null) 10f else 13f,
+            if (panel.coilValue == null) Muted else Ink,
+            mono = true,
+        )
+        return
     }
     text(medium, x, 247.0, 10f, Muted, bold = true)
     temperatureBox(x, "SISÄÄN", panel.inValue, 272.0)
@@ -656,175 +741,6 @@ private fun DrawScope.electrical(input: SchematicInput, tappable: Boolean = fals
 }
 
 /**
- * Piirtää lämmitys- tai lähtevän piirin kylmäpiirin alalaidalle.
- *
- * @param circuit piiri ja sen osien paikat
- * @param baseY kylmäpiirin alareunan koordinaatti
- */
-private fun DrawScope.drawHydronic(circuit: HydronicCircuit, baseY: Double) {
-    // Piirin taustavyöhyke.
-    drawRoundRect(
-        color = BandColor,
-        topLeft = Offset(0f, (baseY + circuit.bandTop).toFloat()),
-        size = Size(circuit.width.toFloat(), circuit.bandHeight.toFloat()),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f),
-    )
-    text(circuit.title, circuit.titleX + circuit.title.length * 3.2, baseY + circuit.top, 10f, Ink, bold = true)
-    textLeft(
-        circuit.medium,
-        circuit.titleX + circuit.title.length * 6.4 + 10,
-        baseY + circuit.top,
-        9f,
-        Muted,
-    )
-    val supply = circuit.symbols.filter { it.line == "supply" }
-    val returned = circuit.symbols.filter { it.line == "return" }
-    val endX = circuit.supplyEndX
-    val cornerX = maxOf(endX - 14.0, circuit.supplyStartX + 60.0)
-    // Lämmin lähtöputki: katkeaa osien kohdalla, jotta osat näkyvät.
-    for (segment in Hydronic.pipeSegments(circuit.supplyStartX, cornerX, supply)) {
-        segment(
-            segment.first,
-            baseY + circuit.supplyY,
-            segment.second,
-            baseY + circuit.supplyY,
-            SupplyColor,
-            1.6f,
-        )
-    }
-    corner(cornerX, baseY + circuit.supplyY, endX, baseY + circuit.returnY, 14.0, SupplyColor)
-    // Viileä paluuputki.
-    for (segment in Hydronic.pipeSegments(circuit.returnStartX, cornerX, returned)) {
-        segment(
-            segment.first,
-            baseY + circuit.returnY,
-            segment.second,
-            baseY + circuit.returnY,
-            ReturnColor,
-            1.6f,
-        )
-    }
-    arrow(cornerX - 8.0, baseY + circuit.supplyY, SupplyColor)
-    arrow(circuit.returnStartX + 8.0, baseY + circuit.returnY, ReturnColor, left = true)
-    textLeft(circuit.supplyLabel, circuit.supplyStartX, baseY + circuit.supplyY - 12, 8f, Muted)
-    textLeft(circuit.returnLabel, circuit.returnStartX, baseY + circuit.returnY - 12, 8f, Muted)
-    textLeft(circuit.endLabel, circuit.endLabelX, baseY + circuit.supplyY + 3, 9f, Ink)
-    circuit.symbols.forEach { symbol ->
-        drawContext.canvas.save()
-        drawContext.canvas.translate(symbol.x.toFloat(), (baseY + symbol.y).toFloat())
-        hydronicSymbol(symbol.kind)
-        drawContext.canvas.restore()
-        text(
-            symbol.label,
-            symbol.x + symbol.w / 2,
-            baseY + symbol.y + if (symbol.labelAbove) -6.0 else symbol.h + 12.0,
-            8f,
-            Muted,
-        )
-    }
-}
-
-/**
- * Putken kaarre: vaakasuora osuus muuttuu pystyksi ja takaisin.
- */
-private fun DrawScope.corner(x1: Double, y1: Double, x2: Double, y2: Double, radius: Double, color: Color) {
-    val path = Path().apply {
-        moveTo(x1.toFloat(), y1.toFloat())
-        quadraticTo(x2.toFloat(), y1.toFloat(), x2.toFloat(), (y1 + radius).toFloat())
-        lineTo(x2.toFloat(), (y2 - radius).toFloat())
-        quadraticTo(x2.toFloat(), y2.toFloat(), x1.toFloat(), y2.toFloat())
-    }
-    drawPath(path, color = color, style = Stroke(width = 1.6f))
-}
-
-/**
- * Piirtää piirin osan symbolin omassa koordinaatistossa.
- *
- * @param kind osan laji
- */
-private fun DrawScope.hydronicSymbol(kind: HydronicSymbolKind) {
-    when (kind) {
-        HydronicSymbolKind.CIRCULATION_PUMP -> {
-            drawCircle(color = BandColor, radius = 16f, center = Offset(19f, 19f))
-            drawCircle(
-                color = Ink,
-                radius = 16f,
-                center = Offset(19f, 19f),
-                style = Stroke(width = 1.15f),
-            )
-            val rotor = Path().apply {
-                moveTo(12f, 11f)
-                lineTo(27f, 19f)
-                lineTo(12f, 27f)
-                close()
-            }
-            drawPath(rotor, color = Ink, style = Stroke(width = 1.15f))
-        }
-
-        HydronicSymbolKind.THREE_WAY_VALVE -> {
-            val bowtie = Path().apply {
-                moveTo(4f, 7f)
-                lineTo(24f, 15f)
-                lineTo(4f, 23f)
-                close()
-                moveTo(44f, 7f)
-                lineTo(24f, 15f)
-                lineTo(44f, 23f)
-                close()
-            }
-            drawPath(bowtie, color = BandColor)
-            drawPath(bowtie, color = Ink, style = Stroke(width = 1.15f))
-            segment(24.0, 15.0, 24.0, 2.0, Ink, 1.15f)
-            // Kolmas portti ylös ja sekoitussuunta.
-            segment(20.0, 6.0, 24.0, 2.0, Ink, 1.15f)
-            segment(28.0, 6.0, 24.0, 2.0, Ink, 1.15f)
-        }
-
-        HydronicSymbolKind.FLOW_RESISTANCE -> {
-            val bowtie = Path().apply {
-                moveTo(4f, 7f)
-                lineTo(24f, 15f)
-                lineTo(4f, 23f)
-                close()
-                moveTo(44f, 7f)
-                lineTo(24f, 15f)
-                lineTo(44f, 23f)
-                close()
-            }
-            drawPath(bowtie, color = BandColor)
-            drawPath(bowtie, color = Ink, style = Stroke(width = 1.15f))
-            segment(8.0, 24.0, 40.0, 6.0, Ink, 0.9f)
-            segment(40.0, 6.0, 33.0, 8.0, Ink, 0.9f)
-            segment(40.0, 6.0, 38.0, 12.0, Ink, 0.9f)
-        }
-
-        else -> {
-            drawRoundRect(
-                color = BandColor,
-                topLeft = Offset(4f, 4f),
-                size = Size(46f, 72f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(23f, 23f),
-            )
-            drawRoundRect(
-                color = Ink,
-                topLeft = Offset(4f, 4f),
-                size = Size(46f, 72f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(23f, 23f),
-                style = Stroke(width = 1.15f),
-            )
-            if (kind == HydronicSymbolKind.DHW_TANK) {
-                // Käyttöveden varaajassa on lämpöristukia.
-                segment(6.0, 34.0, 48.0, 34.0, Ink, 0.9f)
-                segment(6.0, 46.0, 48.0, 46.0, Ink, 0.9f)
-            } else {
-                // Paisuntunesäiliössä on ilmakolmio.
-                segment(6.0, 26.0, 48.0, 26.0, Ink, 0.9f)
-            }
-        }
-    }
-}
-
-/**
  * Piirtää anturitunnisteen.
  *
  * @param label tunnisteen nimi
@@ -977,37 +893,6 @@ private fun DrawScope.text(
             if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL,
         )
         textAlign = android.graphics.Paint.Align.CENTER
-    }
-    drawContext.canvas.nativeCanvas.drawText(value, x.toFloat(), y.toFloat(), paint)
-}
-
-/**
- * Piirtää tekstin vasemman reunan mukaan.
- *
- * @param value teksti
- * @param x vasen reuna
- * @param y y-taso
- * @param size koko pikseleinä
- * @param color väri
- */
-private fun DrawScope.textLeft(
-    value: String,
-    x: Double,
-    y: Double,
-    size: Float,
-    color: Color,
-) {
-    val paint = android.graphics.Paint().apply {
-        isAntiAlias = true
-        textSize = size
-        this.color = android.graphics.Color.argb(
-            (color.alpha * 255).toInt(),
-            (color.red * 255).toInt(),
-            (color.green * 255).toInt(),
-            (color.blue * 255).toInt(),
-        )
-        typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-        textAlign = android.graphics.Paint.Align.LEFT
     }
     drawContext.canvas.nativeCanvas.drawText(value, x.toFloat(), y.toFloat(), paint)
 }

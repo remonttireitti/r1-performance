@@ -1,7 +1,13 @@
 package fi.remonttireitti.r1.legacy
 
-import fi.remonttireitti.r1.measurement.Hydronic
+import fi.remonttireitti.r1.schematic.HydronicAnchored
+import fi.remonttireitti.r1.schematic.HydronicDrawing
+import fi.remonttireitti.r1.schematic.HydronicLayoutInput
+import fi.remonttireitti.r1.schematic.HydronicOptions
+import fi.remonttireitti.r1.schematic.HydronicPoint
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,20 +22,39 @@ import org.junit.Test
 class R1CircuitModelTest {
 
     /**
+     * Piirustus kaavion sisällön mukaan.
+     *
+     * @param value kaavion sisältö
+     * @return piirustus tai null
+     */
+    private fun drawing(value: R1CircuitModel): HydronicDrawing? {
+        val (heating, collection) = HydronicAnchored.policy(value.equipmentType)
+        if (!heating && !collection) return null
+        return HydronicAnchored.layout(
+            HydronicLayoutInput(
+                heating = heating,
+                collection = collection,
+                options = HydronicOptions.Default,
+                evapOut = HydronicPoint(134.0, 348.0),
+                evapIn = HydronicPoint(134.0, 292.0),
+                evapFaceX = 168.0,
+                condOut = HydronicPoint(870.0, 348.0),
+                condIn = HydronicPoint(870.0, 292.0),
+                condFaceX = 836.0,
+                heatingMedium = "VESI",
+                collectionMedium = if (value.evapSide == "brine") "KERUULIUOS" else "VESI",
+            ),
+        )
+    }
+
+    /**
      * Tyhjä kaavio ei saa rikkoa piirrosta.
      */
     @Test
     fun emptyModelIsRenderable() {
         val model = R1CircuitModel()
-        val circuits = Hydronic.build(
-            model.equipmentType,
-            model.evapSide,
-            model.condSide,
-            1004.0,
-        )
-        // Tyhjä kaavio näyttää vain lämmityspiirin.
-        assertEquals(1, circuits.size)
-        assertEquals("LÄMMITYSPIIRI", circuits.first().title)
+        // Laitetyyppiä ei ole tiedossa, joten piirejä ei piirretä.
+        assertNull(drawing(model))
     }
 
     /**
@@ -38,14 +63,11 @@ class R1CircuitModelTest {
     @Test
     fun airToWaterShowsHeatingCircuit() {
         val model = R1CircuitModel(equipmentType = "air_to_water_hp")
-        val circuits = Hydronic.build(
-            model.equipmentType,
-            model.evapSide,
-            model.condSide,
-            1004.0,
-        )
-        assertEquals(1, circuits.size)
-        assertTrue(circuits.first().symbols.isNotEmpty())
+        val result = drawing(model)
+        assertNotNull(result)
+        assertTrue(result!!.heating)
+        assertEquals(false, result.collection)
+        assertTrue(result.symbols.isNotEmpty())
     }
 
     /**
@@ -53,9 +75,11 @@ class R1CircuitModelTest {
      */
     @Test
     fun groundSourceShowsBothCircuits() {
-        val circuits = Hydronic.build("ground_source_hp", "brine", "water", 1004.0)
-        assertEquals(2, circuits.size)
-        assertEquals("LÄMMITYSPIIRI", circuits[0].title)
-        assertEquals("KERUUPIIRI", circuits[1].title)
+        val result = drawing(R1CircuitModel(equipmentType = "ground_source_hp"))
+        assertNotNull(result)
+        assertTrue(result!!.heating)
+        assertTrue(result.collection)
+        assertTrue(result.symbols.any { it.kind == "heat_emitter" })
+        assertTrue(result.symbols.any { it.kind == "ground_collector" })
     }
 }
