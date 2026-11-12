@@ -22,6 +22,24 @@ public sealed class Thermo {
     public double? SaturationAtGauge(string fluid,double gauge,bool bubble) {
         if(!tables.RootElement.GetProperty("fluids").TryGetProperty(fluid,out var t))return null;var ps=t.GetProperty("pBarAbs").EnumerateArray().Select(x=>x.GetDouble()).ToArray();var p=gauge+1.01325;if(p<ps[0] || p>ps[^1])return null;var at=(p-ps[0])/(ps[1]-ps[0]);var index=Math.Min((int)at,ps.Length-2);var curve=t.GetProperty(bubble?"bubbleC":"dewC");return curve[index].GetDouble()+(at-index)*(curve[index+1].GetDouble()-curve[index].GetDouble());
     }
+    /// <summary>
+    /// Ylikuuman kylmäaineen entalpia (kJ/kg) halutussa paineessa ja tulistuksessa.
+    ///
+    /// Käytetään lämmitystilassa energiatasapainon tarkistukseen, jossa
+    /// kylmäainepuolen lämpöteho lasketaan massavirrasta ja entalpiasta
+    /// (h2 - h1). Taulukon superheat-akseli on sama kaikille paineille.
+    /// </summary>
+    public double? SuperheatedEnthalpy(string fluid,double pBarAbs,double superheatC) {
+        if(!tables.RootElement.GetProperty("fluids").TryGetProperty(fluid,out var t))return null;
+        var ps=t.GetProperty("pBarAbs").EnumerateArray().Select(x=>x.GetDouble()).ToArray();
+        if(pBarAbs<ps[0]||pBarAbs>ps[^1])return null;
+        int pi=Math.Clamp((int)((pBarAbs-ps[0])/(ps[1]-ps[0])),0,ps.Length-1);
+        var heats=t.GetProperty("superheatC").EnumerateArray().Select(x=>x.GetDouble()).ToArray();
+        int si=heats.Length-1;
+        if(superheatC<=heats[0])si=0;else for(int i=0;i<heats.Length-1;i++) if(superheatC<=heats[i+1]) {si=i;break;}
+        var cell=t.GetProperty("hSuperKjKg")[pi][si];
+        return cell.ValueKind==JsonValueKind.Null?null:cell.GetDouble();
+    }
     public (double Min,double Max,double Step) PressureScale(string fluid,bool high,double? value) {
         double Nice(double n)=>n<=0||!double.IsFinite(n)?2:n<=12?Math.Ceiling(n/2)*2:n<=40?Math.Ceiling(n/5)*5:Math.Ceiling(n/10)*10;
         double min=high?0:-1,max=high?40:16;

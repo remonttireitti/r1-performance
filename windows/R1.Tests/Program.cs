@@ -224,6 +224,70 @@ Test("Maalämpöpumpun kaaviossa on lämmityspiiri ja keruupiiri",()=>{
     Assert(Hydronic.Build("chiller","water","water",1004).Count==0);
     Assert(Hydronic.Build(null,"air","air",1004).Count==0);
 });
+// Mittauksen luotettavuus: lähestymislämpötila, energiatasapainon
+// ristiintarkistus ja kylmäaineen määrän tila.
+Test("Approach temperature is the outlet temperature minus saturation",()=>{
+    var reading=new Reading("t","t",new(){["evap_out_c"]=12.0,["cond_out_c"]=45.0},new(){["evap_saturation_c"]=5.0,["cond_saturation_c"]=40.0});
+    var analysis=PerformanceAnalysis.Evaluate(reading,false,"R410A");
+    Near(analysis.Approach.EvaporatorK,7.0);Near(analysis.Approach.CondenserK,5.0);
+    Assert(!analysis.Approach.EvaporatorTooSmall&&!analysis.Approach.CondenserTooSmall);
+});
+Test("Small approach temperature warns about the one degree error",()=>{
+    var reading=new Reading("t","t",new(){["evap_out_c"]=7.0},new(){["evap_saturation_c"]=5.0});
+    var analysis=PerformanceAnalysis.Evaluate(reading,false,"R410A");
+    Assert(analysis.Approach.EvaporatorTooSmall);
+    var warning=new AssessmentEngine().Evaluate(reading,"R410A","txv",new(),Array.Empty<string>()).Single(a=>a.Title=="Lähestymislämpötila on pieni (höyrystin)");
+    Assert(warning.Level==AssessmentLevel.Warning);
+    Assert(warning.Explanation.Contains("2,0 K")&&warning.Explanation.Contains("50 %"));
+});
+Test("Energy balance compares the refrigerant side with the liquid side",()=>{
+    var reading=new Reading("t","t",new(){["evap_air_capacity_kw"]=10.0},new(){["cooling_capacity_kw"]=12.0});
+    var analysis=PerformanceAnalysis.Evaluate(reading,false,"R410A");
+    Near(analysis.Balance.DeviationPct,16.6666666,.0001);
+    var warning=new AssessmentEngine().Evaluate(reading,"R410A","txv",new(),Array.Empty<string>()).Single(a=>a.Title=="Energiatasapaino ei täsmää");
+    Assert(warning.Level==AssessmentLevel.Warning);
+    Assert(warning.Explanation.Contains("16,7 %")&&warning.Explanation.Contains("12,00 kW"));
+});
+Test("Energy balance notes a five to ten percent deviation and stays quiet below five",()=>{
+    var noted=new Reading("t","t",new(){["evap_air_capacity_kw"]=10.0},new(){["cooling_capacity_kw"]=10.7});
+    var rules=new AssessmentEngine().Evaluate(noted,"R410A","txv",new(),Array.Empty<string>());
+    Assert(rules.Any(a=>a.Title=="Energiatasapainon poikkeama"&&a.Level==AssessmentLevel.Note));
+    var quiet=new Reading("t","t",new(){["evap_air_capacity_kw"]=10.0},new(){["cooling_capacity_kw"]=10.2});
+    var none=new AssessmentEngine().Evaluate(quiet,"R410A","txv",new(),Array.Empty<string>());
+    Assert(!none.Any(a=>a.Title=="Energiatasapaino ei täsmää"||a.Title=="Energiatasapainon poikkeama"));
+});
+Test("Undercharge and overcharge are read from superheat and subcooling",()=>{
+    var low=new Reading("t","t",new(),new(){["superheat_c"]=15.0,["subcooling_c"]=1.0});
+    Assert(PerformanceAnalysis.Evaluate(low,false,"R410A").Charge.Undercharged);
+    Assert(new AssessmentEngine().Evaluate(low,"R410A","txv",new(),Array.Empty<string>()).Any(a=>a.Title=="Kylmäainetta on liian vähän"));
+    var high=new Reading("t","t",new(),new(){["superheat_c"]=2.0,["subcooling_c"]=9.0});
+    Assert(PerformanceAnalysis.Evaluate(high,false,"R410A").Charge.Overcharged);
+    Assert(new AssessmentEngine().Evaluate(high,"R410A","txv",new(),Array.Empty<string>()).Any(a=>a.Title=="Kylmäainetta on liikaa"));
+    var normal=new Reading("t","t",new(),new(){["superheat_c"]=8.0,["subcooling_c"]=5.0});
+    Assert(!PerformanceAnalysis.Evaluate(normal,false,"R410A").Charge.Undercharged&&!PerformanceAnalysis.Evaluate(normal,false,"R410A").Charge.Overcharged);
+});
+Test("Energy balance is skipped when the powers are too small to compare",()=>{
+    var reading=new Reading("t","t",new(){["evap_air_capacity_kw"]=0.05},new(){["cooling_capacity_kw"]=0.05});
+    var analysis=PerformanceAnalysis.Evaluate(reading,false,"R410A");
+    Assert(!analysis.Balance.Comparable);
+    Assert(analysis.Balance.SkippedReason!=null&&analysis.Balance.SkippedReason.Contains("liian pieniä"));
+});
+Test("Heating mode energy balance uses the condenser side and the discharge enthalpy",()=>{
+    var reading=new Reading("t","t",
+        new(){["p_low_barg"]=4.4,["p_high_barg"]=25.0,["t_suction_c"]=10.0,["t_discharge_c"]=70.0,["cond_air_capacity_kw"]=12.0},
+        new(){["evap_saturation_c"]=0.0,["cond_saturation_c"]=40.0,["mass_flow_kg_s"]=0.05});
+    var analysis=PerformanceAnalysis.Evaluate(reading,true,"R410A");
+    Assert(analysis.Balance.HeatingMode);
+    Assert(analysis.Balance.RefrigerantKw is {} kw&&kw>0);
+    Near(analysis.Balance.RefrigerantKw!.Value,0.05*(455.8722-421.5937),.001);
+    Assert(analysis.Balance.DeviationPct is {} deviation&&deviation>50);
+});
+Test("Superheated enthalpy is interpolated inside the table and null outside",()=>{
+    var thermo=new Thermo();
+    Assert(thermo.SuperheatedEnthalpy("R410A",10.0,10.0) is {} h&&h>400);
+    Assert(thermo.SuperheatedEnthalpy("R410A",0.1,10.0)==null);
+    Assert(thermo.SuperheatedEnthalpy("Tuntematon",10.0,10.0)==null);
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

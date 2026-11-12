@@ -113,7 +113,7 @@ public sealed class Station : Notify, IDisposable {
     private IEnumerable<ManualCalculatedInput> ActiveManualCalculated=>ManualCalculatedInputs.Where(m=>m.Value!=null);
     public string[] ManualRoles=>ActiveManualInputs.Select(m=>m.Role.Id).ToArray();
     public string ManualSummary=>ActiveManualInputs.Any()||ActiveManualCalculated.Any()?$"Analyysissä {ActiveManualInputs.Count()+ActiveManualCalculated.Count()} käsinarvoa":"Käsinarvot";
-    public IReadOnlyList<Assessment> Assessments=>assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"));
+    public IReadOnlyList<Assessment> Assessments=>assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode);
     public string TestoChip=>"Testo "+(lastTesto is {} t&&DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15)?"●":"○");public string PowerChip=>"ESP32 "+(PowerFresh?"●":"○");public string CloudChip=>"Pilvi "+(secrets.UserRemoved||!IsPaired?"○":CloudStatus.Contains("epäonnistui")?"!":"●");
     public ObservableCollection<SensorRow> Rows {get;}=new();
     public ObservableCollection<string> FoundHosts {get;}=new();
@@ -218,6 +218,13 @@ public sealed class Station : Notify, IDisposable {
         get {
             if(ElectricalEnabled){yield return new("Sähköteho",Watts+" kW");yield return new("COP",Cop);}
             foreach(var metric in new[]{("Tulistus","superheat_c","K"),("Alijäähdytys","subcooling_c","K"),("Höyrystyminen","evap_saturation_c","°C"),("Lauhtuminen","cond_saturation_c","°C"),("Massavirta","mass_flow_kg_s","kg/s"),("Kylmäteho","cooling_capacity_kw","kW")})yield return new(metric.Item1,Format(DisplayReading?.calculated.GetValueOrDefault(metric.Item2),metric.Item2=="mass_flow_kg_s"?"0.0000":"0.00")+" "+metric.Item3);
+            // Mittauksen luotettavuus: lähestymislämpötila, energiatasapainon
+            // ristiintarkistus ja kylmäaineen määrän tila.
+            var analysis=PerformanceAnalysis.Evaluate(DisplayReading,HeatingMode,EffectiveFluid);
+            yield return new("Lähestymislämpö (höyrystin)",Format(analysis.Approach.EvaporatorK)+" K");
+            yield return new("Lähestymislämpö (lauhdutin)",Format(analysis.Approach.CondenserK)+" K");
+            yield return new("Energiatasapainon poikkeama",analysis.Balance.DeviationPct is {} deviation?Format(deviation,"0.0")+" %":"—");
+            yield return new("Kylmäaineen määrä",analysis.Charge.Undercharged?"vajaa":analysis.Charge.Overcharged?"ylitäyttynä":"tasossa");
         }
     }
     public string CalculationInfo=>DisplayReading is {} c ? $"Ylikuumeneminen {Format(c.calculated.GetValueOrDefault("superheat_c"))} K     Alijäähdytys {Format(c.calculated.GetValueOrDefault("subcooling_c"))} K\nMassavirta {Format(c.calculated.GetValueOrDefault("mass_flow_kg_s"),"0.0000")} kg/s     Kylmäteho {Format(c.calculated.GetValueOrDefault("cooling_capacity_kw"))} kW" : "Ei laskentatuloksia.";
