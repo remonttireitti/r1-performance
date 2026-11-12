@@ -124,7 +124,7 @@ class PerformanceAnalysisTest {
 
     @Test
     fun `small approach temperature raises a warning`() {
-        // Vesi lähtee 2,0 K päälle kylläislämpötilan: lämpöteho on erittäin herkkä.
+        // Vesi lähtee 2,0 K päälle kylläislämpötilan: mitattua lämpötilaa ei voi luottaa.
         val analysis = coolingAnalysis(
             sensors = SensorSnapshot(evapOutC = 2.0, condOutC = 50.0),
         )
@@ -141,8 +141,57 @@ class PerformanceAnalysisTest {
         val warning = assessments.first { it.title == "Lähestymislämpötila on pieni (höyrystin)" }
         assertEquals(AssessmentLevel.Warning, warning.level)
         assertEquals(
-            "Lämpötilaero on pieni (2,0 K): yhden asteen mittausvirhe muuttaa lämpötehoa " +
-                "noin 50 %:lla. Varmista antureiden eristäminen ja asennus pistemittauksena " +
+            "Lähestymislämpötila on pieni (2,0 K): yhden asteen mittausvirhe on noin 50 % " +
+                "itse lämpötilaeroon nähden, joten mitattua lämpötehoa ei voi pitää " +
+                "luotettavana. Varmista antureiden eristäminen, asennus pistemittauksena " +
+                "putken sisällä ja painemittauksen tarkkuus.",
+            warning.explanation,
+        )
+    }
+
+    @Test
+    fun `sub kelvin approach temperature is reported as a multiple`() {
+        val analysis = coolingAnalysis(
+            sensors = SensorSnapshot(evapOutC = 5.0, condOutC = 50.0),
+            cop = copResult(evaporationTempC = 5.16),
+        )
+
+        assertEquals(-0.16, analysis.approach.evaporatorK!!, 0.0001)
+        assertTrue(analysis.approach.evaporatorTooSmall)
+
+        val assessments = AssessmentEngine.evaluate(
+            AssessmentInput(analysis = analysis),
+            properties,
+        )
+        val warning = assessments.first { it.title == "Lähestymislämpötila on pieni (höyrystin)" }
+        assertEquals(
+            "Lähestymislämpötila on pieni (0,16 K): yhden asteen mittausvirhe on noin " +
+                "6-kertainen itse lämpötilaeroon nähden, joten mitattua lämpötehoa ei voi " +
+                "pitää luotettavana. Varmista antureiden eristäminen, asennus pistemittauksena " +
+                "putken sisällä ja painemittauksen tarkkuus.",
+            warning.explanation,
+        )
+    }
+
+    @Test
+    fun `small fluid side delta makes the heat output sensitive`() {
+        // Liuros lähtee 0,16 K lämpimämmäksi kuin tuli: lämpöteho on hyvin herkkä.
+        val analysis = coolingAnalysis(
+            sensors = SensorSnapshot(evapInC = 12.0, evapOutC = 11.84, condOutC = 50.0),
+        )
+
+        assertEquals(0.16, analysis.fluidDelta.evaporatorK!!, 0.0001)
+        assertTrue(analysis.fluidDelta.evaporatorTooSmall)
+
+        val assessments = AssessmentEngine.evaluate(
+            AssessmentInput(analysis = analysis),
+            properties,
+        )
+        val warning = assessments.first { it.title == "Lämpötilaero on pieni (höyrystin)" }
+        assertEquals(AssessmentLevel.Warning, warning.level)
+        assertEquals(
+            "Lämpötilaero on pieni (0,16 K): yhden asteen mittausvirhe muuttaa lämpötehoa " +
+                "noin 625 %:lla. Varmista antureiden eristäminen ja asennus pistemittauksena " +
                 "putken sisällä.",
             warning.explanation,
         )

@@ -51,6 +51,9 @@ object PerformanceAnalysis {
     /** Tulistuksen raja kylmäaineen ylitäytölle (K). */
     const val OVERCHARGE_SUPERHEAT_K = 3.0
 
+    /** Liuospuolen lämpötilaeron raja: alle tämän lämpöteho on virheherkkä (K). */
+    const val FLUID_DELTA_MIN_K = 3.0
+
     /**
      * Lähestymislämpötilat (K).
      *
@@ -71,6 +74,32 @@ object PerformanceAnalysis {
 
         private fun tooSmall(value: Double?): Boolean =
             value != null && abs(value) < APPROACH_MIN_K
+    }
+
+    /**
+     * Liuospuolen lämpötilaerot (K).
+     *
+     * Lämpöteho lasketaan liuospuolelta näiden erojen kautta
+     * (Q = m_dot · cp · ΔT), joten pieni ero tekee lämpötehosta herkän
+     * yhden asteen mittausvirheelle.
+     *
+     * @param evaporatorK höyrystinpuolen lämpötilaero (K)
+     * @param condenserK lauhdutinpuolen lämpötilaero (K)
+     */
+    data class FluidDelta(
+        val evaporatorK: Double? = null,
+        val condenserK: Double? = null,
+    ) {
+        /** Onko höyrystinpuolen lämpötilaero liian pieni? */
+        val evaporatorTooSmall: Boolean
+            get() = tooSmall(evaporatorK)
+
+        /** Onko lauhdutinpuolen lämpötilaero liian pieni? */
+        val condenserTooSmall: Boolean
+            get() = tooSmall(condenserK)
+
+        private fun tooSmall(value: Double?): Boolean =
+            value != null && abs(value) < FLUID_DELTA_MIN_K
     }
 
     /**
@@ -109,11 +138,13 @@ object PerformanceAnalysis {
      * Analyysin tulos.
      *
      * @param approach lähestymislämpötilat
+     * @param fluidDelta liuospuolen lämpötilaerot
      * @param balance energiatasapainon vertailu
      * @param charge kylmäaineen määrän tila
      */
     data class Result(
         val approach: Approach = Approach(),
+        val fluidDelta: FluidDelta = FluidDelta(),
         val balance: EnergyBalance = EnergyBalance(),
         val charge: ChargeState = ChargeState(),
     )
@@ -148,8 +179,15 @@ object PerformanceAnalysis {
                 saturationC = cop?.condensingTempC,
             ),
         )
+        val fluidDelta = FluidDelta(
+            evaporatorK = fluidDeltaK(sensors.evapInC, sensors.evapOutC)
+                ?: fluidDeltaK(sensors.evapAirInC, sensors.evapAirOutC),
+            condenserK = fluidDeltaK(sensors.condInC, sensors.condOutC)
+                ?: fluidDeltaK(sensors.condAirInC, sensors.condAirOutC),
+        )
         return Result(
             approach = approach,
+            fluidDelta = fluidDelta,
             balance = energyBalance(
                 sensors = sensors,
                 cop = cop,
@@ -173,6 +211,18 @@ object PerformanceAnalysis {
     private fun approachK(outletC: Double?, saturationC: Double?): Double? {
         if (outletC == null || saturationC == null) return null
         return outletC - saturationC
+    }
+
+    /**
+     * Liuospuolen lämpötilaero: lähtölämpötila miinus lopputlämpötila.
+     *
+     * @param inC lämpötila ennen lämmönvaihtinta (°C)
+     * @param outC lämpötila lämmönvaihtimen jälkeen (°C)
+     * @return lämpötilaero (K) tai null, jos jokin arvo puuttuu
+     */
+    private fun fluidDeltaK(inC: Double?, outC: Double?): Double? {
+        if (inC == null || outC == null) return null
+        return inC - outC
     }
 
     /**

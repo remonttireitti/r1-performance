@@ -22,11 +22,15 @@ public sealed class AssessmentEngine {
         if(missing.Length>0)result.Add(new(AssessmentLevel.Limitation,"Arvio on osittainen","Puuttuu: "+string.Join(", ",missing)+". Puuttuvaa lukemaa ei korvata nollalla eikä sen perusteella tehdä vikapäätelmää."));
         if(p.GetValueOrDefault("p_low_barg")!=null&&c.GetValueOrDefault("evap_saturation_c")==null||p.GetValueOrDefault("p_high_barg")!=null&&c.GetValueOrDefault("cond_saturation_c")==null)result.Add(new(AssessmentLevel.Warning,"Kyllästyslämpöä ei voida laskea","Paine on kylmäaineen taulukkoalueen ulkopuolella tai kylmäaine puuttuu. Tarkista valinta ja bar(g)/bar(a); arvoa ei ekstrapoloida."));
         if(manualRoles.Count>0)result.Add(new(AssessmentLevel.Note,$"Analyysissä {manualRoles.Count} käsinarvoa","Käsinarvot täydentävät vain puuttuvia anturiarvoja. Ne ovat tämän käynnistyskerran analyysiarvoja, eivät todiste anturiyhteydestä eikä niitä lähetetä anturidatana."));
-        // Lähestymislämpötilat: pieni lämpötilaero tekee lämpötehosta herkän
-        // yhden asteen mittausvirheelle.
+        // Lähestymislämpötilat: pieni lämpötilaero kylläislämpötilaan tarkoittaa,
+        // ettei mitattua lämpötilaa voi pitää luotettavana.
         var analysis=PerformanceAnalysis.Evaluate(reading,heatingMode,fluid);
         if(analysis.Approach.EvaporatorTooSmall)result.Add(new(AssessmentLevel.Warning,"Lähestymislämpötila on pieni (höyrystin)",ApproachWarning(analysis.Approach.EvaporatorK!.Value)));
         if(analysis.Approach.CondenserTooSmall)result.Add(new(AssessmentLevel.Warning,"Lähestymislämpötila on pieni (lauhdutin)",ApproachWarning(analysis.Approach.CondenserK!.Value)));
+        // Liuospuolen lämpötilaerot: lämpöteho lasketaan näistä, joten pieni
+        // lämpötilaero tekee lämpötehosta herkän yhden asteen mittausvirheelle.
+        if(analysis.FluidDelta.EvaporatorTooSmall)result.Add(new(AssessmentLevel.Warning,"Lämpötilaero on pieni (höyrystin)",FluidDeltaWarning(analysis.FluidDelta.EvaporatorK!.Value)));
+        if(analysis.FluidDelta.CondenserTooSmall)result.Add(new(AssessmentLevel.Warning,"Lämpötilaero on pieni (lauhdutin)",FluidDeltaWarning(analysis.FluidDelta.CondenserK!.Value)));
         // Energiatasapainon ristiintarkistus: kylmäainepuolen ja liuospuolen
         // lämpötehojen erotus.
         var balance=analysis.Balance;
@@ -51,12 +55,59 @@ public sealed class AssessmentEngine {
     /// <summary>
     /// Lähestymislämpötilan varoitusteksti.
     ///
-    /// Yhden asteen mittausvirhe muuttaa lämpötehoa suhteellisesti noin
-    /// 100 / ΔT prosenttia.
+    /// Lähestymislämpötila on lämpönvaihtimen toisen puolen ja kylmäaineen
+    /// kylläislämpötilan ero. Se ei esiinny lämpötehon laskennassa, joten siitä
+    /// ei voi päätellä lämpötehon virheriskiä. Pieni ero tarkoittaa, että mitattu
+    /// lämpötila on käytännössä kylmäaineen kylläislämpötila: yhden asteen virhe
+    /// on moninkertainen itse lämpötilaeroon nähden.
     /// </summary>
     private static string ApproachWarning(double deltaK) {
-        var magnitude=Math.Abs(deltaK);
-        var percent=magnitude>0?Math.Clamp((int)Math.Round(100.0/magnitude),1,9999):9999;
-        return "Lämpötilaero on pieni ("+F(magnitude)+" K): yhden asteen mittausvirhe muuttaa lämpötehoa noin "+percent+" %:lla. Varmista antureiden eristäminen ja asennus pistemittauksena putken sisällä.";
+        var shown=RoundedDelta(deltaK);
+        var impact=shown<1
+            ? "on noin "+RoundPercent(1.0/shown)+"-kertainen"
+            : "on noin "+RoundPercent(100.0/shown)+" %";
+        return "Lähestymislämpötila on pieni ("+DeltaText(shown)+" K): yhden asteen mittausvirhe "
+            +impact+" itse lämpötilaeroon nähden, joten mitattua lämpötehoa ei voi pitää luotettavana. "
+            +"Varmista antureiden eristäminen, asennus pistemittauksena putken sisällä ja painemittauksen tarkkuus.";
     }
+
+    /// <summary>
+    /// Liuospuolen lämpötilaeron varoitusteksti.
+    ///
+    /// Lämpöteho lasketaan liuospuolelta lämpötilaeron kautta
+    /// (Q = m_dot · cp · ΔT), joten yhden asteen mittausvirhe muuttaa lämpötehoa
+    /// suhteellisesti noin 100 / ΔT prosenttia.
+    /// </summary>
+    private static string FluidDeltaWarning(double deltaK) {
+        var shown=RoundedDelta(deltaK);
+        var percent=Math.Clamp(RoundPercent(100.0/shown),1,9999);
+        return "Lämpötilaero on pieni ("+DeltaText(shown)+" K): yhden asteen mittausvirhe muuttaa "
+            +"lämpötehoa noin "+percent+" %:lla. Varmista antureiden eristäminen ja asennus "
+            +"pistemittauksena putken sisällä.";
+    }
+
+    /// <summary>
+    /// Pyöristää luvun puolilukua ylöspäin samaan tapaa kuin Android ja web.
+    /// </summary>
+    private static int RoundPercent(double value) => (int)Math.Floor(value + 0.5);
+
+    /// <summary>
+    /// Pyöristetty lämpötilaero, jota käytetään suhteiden laskennassa.
+    ///
+    /// Pyöristys tehdään ennen suhteen laskentaa, jotta luku, joka näytetään,
+    /// vastaa myös sitä, mitä lukija laskee käsin.
+    /// </summary>
+    private static double RoundedDelta(double deltaK) {
+        var magnitude=Math.Abs(deltaK);
+        return magnitude<1 ? Math.Floor(magnitude*100.0+0.5)/100.0 : Math.Floor(magnitude*10.0+0.5)/10.0;
+    }
+
+    /// <summary>
+    /// Muotoilee lämpötilaeron suomalaisella desimaalipilkulla.
+    ///
+    /// Alle yhden kelvinin ero näytetään kahdella desimaalilla, jotta se vastaa
+    /// käsin laskettavaa suhdetta.
+    /// </summary>
+    private static string DeltaText(double magnitude) =>
+        magnitude<1 ? magnitude.ToString("0.00",CultureInfo.GetCultureInfo("fi-FI")) : F(magnitude);
 }

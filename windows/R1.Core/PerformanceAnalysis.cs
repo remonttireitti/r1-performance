@@ -26,6 +26,9 @@ public static class PerformanceAnalysis {
     /// <summary>Lähestymislämpötilan raja (K): alle tämän lämpöteho on epäluotettava.</summary>
     public const double ApproachMinK = 3.0;
 
+    /// <summary>Liuospuolen lämpötilaeron raja (K): alle tämän lämpöteho on virheherkkä.</summary>
+    public const double FluidDeltaMinK = 3.0;
+
     /// <summary>Energiatasapainon poikkeama, jonka yli mennessä varoitetaan (%).</summary>
     public const double BalanceWarningPct = 10.0;
 
@@ -56,6 +59,21 @@ public static class PerformanceAnalysis {
         public bool CondenserTooSmall => CondenserK is { } v && Math.Abs(v) < ApproachMinK;
     }
 
+    /// <summary>
+    /// Liuospuolen lämpötilaerot (K).
+    ///
+    /// Lämpöteho lasketaan liuospuolelta näiden erojen kautta
+    /// (Q = m_dot · cp · ΔT), joten pieni ero tekee lämpötehosta herkän
+    /// yhden asteen mittausvirheelle.
+    /// </summary>
+    public sealed record FluidDelta(double? EvaporatorK = null, double? CondenserK = null) {
+        /// <summary>Onko höyrystinpuolen lämpötilaero liian pieni?</summary>
+        public bool EvaporatorTooSmall => EvaporatorK is { } v && Math.Abs(v) < FluidDeltaMinK;
+
+        /// <summary>Onko lauhdutinpuolen lämpötilaero liian pieni?</summary>
+        public bool CondenserTooSmall => CondenserK is { } v && Math.Abs(v) < FluidDeltaMinK;
+    }
+
     /// <summary>Energiatasapainon vertailu.</summary>
     public sealed record EnergyBalance(double? RefrigerantKw = null, double? FluidKw = null, double? DeviationPct = null, bool HeatingMode = false, string? SkippedReason = null) {
         /// <summary>Onko vertailu tehty ja poikkeama tiedossa?</summary>
@@ -66,7 +84,7 @@ public static class PerformanceAnalysis {
     public sealed record ChargeState(bool Undercharged = false, bool Overcharged = false);
 
     /// <summary>Analyysin tulos.</summary>
-    public sealed record Result(Approach Approach, EnergyBalance Balance, ChargeState Charge);
+    public sealed record Result(Approach Approach, FluidDelta FluidDelta, EnergyBalance Balance, ChargeState Charge);
 
     /// <summary>
     /// Laskee mittauksen luotettavuuden analyysit.
@@ -75,13 +93,16 @@ public static class PerformanceAnalysis {
     /// <param name="heatingMode">mitataanko lämmitystoimintoa</param>
     /// <param name="fluid">kylmäaine</param>
     public static Result Evaluate(Reading? reading, bool heatingMode, string fluid) {
-        if (reading == null) return new Result(new Approach(), new EnergyBalance(), new ChargeState());
+        if (reading == null) return new Result(new Approach(), new FluidDelta(), new EnergyBalance(), new ChargeState());
         var p = reading.payload;
         var c = reading.calculated;
         var approach = new Approach(
             EvaporatorK: ApproachK(p.GetValueOrDefault("evap_out_c") ?? p.GetValueOrDefault("evap_air_out_c"), c.GetValueOrDefault("evap_saturation_c")),
             CondenserK: ApproachK(p.GetValueOrDefault("cond_out_c") ?? p.GetValueOrDefault("cond_air_out_c"), c.GetValueOrDefault("cond_saturation_c")));
-        return new Result(approach, EnergyBalanceOf(reading, heatingMode, fluid), ChargeStateOf(c));
+        var fluidDelta = new FluidDelta(
+            EvaporatorK: FluidDeltaK(p, "evap"),
+            CondenserK: FluidDeltaK(p, "cond"));
+        return new Result(approach, fluidDelta, EnergyBalanceOf(reading, heatingMode, fluid), ChargeStateOf(c));
     }
 
     /// <summary>
@@ -89,6 +110,20 @@ public static class PerformanceAnalysis {
     /// </summary>
     private static double? ApproachK(double? outletC, double? saturationC) =>
         outletC == null || saturationC == null ? null : outletC - saturationC;
+
+    /// <summary>
+    /// Liuospuolen lämpötilaero: lähtölämpötila miinus lopputlämpötila.
+    ///
+    /// Vesipuolta käytetään ensisijaisesti ja ilmapuolta silloin, kun vettä ei
+    /// mitata.
+    /// </summary>
+    private static double? FluidDeltaK(Dictionary<string, double?> p, string side) =>
+        DeltaK(p.GetValueOrDefault($"{side}_in_c"), p.GetValueOrDefault($"{side}_out_c"))
+        ?? DeltaK(p.GetValueOrDefault($"{side}_air_in_c"), p.GetValueOrDefault($"{side}_air_out_c"));
+
+    /// <summary>Lämpötilaero kahden lukeman välillä.</summary>
+    private static double? DeltaK(double? inC, double? outC) =>
+        inC == null || outC == null ? null : inC.Value - outC.Value;
 
     /// <summary>
     /// Energiatasapainon vertailu.

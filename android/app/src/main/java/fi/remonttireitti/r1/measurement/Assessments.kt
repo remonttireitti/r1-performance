@@ -161,8 +161,8 @@ object AssessmentEngine {
             )
         }
 
-        // Lähestymislämpötilat: pieni lämpötilaero tekee lämpötehosta herkän
-        // yhden asteen mittausvirheelle.
+        // Lähestymislämpötilat: pieni lämpötilaero kylläislämpötilaan tarkoittaa,
+        // ettei mitattua lämpötilaa voi pitää luotettavana.
         val approach = input.analysis.approach
         if (approach.evaporatorTooSmall) {
             result.add(
@@ -179,6 +179,28 @@ object AssessmentEngine {
                     AssessmentLevel.Warning,
                     "Lähestymislämpötila on pieni (lauhdutin)",
                     approachWarning(approach.condenserK!!),
+                ),
+            )
+        }
+
+        // Liuospuolen lämpötilaerot: lämpöteho lasketaan näistä, joten pieni
+        // lämpötilaero tekee lämpötehosta herkän yhden asteen mittausvirheelle.
+        val fluidDelta = input.analysis.fluidDelta
+        if (fluidDelta.evaporatorTooSmall) {
+            result.add(
+                Assessment(
+                    AssessmentLevel.Warning,
+                    "Lämpötilaero on pieni (höyrystin)",
+                    fluidDeltaWarning(fluidDelta.evaporatorK!!),
+                ),
+            )
+        }
+        if (fluidDelta.condenserTooSmall) {
+            result.add(
+                Assessment(
+                    AssessmentLevel.Warning,
+                    "Lämpötilaero on pieni (lauhdutin)",
+                    fluidDeltaWarning(fluidDelta.condenserK!!),
                 ),
             )
         }
@@ -392,22 +414,78 @@ object AssessmentEngine {
     /**
      * Lähestymislämpötilan varoitusteksti.
      *
-     * Yhden asteen mittausvirhe muuttaa lämpötehoa suhteellisesti noin
-     * 100 / ΔT prosenttia.
+     * Lähestymislämpötila on lämpönvaihtimen toisen puolen ja kylmäaineen
+     * kylläislämpötilan ero. Se ei esiinny lämpötehon laskennassa, joten siitä
+     * ei voi päätellä lämpötehon virheriskiä. Pieni ero tarkoittaa, että mitattu
+     * lämpötila on käytännössä kylmäaineen kylläislämpötila: yhden asteen virhe
+     * on moninkertainen itse lämpötilaeroon nähden.
      *
-     * @param deltaK lämpötilaero (K)
+     * @param deltaK lähestymislämpötila (K)
      */
     private fun approachWarning(deltaK: Double): String {
-        val magnitude = abs(deltaK)
-        val percent = if (magnitude > 0.0) {
-            Math.round(100.0 / magnitude).toInt().coerceIn(1, 9999)
+        val shown = roundedDelta(deltaK)
+        val impact = if (shown < 1.0) {
+            "on noin ${roundPercent(1.0 / shown)}-kertainen"
         } else {
-            9999
+            "on noin ${roundPercent(100.0 / shown)} %"
         }
-        return "Lämpötilaero on pieni (${f(magnitude)} K): yhden asteen mittausvirhe muuttaa " +
+        return "Lähestymislämpötila on pieni (${deltaText(shown)} K): yhden asteen mittausvirhe " +
+            "$impact itse lämpötilaeroon nähden, joten mitattua lämpötehoa ei voi pitää " +
+            "luotettavana. Varmista antureiden eristäminen, asennus pistemittauksena putken " +
+            "sisällä ja painemittauksen tarkkuus."
+    }
+
+    /**
+     * Liuospuolen lämpötilaeron varoitusteksti.
+     *
+     * Lämpöteho lasketaan liuospuolelta lämpötilaeron kautta
+     * (Q = m_dot · cp · ΔT), joten yhden asteen mittausvirhe muuttaa lämpötehoa
+     * suhteellisesti noin 100 / ΔT prosenttia.
+     *
+     * @param deltaK liuospuolen lämpötilaero (K)
+     */
+    private fun fluidDeltaWarning(deltaK: Double): String {
+        val shown = roundedDelta(deltaK)
+        val percent = roundPercent(100.0 / shown).coerceIn(1, 9999)
+        return "Lämpötilaero on pieni (${deltaText(shown)} K): yhden asteen mittausvirhe muuttaa " +
             "lämpötehoa noin $percent %:lla. Varmista antureiden eristäminen ja asennus " +
             "pistemittauksena putken sisällä."
     }
+
+    /**
+     * Pyöristää luvun puolilukua ylöspäin samaan tapaa kuin PC ja web.
+     *
+     * @param value arvo
+     */
+    private fun roundPercent(value: Double): Int = Math.floor(value + 0.5).toInt()
+
+    /**
+     * Pyöristetty lämpötilaero, jota käytetään suhteiden laskennassa.
+     *
+     * Pyöristys tehdään ennen suhteen laskentaa, jotta luku, joka näytetään,
+     * vastaa myös sitä, mitä lukija laskee käsin.
+     *
+     * @param deltaK lämpötilaero (K)
+     */
+    private fun roundedDelta(deltaK: Double): Double {
+        val magnitude = abs(deltaK)
+        return if (magnitude < 1.0) {
+            Math.floor(magnitude * 100.0 + 0.5) / 100.0
+        } else {
+            Math.floor(magnitude * 10.0 + 0.5) / 10.0
+        }
+    }
+
+    /**
+     * Muotoilee lämpötilaeron suomalaisella desimaalipilkulla.
+     *
+     * Alle yhden kelvinin ero näytetään kahdella desimaalilla, jotta se vastaa
+     * käsin laskettavaa suhdetta.
+     *
+     * @param magnitude lämpötilaero (K)
+     */
+    private fun deltaText(magnitude: Double): String =
+        if (magnitude < 1.0) f2(magnitude) else f(magnitude)
 
     /**
      * Muotoilee luvun suomalaisella desimaalipilkulla.
