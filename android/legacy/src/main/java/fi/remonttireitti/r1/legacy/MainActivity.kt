@@ -886,6 +886,11 @@ class MainActivity : Activity() {
                     pill(gateStatus, Tone.OK)
                     loginStatus.text = "Kirjautuneena: $email"
                     pill(loginStatus, Tone.OK)
+                    // Kirjautuminen onnistui, joten mittausasema avautuu.
+                    // Laitteen rekisteröinti tehdään jälkikäteen: sen virhe ei
+                    // saa lukita käyttäjän ulos, vaan virhe näytetään
+                    // käyttäjähallinnan kortissa.
+                    showLoginGate(false)
                     // Kirjautuminen rekisteröi laitteen aina: yritys on
                     // valinnainen, mutta ilman rekisteröintiä laitteella ei
                     // ole avainta eikä mittauksia lähetetä.
@@ -936,10 +941,10 @@ class MainActivity : Activity() {
                     pill(loginStatus, Tone.OK)
                 }
                 else -> {
+                    // Kirjautuminen onnistui, joten mittausasema pysyy
+                    // auki. Rekisteröintivirhe näytetään käyttäjähallinnassa.
                     val message = result.exceptionOrNull()?.message
                         ?: "Laitteen rekisteröinti epäonnistui"
-                    gateStatus.text = message
-                    pill(gateStatus, Tone.BAD)
                     loginStatus.text = message
                     pill(loginStatus, Tone.BAD)
                 }
