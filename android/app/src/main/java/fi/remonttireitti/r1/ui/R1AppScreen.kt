@@ -472,6 +472,19 @@ private fun SchematicView(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         SchematicScopeStrip(selected = shown, scopes = scopes, onSelect = onScopeChange)
+        // Kerrotaan, miksi arvot ovat tyhjät: ilman Testo Smart -sovellusta
+        // antureita ei lueta lainkaan.
+        if (!state.testoConnected) {
+            PanelCard(title = "ANTURIARVOT EIVÄT KULJE") {
+                Text(
+                    "Testo Smart ei ole yhteydessä. Avaa Testo Smart -sovellus " +
+                        "tabletilla (tai puhelimella samassa lähiverkossa) ja pidä se " +
+                        "etualanalla koko mittauksen ajan. Arvot tulevat kaavioon heti.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = R1Colors.TextMuted,
+                )
+            }
+        }
         SchematicPanel(
             state = state,
             modifier = if (portrait) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
