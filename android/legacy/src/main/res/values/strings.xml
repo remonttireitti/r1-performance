@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">R1 Mittari</string>
+    <!-- Eri nimi kuin uusissa tableteissa, jotta molempien ikonit erottuvat. -->
+    <string name="app_name">R1 Mittari Tab 3</string>
 </resources>
