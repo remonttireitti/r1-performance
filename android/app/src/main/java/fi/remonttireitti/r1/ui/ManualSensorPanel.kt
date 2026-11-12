@@ -17,7 +17,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.measurement.ManualSensorKey
+import fi.remonttireitti.r1.measurement.SensorSnapshot
 import fi.remonttireitti.r1.ui.theme.R1Colors
+
+/**
+ * Kertoo mittauspisteen lähteen: anturi, projekti tai ei mitattu.
+ *
+ * @param key mittauspiste
+ * @param measured anturien lukemat
+ * @param project projektin käsinsyötetyt arvot
+ * @return kuvaus käyttäjälle
+ */
+private fun sensorHint(
+    key: ManualSensorKey,
+    measured: SensorSnapshot,
+    project: SensorSnapshot,
+): String {
+    val fromSensor = key.read(measured)
+    if (fromSensor != null) return "anturi: $fromSensor"
+    val fromProject = key.read(project)
+    if (fromProject != null) return "projekti: $fromProject · ei mitattu"
+    return "anturi: ei mitattu"
+}
 
 /**
  * Käsinsyöttö puuttuville mittauspisteille.
@@ -38,8 +59,10 @@ fun ManualSensorPanel(
 ) {
     val manual = state.manualSensors
     val measured = state.sensors
+    val project = state.projectSensors
     val rows = ManualSensorKey.entries.filter { key ->
-        key.read(manual) != null || key.read(measured) == null
+        key.read(manual) != null ||
+            (key.read(measured) == null && key.read(project) == null)
     }
     if (rows.isEmpty()) return
 
@@ -67,7 +90,7 @@ fun ManualSensorPanel(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(key.label, style = MaterialTheme.typography.labelLarge)
                         Text(
-                            "anturi: " + (key.read(measured)?.let { it.toString() } ?: "ei mitattu"),
+                            sensorHint(key, measured, project),
                             style = MaterialTheme.typography.labelSmall,
                             color = R1Colors.TextSubtle,
                         )

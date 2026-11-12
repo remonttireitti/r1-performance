@@ -39,6 +39,7 @@ import androidx.compose.ui.window.Dialog
 import fi.remonttireitti.r1.measurement.Assessment
 import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
+import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.ui.theme.R1Colors
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -313,9 +314,14 @@ fun PcStatusBar(state: AppState) {
  *
  * @param state sovelluksen tila
  * @param modifier asettelu
+ * @param onProbeTap käsinsyötön avaus painetusta
  */
 @Composable
-fun SchematicPanel(state: AppState, modifier: Modifier = Modifier) {
+fun SchematicPanel(
+    state: AppState,
+    modifier: Modifier = Modifier,
+    onProbeTap: (ManualSensorKey) -> Unit = {},
+) {
     var fullscreen by remember { mutableStateOf(false) }
     Card(
         shape = RoundedCornerShape(10.dp),
@@ -332,7 +338,7 @@ fun SchematicPanel(state: AppState, modifier: Modifier = Modifier) {
                     Text("KAAVIO KOKONAISUUDESSA", color = R1Colors.Ink, style = MaterialTheme.typography.labelSmall)
                 }
             }
-            CircuitSchematic(input = schematicInput(state))
+            CircuitSchematic(input = schematicInput(state), onProbeTap = onProbeTap)
         }
     }
     // Kaavio kokonaissuudessa: koko näyttö kaavioon, sulku oikeassa yläkulmassa.
@@ -348,7 +354,7 @@ fun SchematicPanel(state: AppState, modifier: Modifier = Modifier) {
                             Text("SULJE", color = R1Colors.Ink, style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    CircuitSchematic(input = schematicInput(state), fill = true)
+                    CircuitSchematic(input = schematicInput(state), fill = true, onProbeTap = onProbeTap)
                 }
             }
         }
@@ -363,16 +369,19 @@ fun SchematicPanel(state: AppState, modifier: Modifier = Modifier) {
 fun schematicInput(state: AppState): SchematicInput {
     // Kaavio näyttää myös käsin syötetyt arvot: ne täydentävät antureita.
     val sensors = state.effectiveSensors
+    // Antureista tulleet arvot erotetaan käsinarvoista: kun anturilta ei
+    // tule lukemaa, tunniste avaa käsinsyötön painalluksella.
+    val raw = state.sensors
     val cop = state.cop
     // Liousten lämpötilat näkyvät kaavion puolipaneeleissa, joten ne eivät
     // ole enää erillisiä anturitunnisteita.
     val probes = listOf(
-        SchematicProbe("IMUPAINE", null, SchematicAnchor.SUCTION),
-        SchematicProbe("IMUKAASU", sensors.tSuctionC, SchematicAnchor.SUCTION),
-        SchematicProbe("IMUPUTKI", sensors.tSuctionLineC, SchematicAnchor.SUCTION_LINE),
-        SchematicProbe("KUUMAKAASU", sensors.tDischargeC, SchematicAnchor.DISCHARGE),
-        SchematicProbe("NESTELINJA", sensors.tLiquidC, SchematicAnchor.LIQUID),
-        SchematicProbe("TXV JÄLKEEN", sensors.tExpansionOutC, SchematicAnchor.EXPANSION_OUT),
+        SchematicProbe("IMUPAINE", null, SchematicAnchor.SUCTION, ManualSensorKey.LowPressure, raw.pLowBarG != null),
+        SchematicProbe("IMUKAASU", sensors.tSuctionC, SchematicAnchor.SUCTION, ManualSensorKey.Suction, raw.tSuctionC != null),
+        SchematicProbe("IMUPUTKI", sensors.tSuctionLineC, SchematicAnchor.SUCTION_LINE, ManualSensorKey.SuctionLine, raw.tSuctionLineC != null),
+        SchematicProbe("KUUMAKAASU", sensors.tDischargeC, SchematicAnchor.DISCHARGE, ManualSensorKey.Discharge, raw.tDischargeC != null),
+        SchematicProbe("NESTELINJA", sensors.tLiquidC, SchematicAnchor.LIQUID, ManualSensorKey.Liquid, raw.tLiquidC != null),
+        SchematicProbe("TXV JÄLKEEN", sensors.tExpansionOutC, SchematicAnchor.EXPANSION_OUT, ManualSensorKey.ExpansionOut, raw.tExpansionOutC != null),
     )
     val evapAir = state.deviceType != DeviceType.WaterToWater
     return SchematicInput(

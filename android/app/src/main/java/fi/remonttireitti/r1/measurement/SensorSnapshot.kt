@@ -92,6 +92,59 @@ data class SensorSnapshot(
 )
 
 /**
+ * Yhdistää kaksi arvopaketia siten, että oma arvo voittaa.
+ *
+ * Tätä käytetään anturien, käsin syötettyjen arvojen ja projektin käsinarvojen
+ * yhdistämiseen: jokainen taso täydentää vain sitä, mitä edellinen taso ei
+ * mittaa.
+ *
+ * @param fallback täydennettävät arvot
+ * @return yhdistelmä
+ */
+fun SensorSnapshot.mergeMissing(fallback: SensorSnapshot): SensorSnapshot = copy(
+    pLowBarG = pLowBarG ?: fallback.pLowBarG,
+    pHighBarG = pHighBarG ?: fallback.pHighBarG,
+    vacuumBarG = vacuumBarG ?: fallback.vacuumBarG,
+    tSuctionC = tSuctionC ?: fallback.tSuctionC,
+    tDischargeC = tDischargeC ?: fallback.tDischargeC,
+    tLiquidC = tLiquidC ?: fallback.tLiquidC,
+    tCoilC = tCoilC ?: fallback.tCoilC,
+    tExpansionOutC = tExpansionOutC ?: fallback.tExpansionOutC,
+    tSuctionLineC = tSuctionLineC ?: fallback.tSuctionLineC,
+    evapCoilC = evapCoilC ?: fallback.evapCoilC,
+    condCoilC = condCoilC ?: fallback.condCoilC,
+    evapAirInC = evapAirInC ?: fallback.evapAirInC,
+    evapAirOutC = evapAirOutC ?: fallback.evapAirOutC,
+    condAirInC = condAirInC ?: fallback.condAirInC,
+    condAirOutC = condAirOutC ?: fallback.condAirOutC,
+    evapInC = evapInC ?: fallback.evapInC,
+    evapOutC = evapOutC ?: fallback.evapOutC,
+    condInC = condInC ?: fallback.condInC,
+    condOutC = condOutC ?: fallback.condOutC,
+    evapAirVelocityMs = evapAirVelocityMs ?: fallback.evapAirVelocityMs,
+    condAirVelocityMs = condAirVelocityMs ?: fallback.condAirVelocityMs,
+    evapAirFlowM3h = evapAirFlowM3h ?: fallback.evapAirFlowM3h,
+    condAirFlowM3h = condAirFlowM3h ?: fallback.condAirFlowM3h,
+    evapWaterFlowLpm = evapWaterFlowLpm ?: fallback.evapWaterFlowLpm,
+    condWaterFlowLpm = condWaterFlowLpm ?: fallback.condWaterFlowLpm,
+    humidityPct = humidityPct ?: fallback.humidityPct,
+    dewPointC = dewPointC ?: fallback.dewPointC,
+    evapAirInHumidityPct = evapAirInHumidityPct ?: fallback.evapAirInHumidityPct,
+    evapAirOutHumidityPct = evapAirOutHumidityPct ?: fallback.evapAirOutHumidityPct,
+    condAirInHumidityPct = condAirInHumidityPct ?: fallback.condAirInHumidityPct,
+    condAirOutHumidityPct = condAirOutHumidityPct ?: fallback.condAirOutHumidityPct,
+    evapAirInDewPointC = evapAirInDewPointC ?: fallback.evapAirInDewPointC,
+    evapAirOutDewPointC = evapAirOutDewPointC ?: fallback.evapAirOutDewPointC,
+    condAirInDewPointC = condAirInDewPointC ?: fallback.condAirInDewPointC,
+    condAirOutDewPointC = condAirOutDewPointC ?: fallback.condAirOutDewPointC,
+    electricalPowerKw = electricalPowerKw ?: fallback.electricalPowerKw,
+    electricalCurrentA = electricalCurrentA ?: fallback.electricalCurrentA,
+    electricalVoltageV = electricalVoltageV ?: fallback.electricalVoltageV,
+    electricalPowerFactor = electricalPowerFactor ?: fallback.electricalPowerFactor,
+    batteryPct = batteryPct ?: fallback.batteryPct,
+)
+
+/**
  * Onko antureista saatu yhtään lukemaa.
  *
  * Käytetään mm. mittauksen aloituksessa: mittaus käynnistyy myös ilman

@@ -4,9 +4,13 @@ import fi.remonttireitti.r1.device.DeviceIdentity
 import fi.remonttireitti.r1.measurement.ProbeRoleReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.builtins.ListSerializer
 import java.net.HttpURLConnection
@@ -503,6 +507,46 @@ class SupabaseClient(
                     ListSerializer(R1Project.serializer()),
                     response.body,
                 )
+            }
+        }
+
+    /**
+     * Hakee projektien käsinsyötetyt mittauspisteet.
+     *
+     * Arvot täydentävät antureita: arvoa käytetään vain, kun mittarilta ei
+     * tule lukemaa. Jos sarake ei ole vielä tietokannassa, tyhjä lista
+     * palautetaan ilman virhettä: mittaus toimii silti.
+     *
+     * @param accessToken käyttäjän access token
+     * @return projektitunnus -> mittauspisteen arvo
+     */
+    suspend fun listProjectManualPoints(
+        accessToken: String,
+    ): Result<Map<String, Map<String, Double>>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val response = request(
+                    method = "GET",
+                    path = "/rest/v1/r1_projects?select=id,manual_points&status=eq.active",
+                    headers = authHeaders(accessToken),
+                )
+                // Sarake voi puuttua vanhasta tietokannasta. Siinä tapauksessa
+                // käsinarvoja ei ole, mutta mittaus toimii muuten.
+                if (response.code !in 200..299) {
+                    return@runCatching emptyMap<String, Map<String, Double>>()
+                }
+                val rows = supabaseJson.parseToJsonElement(response.body) as? JsonArray
+                    ?: return@runCatching emptyMap<String, Map<String, Double>>()
+                rows.mapNotNull { row ->
+                    val obj = row as? JsonObject ?: return@mapNotNull null
+                    val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val points = obj["manual_points"] as? JsonObject
+                        ?: return@mapNotNull id to emptyMap()
+                    id to points.mapNotNull { (key, value) ->
+                        val number = (value as? kotlinx.serialization.json.JsonPrimitive)?.doubleOrNull
+                        if (number != null && number.isFinite()) key to number else null
+                    }.toMap()
+                }.toMap()
             }
         }
 

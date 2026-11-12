@@ -42,6 +42,7 @@ import fi.remonttireitti.r1.measurement.SensorStatus
 import fi.remonttireitti.r1.measurement.SupplyPhase
 import fi.remonttireitti.r1.measurement.hasData
 import fi.remonttireitti.r1.measurement.partialUploadHint
+import fi.remonttireitti.r1.measurement.projectManualValues
 import fi.remonttireitti.r1.testo.TestoChannelKeys
 import fi.remonttireitti.r1.power.PowerMeterUdpClient
 import fi.remonttireitti.r1.report.ReportCalculator
@@ -211,6 +212,9 @@ data class AppState(
 
     /** Käsin syötetyt arvot (mittauspisteittäin). */
     val manualSensors: SensorSnapshot = SensorSnapshot(),
+
+    /** Projektin käsinsyötetyt arvot (mittauspisteittäin). */
+    val projectSensors: SensorSnapshot = SensorSnapshot(),
 
     /** Anturien ja käsinarvojen yhdistelmä: mitä laskennassa käytetään. */
     val effectiveSensors: SensorSnapshot = SensorSnapshot(),
@@ -619,10 +623,16 @@ class MeasurementViewModel(
     private suspend fun syncProjects(accessToken: String) {
         supabase.listProjects(accessToken)
             .onSuccess { projects ->
+                // Käsinsyötetyt arvot haetaan erikseen: sarake voi puuttua
+                // vanhasta tietokannasta, jolloin mittaus toimii ilman niitä.
+                val points = supabase.listProjectManualPoints(accessToken).getOrDefault(emptyMap())
+                val withPoints = projects.map { project ->
+                    project.copy(manualPoints = points[project.id] ?: emptyMap())
+                }
                 val stored = deviceStore.activeProjectId.firstOrNull()
-                val selected = projects.firstOrNull { it.id == stored }
+                val selected = withPoints.firstOrNull { it.id == stored }
                 _state.value = _state.value.copy(
-                    projects = projects,
+                    projects = withPoints,
                     projectId = selected?.id,
                     projectError = null,
                 )
@@ -672,6 +682,10 @@ class MeasurementViewModel(
      * Korkeapainetta mitataan vain, jos siinä on päätetty: ilmalämpöpumpuissa
      * se jää usein mittaamatta, ja silloin lämpöteho lasketaan puolen
      * lämpötiloista ja virtauksesta.
+     *
+     * Projektin käsinsyötetyt arvot täydentävät antureita: arvoa käytetään
+     * vain, kun mittarilta ei tule lukemaa. Käyttäjän sovellukseen syöttämä
+     * arvo voittaa projektin arvon.
      */
     private fun applyProjectMeasurementSettings() {
         val project = _state.value.projects.firstOrNull { it.id == _state.value.projectId }
@@ -679,6 +693,8 @@ class MeasurementViewModel(
         if (project?.supportsHeatingMode() != true) setHeatingMode(false)
         val measured = project?.measuresHighPressure() ?: true
         engine.setHighPressureMeasured(measured)
+        val values = projectManualValues(project?.manualPoints ?: emptyMap())
+        engine.setProjectSensors(values.sensors, values.electricalPowerKw)
     }
 
     /**
@@ -1424,7 +1440,8 @@ class MeasurementViewModel(
         _state.value = _state.value.copy(
             sensors = engineState.sensors,
             manualSensors = engineState.manualSensors,
-            effectiveSensors = ManualSensorKey.merge(engineState.sensors, engineState.manualSensors),
+            projectSensors = engineState.projectSensors,
+            effectiveSensors = engine.effectiveSensors(engineState),
             cop = engineState.cop,
             channelQuality = sensorLinks.snapshot(),
             evapCapacityKw = engineState.evapCapacityKw,

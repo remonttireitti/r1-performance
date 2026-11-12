@@ -66,14 +66,7 @@ enum class ManualSensorKey(
      * @return yhdistelmä
      */
     companion object {
-        fun merge(measured: SensorSnapshot, manual: SensorSnapshot): SensorSnapshot = measured.copy(
-            pLowBarG = measured.pLowBarG ?: manual.pLowBarG,
-            pHighBarG = measured.pHighBarG ?: manual.pHighBarG,
-            tSuctionC = measured.tSuctionC ?: manual.tSuctionC,
-            tDischargeC = measured.tDischargeC ?: manual.tDischargeC,
-            tLiquidC = measured.tLiquidC ?: manual.tLiquidC,
-            tSuctionLineC = measured.tSuctionLineC ?: manual.tSuctionLineC,
-            tExpansionOutC = measured.tExpansionOutC ?: manual.tExpansionOutC,
-        )
+        fun merge(measured: SensorSnapshot, manual: SensorSnapshot): SensorSnapshot =
+            measured.mergeMissing(manual)
     }
 }

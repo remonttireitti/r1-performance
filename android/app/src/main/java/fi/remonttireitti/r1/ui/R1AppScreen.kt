@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -216,19 +218,33 @@ private fun MeasurementView(
     onStopRecording: () -> Unit,
     onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
 ) {
+    // Kaavion anturitunnistetta painettaessa avautuu käsinsyöttö.
+    var manualKey by remember { mutableStateOf<ManualSensorKey?>(null) }
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val wide = maxWidth >= 720.dp
         if (wide) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SchematicPanel(state = state, modifier = Modifier.weight(1f))
+                SchematicPanel(state = state, modifier = Modifier.weight(1f), onProbeTap = { manualKey = it })
                 ResultsPanel(state = state, modifier = Modifier.width(300.dp))
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SchematicPanel(state = state)
+                SchematicPanel(state = state, onProbeTap = { manualKey = it })
                 ResultsPanel(state = state)
             }
         }
+    }
+
+    manualKey?.let { key ->
+        ManualValueDialog(
+            key = key,
+            current = key.read(state.manualSensors),
+            onDismiss = { manualKey = null },
+            onConfirm = { value ->
+                onManualSensorChange(key, value)
+                manualKey = null
+            },
+        )
     }
 
     DiagnosticsPanel(assessments = state.assessments)
@@ -247,6 +263,57 @@ private fun MeasurementView(
     MeasurementActions(state = state, onStart = onStart, onStop = onStop)
 
     TrendCombinedChartCard(history = state.history)
+}
+
+/**
+ * Käsinsyöttö yhdelle mittauspisteelle.
+ *
+ * Avautuu, kun kaavion anturitunnistetta painetaan. Anturin arvo on aina
+ * ensisijainen: käsinarvo täydentää vain sitä, mitä anturi ei mittaa.
+ *
+ * @param key mittauspiste
+ * @param current nykyinen käsinarvo
+ * @param onDismiss sulkeminen
+ * @param onConfirm arvon tallennus (null = tyhjennetään)
+ */
+@Composable
+private fun ManualValueDialog(
+    key: ManualSensorKey,
+    current: Double?,
+    onDismiss: () -> Unit,
+    onConfirm: (Double?) -> Unit,
+) {
+    var text by remember(key) { mutableStateOf(current?.let { it.toString() } ?: "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Käsinsyöttö: ${key.label}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Anturilta ei tule lukemaa. Syötä arvo käsin (${key.unit}). " +
+                        "Käsinarvo koskee vain tätä analyysiä: sitä ei lähetetä pilveen.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text(key.unit) },
+                    singleLine = true,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(text.trim().replace(',', '.').toDoubleOrNull()) }) {
+                Text("TALLENNA")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { onConfirm(null) }) { Text("TYHJENNÄ") }
+                TextButton(onClick = onDismiss) { Text("PERUUTA") }
+            }
+        },
+    )
 }
 
 /**

@@ -1,6 +1,7 @@
 package fi.remonttireitti.r1.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,9 +15,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
 import fi.remonttireitti.r1.measurement.Hydronic
 import fi.remonttireitti.r1.measurement.HydronicCircuit
 import fi.remonttireitti.r1.measurement.HydronicSymbolKind
+import fi.remonttireitti.r1.measurement.ManualSensorKey
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
@@ -56,11 +59,17 @@ enum class SchematicAnchor {
  * @param label tunnisteen nimi
  * @param value mitattu arvo (null = ei mitattu)
  * @param anchor mihin kohtaan tunniste kiinnitetään
+ * @param manualKey käsinsyöttöön liittyvä mittauspiste
+ * @param measured onko anturilta tullut lukema
  */
 data class SchematicProbe(
     val label: String,
     val value: Double?,
     val anchor: SchematicAnchor,
+    /** Mittauspiste, johon tunnisteen arvo syötetään käsin. */
+    val manualKey: ManualSensorKey? = null,
+    /** Onko anturilta tullut lukema (jos ei, tunniste avaa käsinsyötön). */
+    val measured: Boolean = true,
 )
 
 /**
@@ -135,11 +144,21 @@ data class SchematicInput(
  * höyrystin, lauhdutin, paisuntaventtiili, virtasuunnat, painemittarit,
  * sähkömittari ja anturitunnisteet.
  *
+ * Anturitunnistetta, josta anturi ei lähetä lukemaa, voi painaa: painallus
+ * avaa kyseisen mittauspisteen käsinsyötön.
+ *
  * @param input kaavion arvot
  * @param modifier asettelu
+ * @param fill täyttääkö kaavio koko alueen
+ * @param onProbeTap käsinsyötön avaus painetusta
  */
 @Composable
-fun CircuitSchematic(input: SchematicInput, modifier: Modifier = Modifier, fill: Boolean = false) {
+fun CircuitSchematic(
+    input: SchematicInput,
+    modifier: Modifier = Modifier,
+    fill: Boolean = false,
+    onProbeTap: (ManualSensorKey) -> Unit = {},
+) {
     val width = 1004.0
     val hydronic = Hydronic.build(input.evapSide, input.condSide, width)
     val height = 590.0 + hydronic.size * Hydronic.BLOCK_HEIGHT
@@ -148,7 +167,19 @@ fun CircuitSchematic(input: SchematicInput, modifier: Modifier = Modifier, fill:
     } else {
         modifier.fillMaxWidth().aspectRatio(width.toFloat() / height.toFloat())
     }
-    Canvas(modifier = canvasModifier) {
+    Canvas(
+        modifier = canvasModifier.pointerInput(input.probes) {
+            detectTapGestures { offset ->
+                val scale = minOf(size.width / width.toFloat(), size.height / height.toFloat())
+                if (scale <= 0f) return@detectTapGestures
+                val dx = (size.width - width * scale) / 2f
+                val dy = (size.height - height * scale) / 2f
+                val x = (offset.x - dx) / scale
+                val y = (offset.y - dy) / scale
+                input.probes.hitProbe(x, y)?.manualKey?.let(onProbeTap)
+            }
+        },
+    ) {
         val scale = minOf(size.width / width.toFloat(), size.height / height.toFloat())
         if (scale <= 0f) return@Canvas
         drawContext.canvas.save()
@@ -159,6 +190,55 @@ fun CircuitSchematic(input: SchematicInput, modifier: Modifier = Modifier, fill:
         drawContext.canvas.restore()
     }
 }
+
+/**
+ * Anturitunnisteen kiinnityskohta kaavion koordinaateissa.
+ *
+ * @return x, y ja tieto siitä, piirretäänkö tunniste alaspäin
+ */
+private fun SchematicAnchor.position(): Triple<Double, Double, Boolean> = when (this) {
+    SchematicAnchor.SUCTION -> Triple(388.0, PipeY, false)
+    SchematicAnchor.DISCHARGE -> Triple(622.0, PipeY, false)
+    SchematicAnchor.LIQUID -> Triple(578.0, BottomY, true)
+    SchematicAnchor.EVAPORATOR -> Triple(150.0, 292.0, false)
+    SchematicAnchor.CONDENSER -> Triple(880.0, 292.0, false)
+    SchematicAnchor.COMPRESSOR -> Triple(CompX + 36, CompY + 36, false)
+    SchematicAnchor.SUCTION_LINE -> Triple(444.0, PipeY, false)
+    SchematicAnchor.EXPANSION_OUT -> Triple(300.0, BottomY, true)
+}
+
+/**
+ * Anturitunnisteen tekstilaatikon alue.
+ *
+ * @param probe anturitunniste
+ * @return alue kaavion koordinaateissa
+ */
+private fun probeTagRect(probe: SchematicProbe): Rect {
+    val (x, y, below) = probe.anchor.position()
+    val tagY = if (below) y + 22 else y - 62
+    return Rect((x - 43.0).toFloat(), tagY.toFloat(), (x + 43.0).toFloat(), (tagY + 30.0).toFloat())
+}
+
+/**
+ * Etsii painetun käsinsyöttöön avaavan anturitunnisteen.
+ *
+ * Vain tunnisteet, joista anturi ei lähetä lukemaa, avaavat käsinsyötön.
+ * Jos tunnisteita on päällekkäin, valitaan lähin.
+ *
+ * @param x painokohdan x kaavion koordinaateissa
+ * @param y painokohdan y kaavion koordinaateissa
+ * @return tunniste tai null
+ */
+private fun List<SchematicProbe>.hitProbe(x: Double, y: Double): SchematicProbe? =
+    filter { it.manualKey != null && !it.measured }
+        .map { it to probeTagRect(it) }
+        .filter { (_, rect) -> rect.contains(Offset(x.toFloat(), y.toFloat())) }
+        .minByOrNull { (_, rect) ->
+            val dx = rect.center.x - x
+            val dy = rect.center.y - y
+            dx * dx + dy * dy
+        }
+        ?.first
 
 /** Piirikaavion värit (samat kuin PC-sovelluksessa). */
 private val Ink = Color(0xFF24343C)
@@ -223,17 +303,15 @@ private fun DrawScope.drawSchematic(input: SchematicInput) {
 
     // Anturitunnisteet.
     input.probes.forEach { probe ->
-        val anchor = when (probe.anchor) {
-            SchematicAnchor.SUCTION -> Triple(388.0, PipeY, false)
-            SchematicAnchor.DISCHARGE -> Triple(622.0, PipeY, false)
-            SchematicAnchor.LIQUID -> Triple(578.0, BottomY, true)
-            SchematicAnchor.EVAPORATOR -> Triple(150.0, 292.0, false)
-            SchematicAnchor.CONDENSER -> Triple(880.0, 292.0, false)
-            SchematicAnchor.COMPRESSOR -> Triple(CompX + 36, CompY + 36, false)
-            SchematicAnchor.SUCTION_LINE -> Triple(444.0, PipeY, false)
-            SchematicAnchor.EXPANSION_OUT -> Triple(300.0, BottomY, true)
-        }
-        probe(probe.label, probe.value, anchor.first, anchor.second, anchor.third)
+        val anchor = probe.anchor.position()
+        probe(
+            probe.label,
+            probe.value,
+            anchor.first,
+            anchor.second,
+            anchor.third,
+            tappable = probe.manualKey != null && !probe.measured,
+        )
     }
 
     // Sähkömittari.
@@ -699,8 +777,16 @@ private fun DrawScope.hydronicSymbol(kind: HydronicSymbolKind) {
  * @param x kiinnityskohta x
  * @param y kiinnityskohta y
  * @param below true, kun tunniste piirretään alaspäin
+ * @param tappable true, kun tunniste avaa käsinsyötön painalluksella
  */
-private fun DrawScope.probe(label: String, value: Double?, x: Double, y: Double, below: Boolean) {
+private fun DrawScope.probe(
+    label: String,
+    value: Double?,
+    x: Double,
+    y: Double,
+    below: Boolean,
+    tappable: Boolean = false,
+) {
     val tagY = if (below) y + 22 else y - 62
     val tone = if (below) LiquidColor else LowColor
     segment(x, y, x, if (below) tagY else tagY + 28, tone, 1f)
@@ -713,7 +799,16 @@ private fun DrawScope.probe(label: String, value: Double?, x: Double, y: Double,
         size = Size(86f, 30f),
         style = Stroke(width = 0.8f),
     )
-    text(label, x, tagY + 9, 10f, Muted)
+    // Käsinsyöttöön avautuvat tunnisteet korostetaan: ne on tarkoitus painaa.
+    if (tappable) {
+        drawRect(
+            color = SupplyColor,
+            topLeft = Offset((x - 43).toFloat(), tagY.toFloat()),
+            size = Size(86f, 30f),
+            style = Stroke(width = 1.4f),
+        )
+    }
+    text(label, x, tagY + 9, 10f, if (tappable) SupplyColor else Muted)
     text(
         value?.let { "${fmt(it, 1)} °C" } ?: "ei mitattu",
         x,

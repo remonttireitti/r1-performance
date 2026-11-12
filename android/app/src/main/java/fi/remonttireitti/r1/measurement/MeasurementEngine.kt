@@ -34,6 +34,20 @@ data class MeasurementState(
      * lukemaa. Käsinarvot eivät lähde pilveen eivätkä kuulu trendiin.
      */
     val manualSensors: SensorSnapshot = SensorSnapshot(),
+    /**
+     * Projektin käsinsyötetyt arvot.
+     *
+     * Ne täydentävät sekä antureita että käsin syötettyjä arvoja: arvoa
+     * käytetään vain, kun sitä ei saada muualta. Ne eivät lähde pilveen eivätkä
+     * kuulu trendiin.
+     */
+    val projectSensors: SensorSnapshot = SensorSnapshot(),
+    /**
+     * Projektin käsinsyötetty sähköteho (kW).
+     *
+     * Käytetään, kun sähkömittaria ei ole yhdistetty.
+     */
+    val projectPowerKw: Double? = null,
     val electrical: ThreePhaseElectrical? = null,
     /** Kylmäaineen määrä: vaaka ja lisäykset. */
     val scale: ScaleState = ScaleState(),
@@ -140,7 +154,7 @@ class MeasurementEngine(
      */
     fun updateSensors(snapshot: SensorSnapshot): CopCalculator.Result? {
         val current = _state.value
-        val effective = ManualSensorKey.merge(snapshot, current.manualSensors)
+        val effective = snapshot.mergeMissing(current.manualSensors).mergeMissing(current.projectSensors)
         val sides = computeSideCapacities(effective)
         val result = calculateRefrigerantCop(current, effective)
         val powerKw = effectivePowerKw(current, effective, sides)
@@ -175,13 +189,30 @@ class MeasurementEngine(
     }
 
     /**
-     * Antureiden ja käsinarvojen yhdistelmä.
+     * Antureiden, käsinarvojen ja projektin arvojen yhdistelmä.
+     *
+     * Järjestys on aina sama: anturi ennen, käsin syötetty arvo sitten ja
+     * projektin arvo viimeisenä.
      *
      * @param current moottorin tila
      * @return arvot, joita laskennassa käytetään
      */
     fun effectiveSensors(current: MeasurementState = _state.value): SensorSnapshot =
-        ManualSensorKey.merge(current.sensors, current.manualSensors)
+        current.sensors.mergeMissing(current.manualSensors).mergeMissing(current.projectSensors)
+
+    /**
+     * Asettaa projektin käsinsyötetyt arvot ja laskee COP:n uudelleen.
+     *
+     * Arvot täydentävät antureita: mitattua arvoa ei korvata. Käyttäjän
+     * sovellukseen syöttämä arvo voittaa projektin arvon.
+     *
+     * @param sensors mittauspisteiden arvot
+     * @param powerKw sähköteho (kW), tai null jos projektissa ei ole
+     */
+    fun setProjectSensors(sensors: SensorSnapshot, powerKw: Double?) {
+        _state.value = _state.value.copy(projectSensors = sensors, projectPowerKw = powerKw)
+        recalculate()
+    }
 
     /** Päivittää sähkömittarin lukeman ja laskee COP:n uudelleen. */
     fun updateElectrical(electrical: ThreePhaseElectrical) {
@@ -400,13 +431,24 @@ class MeasurementEngine(
         sides: SideCapacities? = null,
     ): Double? = when (current.electricalSource) {
         ElectricalSource.Esp32,
-        ElectricalSource.Testo -> measuredPowerKw(current, sensors)
-        ElectricalSource.Manual -> current.manualPowerKw
+        ElectricalSource.Testo -> measuredPowerKw(current, sensors) ?: fallbackPowerKw(current)
+        ElectricalSource.Manual -> current.manualPowerKw ?: current.projectPowerKw
         ElectricalSource.AirflowEstimate -> {
             val capacity = sides?.evapCapacityKw
             if (capacity != null && current.referenceCop > 0.0) capacity / current.referenceCop else null
         }
     }
+
+    /**
+     * Sähköteho, jota käytetään, kun mittarilta ei tule lukemaa.
+     *
+     * Käyttäjän sovellukseen syöttämä arvo voittaa projektin arvon.
+     *
+     * @param current moottorin tila
+     * @return sähköteho (kW) tai null
+     */
+    private fun fallbackPowerKw(current: MeasurementState): Double? =
+        current.manualPowerKw ?: current.projectPowerKw
 
     /**
      * Anturimittauksesta tuleva sähköteho (kW).

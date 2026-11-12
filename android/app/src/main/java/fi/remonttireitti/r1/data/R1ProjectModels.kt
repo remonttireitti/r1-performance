@@ -1,7 +1,17 @@
 package fi.remonttireitti.r1.data
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 
 /**
  * bc-smartappin R1-mittausprojektit ja asiakkaat.
@@ -42,7 +52,42 @@ data class R1Project(
     val status: String = "active",
     val notes: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
+    /**
+     * Projektin käsinsyötetyt mittauspisteet.
+     *
+     * Arvot täydentävät antureita: arvoa käytetään vain, kun mittarilta ei
+     * tule lukemaa. Käyttäjän sovellukseen syöttämä arvo voittaa nämä.
+     */
+    @SerialName("manual_points")
+    @Serializable(with = ManualPointsSerializer::class)
+    val manualPoints: Map<String, Double> = emptyMap(),
 )
+
+/**
+ * Projektin käsinsyötetyt mittauspisteet.
+ *
+ * Web-käyttöliittymä tallentaa arvot JSON-objektina, jossa avain on
+ * mittauspisteen avain ja arvo on luku. Lukemattomat arvot ohitetaan, jotta
+ * yksi virheellinen arvo ei kaada koko projektilistan latausta.
+ */
+object ManualPointsSerializer : KSerializer<Map<String, Double>> {
+    private val delegate = MapSerializer(String.serializer(), Double.serializer())
+
+    override val descriptor: SerialDescriptor = delegate.descriptor
+
+    override fun deserialize(decoder: Decoder): Map<String, Double> {
+        val jsonDecoder = decoder as? JsonDecoder ?: return emptyMap()
+        val obj = jsonDecoder.decodeJsonElement() as? JsonObject ?: return emptyMap()
+        return obj.mapNotNull { (key, value) ->
+            val number = (value as? JsonPrimitive)?.doubleOrNull
+            if (number != null && number.isFinite()) key to number else null
+        }.toMap()
+    }
+
+    override fun serialize(encoder: Encoder, value: Map<String, Double>) {
+        delegate.serialize(encoder, value)
+    }
+}
 
 /**
  * Mitataanko kylmäaineen korkeapaine tässä projektissa.
