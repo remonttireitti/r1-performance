@@ -201,7 +201,13 @@ public sealed class Station : Notify, IDisposable {
     public bool IsPaired=>!string.IsNullOrWhiteSpace(secrets.DeviceKey);
     public bool HasSourceData=>HasFreshSource;
     private bool HasFreshSource=>PowerFresh || Rows.Any(r=>r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow));
-    public bool Running=>!paused && !diagnostics;
+    /// <summary>
+    /// Onko mittaus käynnissä.
+    ///
+    /// Käynnistystila tarkistetaan myös, jottei sovelluksen sulkeminen
+    /// kysyisi mittauksen pysäyttämistä, kun mittaus ei ole alkanut.
+    /// </summary>
+    public bool Running=>started && !paused && !diagnostics;
     public string PauseLabel=>paused ? "Jatka mittausta" : "Tauota mittaus";
     public string MeasurementStatus=>diagnostics ? "Diagnostiikka · ei tallennusta" : paused ? "Mittaus tauolla" : !ProjectReady ? "Odotetaan projektin asetuksia" : !HasFreshSource ? "Odotetaan anturidataa" : "Mittaus käynnissä · "+(secrets.UserRemoved ? "pilvilähetys uloskirjauduttu" : !IsPaired ? "paritus puuttuu" : lastSuccessfulUpload is {} sent ? $"lähetetty {(int)(DateTimeOffset.UtcNow-sent).TotalSeconds} s sitten" : "automaattinen lähetys");
     /// <summary>
@@ -417,11 +423,23 @@ public sealed class Station : Notify, IDisposable {
         finally{scan.Dispose();scan=null;Refresh();}
     }
     public void CancelScan()=>scan?.Cancel();
-    public async Task Login(string email,string password) {
-        if(sending || (IsPaired && !paused))throw new InvalidOperationException("Tauota mittaus Yhteydet-välilehdellä ennen parituksen muuttamista.");
+    /// <summary>
+    /// Kirjaa käyttäjän sisään ja parittaa PC:n bc-smartappiin.
+    ///
+    /// <paramref name="allowWhilePaired"/> sallii kirjautumisen myös
+    /// käynnistyksen kirjautumisikkunasta, jolloin mittaus ei ole vielä
+    /// käynnissä eikä sitä tarvitse tauottaa.
+    /// </summary>
+    public async Task Login(string email,string password,bool allowWhilePaired=false) {
+        if(sending || (IsPaired && !paused && !allowWhilePaired))throw new InvalidOperationException("Tauota mittaus Yhteydet-välilehdellä ennen parituksen muuttamista.");
         authenticating=true;Refresh();
         try {
-            var auth=await cloud.Request(HttpMethod.Post,"/auth/v1/token?grant_type=password",new {email=email.Trim(),password},ct:life.Token);
+            JsonElement auth;
+            try {
+                auth=await cloud.Request(HttpMethod.Post,"/auth/v1/token?grant_type=password",new {email=email.Trim(),password},ct:life.Token);
+            } catch(HttpRequestException e) when(e.StatusCode==System.Net.HttpStatusCode.BadRequest||e.StatusCode==System.Net.HttpStatusCode.Unauthorized) {
+                throw new InvalidOperationException("Sähköposti tai salasana on väärin. Tarkista tunnukset ja yritä uudelleen.",e);
+            }
             var user=auth.GetProperty("user").GetProperty("id").GetString()!;
             if(secrets.DeviceOwnerUserId!="" && secrets.DeviceOwnerUserId!=user && pending.Count>0)throw new InvalidOperationException("Jonossa on edellisen käyttäjän näytteitä. Lähetä ne vanhalla tilillä ensin.");
             var token=auth.GetProperty("access_token").GetString()!;
@@ -477,6 +495,32 @@ public sealed class Station : Notify, IDisposable {
     }
     public async Task<bool> VerifySessionRefresh() {
         if(!HasUser)return false;await AccessToken(true);sessionError="";Refresh();return PairingUnchanged;
+    }
+    /// <summary>
+    /// Tarkistaa, onko tallennettu istunto yhä voimassa.
+    ///
+    /// Palauttaa true, kun istunto voidaan uusia. Kun palvelin hylkää
+    /// vanhentuneen istunnon, tallennetut tunnukset poistetaan ja käyttäjän
+    /// on kirjauduttava uudelleen. Verkkovirhe ei poista tunnuksia: silloin
+    /// sovellus toimii ilman pilviyhteyttä.
+    /// </summary>
+    public async Task<bool> EnsureSessionAsync() {
+        if(!HasUser)return false;
+        if(string.IsNullOrWhiteSpace(secrets.RefreshToken))return false;
+        try {
+            await AccessToken(true);
+            sessionError="";Refresh();
+            return true;
+        } catch(Exception e) {
+            // Vain hylätty istunto vaatii uuden kirjautumisen. Verkkohäiriö
+            // ei saa heittää käyttäjää ulos, koska mittaus toimii paikallisesti.
+            if(e is HttpRequestException http && (http.StatusCode==System.Net.HttpStatusCode.Unauthorized||http.StatusCode==System.Net.HttpStatusCode.BadRequest)) {
+                await RemoveSavedUser();
+                return false;
+            }
+            sessionError="Pilvipalvelu ei ole tavoitettavissa: "+e.Message;Refresh();
+            return true;
+        }
     }
     public async Task<object> VerifySavedSessionAndProject() {
         var refreshed=await VerifySessionRefresh();await RefreshOpenMeasurements();

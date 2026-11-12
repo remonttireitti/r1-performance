@@ -73,6 +73,30 @@ public partial class MainWindow : Window {
     }
 
     /// <summary>
+    /// Onko sovellus käynnissä automaattista testiä varten.
+    ///
+    /// Testiajossa kirjautumista ei vaadita, jotta ruutukaappaus voidaan
+    /// ottaa ilman käyttäjän tunnuksia.
+    /// </summary>
+    public bool SmokeMode=>smoke;
+
+    /// <summary>
+    /// Varmistaa, että käyttäjä on kirjautunut.
+    ///
+    /// Tallennettu istunto uusitaan, ja jos se ei kelpaa, näytetään
+    /// kirjautumisikkuna. Palauttaa false, jos kirjautuminen jää tekemättä.
+    /// </summary>
+    public async Task<bool> EnsureLoggedInAsync() {
+        if(await station.EnsureSessionAsync()) return true;
+        var window=new LoginWindow(station);
+        // Omistajuus voidaan asettaa vain näkyvälle ikkunale. Käynnistyksellä
+        // pääikkunaa ei ole vielä näytetty, joten kirjautumisikkuna näkyy
+        // itsestään näytön keskellä.
+        if(IsVisible) window.Owner=this;
+        return window.ShowDialog()==true;
+    }
+
+    /// <summary>
     /// Piirikaavio kokonäyttöön.
     ///
     /// Pieniin mittakaavaan on hankala lukea arvoja, joten kaavio avataan
@@ -252,7 +276,7 @@ public partial class MainWindow : Window {
         headerHidden=!headerHidden;
         HeaderPanel.Visibility=headerHidden?Visibility.Collapsed:Visibility.Visible;
         HeaderRow.Height=headerHidden?new GridLength(0):GridLength.Auto;
-        HeaderToggleButton.Content=headerHidden?"YLÄREUNA ▲":"YLÄREUNA";
+        HeaderToggleButton.Content=headerHidden?"YLÄREUNA ▲":"YLÄREUNA ▼";
     }
 
     /// <summary>Piilottaa tai palauttaa laskentatulosten paneelin.</summary>
@@ -274,7 +298,7 @@ public partial class MainWindow : Window {
             ResultsColumn.Width=new GridLength(resultsWidth);
             SplitterColumn.Width=new GridLength(6);
         }
-        ResultsToggleButton.Content=resultsHidden?"TULOKSET ▲":"TULOKSET";
+        ResultsToggleButton.Content=resultsHidden?"TULOKSET ▲":"TULOKSET ▼";
     }
 
     /// <summary>Piilottaa tai palauttaa arvio- ja diagnoosirivin.</summary>
@@ -282,21 +306,29 @@ public partial class MainWindow : Window {
         diagnosisHidden=!diagnosisHidden;
         DiagnosisPanel.Visibility=diagnosisHidden?Visibility.Collapsed:Visibility.Visible;
         DiagnosisRow.Height=diagnosisHidden?new GridLength(0):GridLength.Auto;
-        DiagnosisToggleButton.Content=diagnosisHidden?"ARVIO ▲":"ARVIO";
+        DiagnosisToggleButton.Content=diagnosisHidden?"ARVIO ▲":"ARVIO ▼";
     }
     private void ClearManualValues(object sender,RoutedEventArgs e){foreach(var entry in station.ManualInputs)entry.Text="";foreach(var entry in station.ManualCalculatedInputs)entry.Text="";}
     private void OpenSensorSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=1;}
-    private async void RemoveSavedUser(object sender,RoutedEventArgs e){if(MessageBox.Show("Poistetaanko tallennettu käyttäjä tältä PC:ltä? Pilvilähetys lopetetaan. PC:n paritus ja paikalliset mittaukset säilyvät.","Poista käyttäjä",MessageBoxButton.YesNo)==MessageBoxResult.Yes)await Guard(station.RemoveSavedUser);}
+    private async void RemoveSavedUser(object sender,RoutedEventArgs e){
+        if(MessageBox.Show("Poistetaanko tallennettu käyttäjä tältä PC:ltä? Pilvilähetys lopetetaan. PC:n paritus ja paikalliset mittaukset säilyvät.","Poista käyttäjä",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+        await Guard(station.RemoveSavedUser);
+        // Kirjautuminen on pakollinen, joten uloskirjautumisen jälkeen on
+        // kirjauduttava uudelleen ennen mittauksen jatkua.
+        if(!station.HasUser && !await EnsureLoggedInAsync()) Close();
+    }
     private void ConnectHost(object sender,RoutedEventArgs e)=>_ = Guard(()=>{station.ApplyHost();return Task.CompletedTask;});
     private void PauseMeasurement(object sender,RoutedEventArgs e)=>station.TogglePause();
     private async void ScanNetwork(object sender,RoutedEventArgs e)=>await Guard(station.Scan);
     private void CancelScan(object sender,RoutedEventArgs e)=>station.CancelScan();
     private void ChooseHost(object sender,SelectionChangedEventArgs e) {if(sender is ListBox {SelectedItem:string host}){station.Host=host;ConnectHost(sender,e);}}
-    private async void Login(object sender,RoutedEventArgs e) {
-        if(string.IsNullOrWhiteSpace(EmailBox.Text) || Password.Password.Length==0){station.Message="Anna bc-smartappin sähköposti ja salasana.";return;}
-        if(MessageBox.Show("Kirjautuminen parittaa tämän Windows-PC:n omaksi R1-laitteeksi bc-smartappiin. Jatketaanko?","PC:n paritus",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
-        var email=EmailBox.Text;var password=Password.Password;Password.Clear();await Guard(()=>station.Login(email,password));
-    }
+    /// <summary>
+    /// Avaa kirjautumisikkunan Asetukset-näkymän napista.
+    ///
+    /// Käytetään silloin, kun käyttäjä on poistettu tallennetun istunnon
+    /// ja haluaa kirjautua uudelleen ilman sovelluksen sulkemista.
+    /// </summary>
+    private async void OpenLoginWindow(object sender,RoutedEventArgs e)=>await EnsureLoggedInAsync();
     private void SaveDeviceKey(object sender,RoutedEventArgs e) {try{station.ManualKey(DeviceKey.Password);DeviceKey.Clear();}catch(Exception ex){station.Message=ex.Message;}}
     private async void RePair(object sender,RoutedEventArgs e) {
         if(MessageBox.Show("Uusitaanko tämän PC:n laiteavain? PC:n nykyinen avain lakkaa toimimasta. Tabletin avainta ei muuteta.","Uusi PC:n paritus",MessageBoxButton.YesNo)==MessageBoxResult.Yes)await Guard(station.RePair);
