@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,89 +124,162 @@ fun PcHeader(
     onSelectProject: (String?) -> Unit = {},
     onToggleRecording: () -> Unit = {},
     onHeatingModeChange: (Boolean) -> Unit = {},
+    expanded: Boolean = true,
+    onToggleExpanded: () -> Unit = {},
+    statusExpanded: Boolean = true,
+    onToggleStatus: () -> Unit = {},
 ) {
-    Row(
+    val version = rememberAppVersion()
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(R1Colors.Header)
             .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(R1Colors.Primary),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "R1",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column {
-            Text(
-                "R1 MITTARI",
-                style = MaterialTheme.typography.titleMedium,
-                color = R1Colors.HeaderText,
-            )
-            Text(
-                "MITTAUSASEMA / 1.0",
-                style = MaterialTheme.typography.labelSmall,
-                color = R1Colors.HeaderSub,
-            )
-        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(R1Colors.Primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "R1",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+                Text(
+                    "R1 MITTARI",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = R1Colors.HeaderText,
+                )
+                Text(
+                    "MITTAUSASEMA / $version",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.HeaderSub,
+                )
+            }
 
-        Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.weight(1f))
 
-        // Mittausprojekti: sama valinta kuin PC-sovelluksen yläreunassa.
-        ProjectSelector(
-            projects = state.projects,
-            selectedId = state.projectId,
-            onSelect = onSelectProject,
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-
-        // Tallennuksen tila: painallus aloittaa tai lopettaa tallennuksen.
-        HeaderChip(
-            label = "Tallennus",
-            detail = if (state.recordingActive) "käynnissä" else "ei käynnissä",
-            ok = state.recordingActive,
-            onClick = onToggleRecording,
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-
-        // Lämmitystoiminto vain ilmalämpöpumpuissa, kuten PC-sovelluksessa.
-        if (state.projects.firstOrNull { it.id == state.projectId }?.supportsHeatingMode() == true) {
-            HeaderChip(
-                label = "Toiminto",
-                detail = if (state.heatingMode) "lämmitys" else "jäähdytys",
-                ok = state.heatingMode,
-                onClick = { onHeatingModeChange(!state.heatingMode) },
+            // Yläreunan rivi (projekti ja tilapainikkeet) voidaan piilottaa,
+            // jotta kaavio saa enemmän tilaa.
+            HeaderToggle(
+                label = if (expanded) "VALIKKO ▲" else "VALIKKO ▼",
+                onClick = onToggleExpanded,
             )
             Spacer(modifier = Modifier.width(6.dp))
+            HeaderToggle(
+                label = if (statusExpanded) "TILA ▲" else "TILA ▼",
+                onClick = onToggleStatus,
+            )
         }
 
-        HeaderChip(
-            label = "Testo",
-            detail = state.testoStatusText,
-            ok = state.testoConnected,
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        HeaderChip(
-            label = "Sähkö",
-            detail = if (state.powerConnected) "ESP32" else "ei yhteyttä",
-            ok = state.powerConnected,
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        HeaderChip(
-            label = "Pilvi",
-            detail = if (state.cloudConnected) "yhteydessä" else "ei yhteyttä",
-            ok = state.cloudConnected,
-        )
+        if (expanded) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Mittausprojekti: sama valinta kuin PC-sovelluksen yläreunassa.
+                ProjectSelector(
+                    projects = state.projects,
+                    selectedId = state.projectId,
+                    onSelect = onSelectProject,
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+
+                // Tallennuksen tila: painallus aloittaa tai lopettaa tallennuksen.
+                HeaderChip(
+                    label = "Tallennus",
+                    detail = if (state.recordingActive) "käynnissä" else "ei käynnissä",
+                    ok = state.recordingActive,
+                    onClick = onToggleRecording,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+
+                // Lämmitystoiminto vain ilmalämpöpumpuissa, kuten PC-sovelluksessa.
+                if (state.projects.firstOrNull { it.id == state.projectId }?.supportsHeatingMode() == true) {
+                    HeaderChip(
+                        label = "Toiminto",
+                        detail = if (state.heatingMode) "lämmitys" else "jäähdytys",
+                        ok = state.heatingMode,
+                        onClick = { onHeatingModeChange(!state.heatingMode) },
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+
+                HeaderChip(
+                    label = "Testo",
+                    detail = state.testoStatusText,
+                    ok = state.testoConnected,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                HeaderChip(
+                    label = "Sähkö",
+                    detail = if (state.powerConnected) "kytketty" else "ei yhteyttä",
+                    ok = state.powerConnected,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                HeaderChip(
+                    label = "Pilvi",
+                    detail = if (state.cloudConnected) "yhteydessä" else "ei yhteyttä",
+                    ok = state.cloudConnected,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Yläreunan piilotuspainike.
+ *
+ * @param label painikkeen teksti
+ * @param onClick painallus
+ */
+@Composable
+private fun HeaderToggle(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelSmall,
+        color = R1Colors.HeaderText,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(R1Colors.HeaderSurface)
+            .border(1.dp, R1Colors.Border, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    )
+}
+
+/**
+ * Sovelluksen asennettu versio.
+ *
+ * Näytetään otsikossa, jotta käyttäjä näkee mikä versio on asennettu.
+ *
+ * @return versionumeron teksti
+ */
+@Composable
+fun rememberAppVersion(): String {
+    val context = LocalContext.current
+    return remember(context) {
+        try {
+            val info = if (android.os.Build.VERSION.SDK_INT >= 33) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0L),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            info.versionName ?: ""
+        } catch (e: Exception) {
+            ""
+        }
     }
 }
 

@@ -131,6 +131,10 @@ fun R1AppScreen(
     var tab by rememberSaveable { mutableStateOf(AppTab.Measurement) }
     var settingsTab by rememberSaveable { mutableStateOf(SettingsTab.Connections) }
     var schematicScope by rememberSaveable { mutableStateOf(SchematicScope.All) }
+    // Yläreunan rivi ja alapalkki voidaan piilottaa, jotta kaavio saa
+    // enemmän tilaa.
+    var headerExpanded by rememberSaveable { mutableStateOf(true) }
+    var statusExpanded by rememberSaveable { mutableStateOf(true) }
 
     Column(modifier = Modifier.fillMaxSize().background(R1Colors.BgPage)) {
         PcHeader(
@@ -138,6 +142,10 @@ fun R1AppScreen(
             onSelectProject = onSelectProject,
             onToggleRecording = { if (state.recordingActive) onStopRecording() else onStartRecording() },
             onHeatingModeChange = onHeatingModeChange,
+            expanded = headerExpanded,
+            onToggleExpanded = { headerExpanded = !headerExpanded },
+            statusExpanded = statusExpanded,
+            onToggleStatus = { statusExpanded = !statusExpanded },
         )
         PcTabStrip(selected = tab, onSelect = { tab = it })
 
@@ -220,7 +228,9 @@ fun R1AppScreen(
             }
         }
 
-        PcStatusBar(state = state)
+        if (statusExpanded) {
+            PcStatusBar(state = state)
+        }
     }
 }
 
