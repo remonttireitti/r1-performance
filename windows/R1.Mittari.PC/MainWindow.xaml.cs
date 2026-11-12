@@ -98,12 +98,12 @@ public partial class MainWindow : Window {
         var viewbox = new Grid { Children = { view } };
         var hint = new TextBlock {
             Text = "ESC tai F11 sulkee · kaksoisnapsautus sulkee",
-            Foreground = Brushes.DimGray,
+            Foreground = new SolidColorBrush(Color.FromRgb(0xA0, 0xAA, 0xB8)),
             FontSize = 12,
             Margin = new Thickness(0, 0, 0, 8),
             HorizontalAlignment = HorizontalAlignment.Right,
         };
-        var root = new Grid { Margin = new Thickness(16), Background = new SolidColorBrush(Color.FromRgb(0xFB, 0xFA, 0xF7)) };
+        var root = new Grid { Margin = new Thickness(16), Background = new SolidColorBrush(Color.FromRgb(0x12, 0x15, 0x1C)) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow(hint, 0);
@@ -114,7 +114,7 @@ public partial class MainWindow : Window {
             Title = "R1 Mittari · piirikaavio",
             WindowState = WindowState.Maximized,
             WindowStyle = WindowStyle.None,
-            Background = new SolidColorBrush(Color.FromRgb(0xFB, 0xFA, 0xF7)),
+            Background = new SolidColorBrush(Color.FromRgb(0x12, 0x15, 0x1C)),
             Content = root,
             DataContext = station,
         };

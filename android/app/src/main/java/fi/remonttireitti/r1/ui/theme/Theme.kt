@@ -63,17 +63,22 @@ object R1Colors {
     val HeaderTextSoft = Color(0xFFCFD8DE)
     val HeaderSurface = Color(0xFF191F25)
 
-    /** Piirikaavion paperi ja piirrosvärit (vaalea alue). */
-    val Paper = Color(0xFFFBFAF7)
+    /**
+     * Piirikaavion värit (tumma SCADA-teema).
+     *
+     * Kaavio piirtyy sovelluksen tumman käyttöliittymän päälle, joten tausta
+     * on syvä tummanharmaa, pääteksti valkoinen ja putkistot teemavärillä.
+     */
+    val Paper = Color(0xFF12151C)
     val PaperBorder = Color(0xFF48545D)
-    val Ink = Color(0xFF24343C)
-    val InkMuted = Color(0xFF6A767C)
-    val InkLine = Color(0xFFCBD2D6)
+    val Ink = Color(0xFFFFFFFF)
+    val InkMuted = Color(0xFFA0AAB8)
+    val InkLine = Color(0xFF475569)
 
     /** Kylmäpiirin värit (kaavion osalta). */
-    val Suction = Color(0xFF3D6F8A)
-    val Discharge = Color(0xFF8F4D3A)
-    val Liquid = Color(0xFF8A6A32)
+    val Suction = Color(0xFF38BDF8)
+    val Discharge = Color(0xFFF97316)
+    val Liquid = Color(0xFFE0B252)
     val Neutral = Color(0xFF64748B)
 }
 
