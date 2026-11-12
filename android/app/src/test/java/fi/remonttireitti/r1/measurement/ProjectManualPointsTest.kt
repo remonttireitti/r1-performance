@@ -25,7 +25,6 @@ class ProjectManualPointsTest {
             mapOf(
                 "p_low_barg" to 3.2,
                 "t_suction_c" to 5.5,
-                "t_suction_line_c" to 7.4,
                 "evap_flow" to 12.0,
                 "evap_airflow_m3h" to 900.0,
             ),
@@ -33,7 +32,6 @@ class ProjectManualPointsTest {
 
         assertEquals(3.2, values.sensors.pLowBarG!!, 1e-9)
         assertEquals(5.5, values.sensors.tSuctionC!!, 1e-9)
-        assertEquals(7.4, values.sensors.tSuctionLineC!!, 1e-9)
         assertEquals(12.0, values.sensors.evapWaterFlowLpm!!, 1e-9)
         assertEquals(900.0, values.sensors.evapAirFlowM3h!!, 1e-9)
     }

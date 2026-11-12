@@ -27,8 +27,14 @@ enum class ProbeRole(val label: String, val kind: ChannelKind) {
     /** Alipaine eli tyhjennyspaine (bar g, negatiivinen). */
     VacuumPressure("Alipaine (tyhjennys)", ChannelKind.Pressure),
 
-    /** Imukaasun lämpötila. */
-    SuctionTemperature("Imukaasu", ChannelKind.Temperature),
+    /**
+     * Imuputken lämpötila (mitataan putkesta).
+     *
+     * Anturi asennetaan imuputkeen mieluitin lähelle höyrystintä: mitä
+     * lähempänä höyrystintä lämpötila mitataan, sitä tarkempi on tulistus.
+     * Kylmäaineen lämpötila paineesta lasketaan erikseen.
+     */
+    SuctionTemperature("Imuputki (ennen kompressoria)", ChannelKind.Temperature),
 
     /** Kuumakaasun lämpötila. */
     DischargeTemperature("Kuumakaasu", ChannelKind.Temperature),
@@ -41,9 +47,6 @@ enum class ProbeRole(val label: String, val kind: ChannelKind) {
 
     /** Paisuntaventtiilin jälkeen (nestelinja ennen höyrystintä). */
     ExpansionOutTemperature("Paisuntaventtiilin jälkeen", ChannelKind.Temperature),
-
-    /** Imuputki ennen kompressoria. */
-    SuctionLineTemperature("Imuputki ennen kompressoria", ChannelKind.Temperature),
 
     /** Höyrystinpuolen kennon lämpötila. */
     EvapCoilTemperature("Höyrystin: kennon lämpötila", ChannelKind.Temperature),

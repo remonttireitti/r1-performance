@@ -46,9 +46,6 @@ enum class SchematicAnchor {
     /** Kompressori. */
     COMPRESSOR,
 
-    /** Imuputki ennen kompressoria. */
-    SUCTION_LINE,
-
     /** Paisuntaventtiilin jälkeen (nestelinja höyrystimen puolella). */
     EXPANSION_OUT,
 }
@@ -130,6 +127,19 @@ data class SchematicInput(
     val evapPanel: SchematicSidePanel? = null,
     /** Lauhdutinpuolen mittausarvot (liouksen lämpötilat ja virtaama). */
     val condPanel: SchematicSidePanel? = null,
+    /**
+     * Laskettu kyllästyslämpötila imupaineesta (°C).
+     *
+     * Tämä on kylmäaineen lämpötila höyrystimen puolella: imukaasun lämpötila
+     * lasketaan paineesta eikä sitä mitata putkesta.
+     */
+    val evaporationTempC: Double? = null,
+    /** Laskettu lauhdumislämpötila korkeapaineesta (°C). */
+    val condensingTempC: Double? = null,
+    /** Tulistus: mitattu imuputken lämpötila miinus kyllästyslämpötila (K). */
+    val superheatK: Double? = null,
+    /** Alijäähdytys: lauhdumislämpötila miinus mitattu nestelinjan lämpötila (K). */
+    val subcoolingK: Double? = null,
     /**
      * Mitataanko lämmitystoimintoa.
      *
@@ -219,7 +229,6 @@ private fun SchematicAnchor.position(): Triple<Double, Double, Boolean> = when (
     SchematicAnchor.EVAPORATOR -> Triple(150.0, 292.0, false)
     SchematicAnchor.CONDENSER -> Triple(880.0, 292.0, false)
     SchematicAnchor.COMPRESSOR -> Triple(CompX + 36, CompY + 36, false)
-    SchematicAnchor.SUCTION_LINE -> Triple(444.0, PipeY, false)
     SchematicAnchor.EXPANSION_OUT -> Triple(300.0, BottomY, true)
 }
 
@@ -546,11 +555,21 @@ private fun DrawScope.gauge(
         style = Stroke(width = 0.8f),
     )
     text(value?.let { "${fmt(it, 2)} bar" } ?: "—", cx, cy + 24, 15f, Ink, mono = true, bold = true)
-    val saturation = value?.let { input.saturationAtGauge?.invoke(it, high) }
+    // Laskettu kylmäaineen lämpötila paineen mukaan on referenssi, jonka yläpuolella
+    // näkyy tulistus tai alijäähdytys.
+    val reference = if (high) input.condensingTempC else input.evaporationTempC
+    val derived = if (high) input.subcoolingK else input.superheatK
     text(
-        (if (high) "Kupla " else "Kaste ") + (saturation?.let { "${fmt(it, 1)} °C" } ?: "—"),
+        (if (high) "LAUHDUMISLÄMPÖ " else "KYLLÄISLÄMPÖ ") + (reference?.let { "${fmt(it, 1)} °C" } ?: "—"),
         cx,
         cy + radius + 22,
+        10f,
+        Muted,
+    )
+    text(
+        (if (high) "Alijäähdytys " else "Tulistus ") + (derived?.let { "${fmt(it, 1)} K" } ?: "—"),
+        cx,
+        cy + radius + 36,
         10f,
         Muted,
     )

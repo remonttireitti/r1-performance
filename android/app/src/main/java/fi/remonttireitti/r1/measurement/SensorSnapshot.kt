@@ -15,7 +15,7 @@ data class SensorSnapshot(
     val pHighBarG: Double? = null,
     /** Alipaine (tyhjennys), bar(g) - negatiivinen arvo. */
     val vacuumBarG: Double? = null,
-    /** Imukaasun lämpötila, °C. */
+    /** Imuputken mitattu lämpötila, °C. */
     val tSuctionC: Double? = null,
     /** Kuumakaasun lämpötila, °C. */
     val tDischargeC: Double? = null,
@@ -25,8 +25,6 @@ data class SensorSnapshot(
     val tCoilC: Double? = null,
     /** Paisuntaventtiilin jälkeen, °C. */
     val tExpansionOutC: Double? = null,
-    /** Imuputki ennen kompressoria, °C. */
-    val tSuctionLineC: Double? = null,
     /** Höyrystinpuolen kennon lämpötila, °C. */
     val evapCoilC: Double? = null,
     /** Lauhdutinpuolen kennon lämpötila, °C. */
@@ -110,7 +108,6 @@ fun SensorSnapshot.mergeMissing(fallback: SensorSnapshot): SensorSnapshot = copy
     tLiquidC = tLiquidC ?: fallback.tLiquidC,
     tCoilC = tCoilC ?: fallback.tCoilC,
     tExpansionOutC = tExpansionOutC ?: fallback.tExpansionOutC,
-    tSuctionLineC = tSuctionLineC ?: fallback.tSuctionLineC,
     evapCoilC = evapCoilC ?: fallback.evapCoilC,
     condCoilC = condCoilC ?: fallback.condCoilC,
     evapAirInC = evapAirInC ?: fallback.evapAirInC,
@@ -170,7 +167,7 @@ val SensorSnapshot.missingCoreSensorLabels: List<String>
     get() = buildList {
         if (pLowBarG == null) add("matalapaine")
         if (pHighBarG == null) add("korkeapaine")
-        if (tSuctionC == null) add("imukaasun lämpötila")
+        if (tSuctionC == null) add("imuputken lämpötila")
         if (tDischargeC == null) add("kuumakaasun lämpötila")
         if (tLiquidC == null) add("nestelinjan lämpötila")
     }

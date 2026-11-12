@@ -753,7 +753,6 @@ class MeasurementEngine(
             tLiquidC = sensors.tLiquidC,
             tCoilC = sensors.tCoilC,
             tExpansionOutC = sensors.tExpansionOutC,
-            tSuctionLineC = sensors.tSuctionLineC,
             evapCoilC = sensors.evapCoilC,
             condCoilC = sensors.condCoilC,
             evapInC = sensors.evapInC,

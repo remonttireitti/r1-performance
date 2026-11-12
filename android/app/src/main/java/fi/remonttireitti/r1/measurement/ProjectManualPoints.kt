@@ -75,7 +75,6 @@ fun projectManualValues(points: Map<String, Double>): ProjectManualValues {
         tLiquidC = value("t_liquid_c"),
         tCoilC = value("t_coil_c"),
         tExpansionOutC = value("t_expansion_out_c"),
-        tSuctionLineC = value("t_suction_line_c"),
         evapInC = value("evap_in_c"),
         evapOutC = value("evap_out_c"),
         evapAirInC = value("evap_air_in_c"),

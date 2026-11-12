@@ -12,7 +12,7 @@ import fi.remonttireitti.r1.cop.CopCalculator
  * | --- | --- | --- |
  * | `p_low_barg` | Matalapaine, bar(g) | Testo matalapaineanturi |
  * | `p_high_barg` | Korkeapaine, bar(g) | Testo korkeapaineanturi |
- * | `t_suction_c` | Imukaasun lämpötila, °C | Testo lämpötilaanturi |
+ * | `t_suction_c` | Imuputken mitattu lämpötila, °C | Testo lämpötilaanturi |
  * | `t_discharge_c` | Kuumakaasun lämpötila, °C | Testo lämpötilaanturi |
  * | `t_liquid_c` | Nestelinjan lämpötila, °C | Testo lämpötilaanturi |
  * | `evap_in_c` / `evap_out_c` | Höyrystinpuolen lämmönvälttäjän lämpötilat | Testo |
@@ -48,10 +48,8 @@ object R1PayloadMapper {
         put("t_discharge_c", sensors.tDischargeC)
         put("t_liquid_c", sensors.tLiquidC)
         put("t_coil_c", sensors.tCoilC)
-        // Uudet kylmäpiirin pisteet: paisuntaventtiilin jälkeen ja imuputki
-        // ennen kompressoria.
+        // Paisuntaventtiilin jälkeen mitattu lämpötila.
         put("t_expansion_out_c", sensors.tExpansionOutC)
-        put("t_suction_line_c", sensors.tSuctionLineC)
         // Kummankin lämmönvaihtimen kennon lämpötila.
         put("evap_coil_c", sensors.evapCoilC)
         put("cond_coil_c", sensors.condCoilC)

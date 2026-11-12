@@ -58,11 +58,11 @@ class MeasurementEngineSampleTest {
     fun `missing core sensors are listed in Finnish`() {
         val missing = SensorSnapshot(pLowBarG = 3.5).missingCoreSensorLabels
         assertEquals(
-            listOf("korkeapaine", "imukaasun lämpötila", "kuumakaasun lämpötila", "nestelinjan lämpötila"),
+            listOf("korkeapaine", "imuputken lämpötila", "kuumakaasun lämpötila", "nestelinjan lämpötila"),
             missing,
         )
         assertEquals(
-            "Mittaus lähtee osittaisena. COP-laskentaan puuttuu: korkeapaine, imukaasun lämpötila, kuumakaasun lämpötila, nestelinjan lämpötila.",
+            "Mittaus lähtee osittaisena. COP-laskentaan puuttuu: korkeapaine, imuputken lämpötila, kuumakaasun lämpötila, nestelinjan lämpötila.",
             SensorSnapshot(pLowBarG = 3.5).partialUploadHint(),
         )
     }

@@ -29,7 +29,7 @@ enum class ManualSensorKey(
         { s, v -> s.copy(pHighBarG = v) },
     ),
     Suction(
-        "Imukaasu", "°C",
+        "Imuputki", "°C",
         { it.tSuctionC },
         { s, v -> s.copy(tSuctionC = v) },
     ),
@@ -42,11 +42,6 @@ enum class ManualSensorKey(
         "Nestelinja", "°C",
         { it.tLiquidC },
         { s, v -> s.copy(tLiquidC = v) },
-    ),
-    SuctionLine(
-        "Imuputki", "°C",
-        { it.tSuctionLineC },
-        { s, v -> s.copy(tSuctionLineC = v) },
     ),
     ExpansionOut(
         "TXV jälkeen", "°C",

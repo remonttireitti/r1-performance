@@ -17,12 +17,11 @@ package fi.remonttireitti.r1.measurement
  * @param electricalW sähköteho (W) - sama luku kuin verkko-UI:ssa
  * @param pLowBarG matalapaine (bar(g))
  * @param pHighBarG korkeapaine (bar(g))
- * @param tSuctionC imukaasun lämpötila (°C)
+ * @param tSuctionC imuputken mitattu lämpötila (°C)
  * @param tDischargeC kuumakaasun lämpötila (°C)
  * @param tLiquidC nestelinjan lämpötila (°C)
  * @param tCoilC kennon lämpötila (°C)
  * @param tExpansionOutC paisuntaventtiilin jälkeinen lämpötila (°C)
- * @param tSuctionLineC imuputken lämpötila ennen kompressoria (°C)
  * @param evapCoilC imupuolen kennon lämpötila (°C)
  * @param condCoilC lauhdutuspuolen kennon lämpötila (°C)
  * @param evapInC imupuolen neste sisään (°C)
@@ -49,7 +48,6 @@ data class HistoryPoint(
     val tLiquidC: Double? = null,
     val tCoilC: Double? = null,
     val tExpansionOutC: Double? = null,
-    val tSuctionLineC: Double? = null,
     val evapCoilC: Double? = null,
     val condCoilC: Double? = null,
     val evapInC: Double? = null,
@@ -80,7 +78,6 @@ data class HistoryPoint(
             tLiquidC == other.tLiquidC &&
             tCoilC == other.tCoilC &&
             tExpansionOutC == other.tExpansionOutC &&
-            tSuctionLineC == other.tSuctionLineC &&
             evapCoilC == other.evapCoilC &&
             condCoilC == other.condCoilC &&
             evapInC == other.evapInC &&
@@ -158,8 +155,8 @@ enum class TrendMetric(
     /** Korkeapaine. */
     PHighBarG("p_high_barg", "Korkeapaine", "bar(g)", TrendSection.REFRIGERANT),
 
-    /** Imukaasun lämpötila. */
-    TSuctionC("t_suction_c", "Imukaasun lämpötila", "°C", TrendSection.REFRIGERANT),
+    /** Imuputken mitattu lämpötila. */
+    TSuctionC("t_suction_c", "Imuputki ennen kompressoria", "°C", TrendSection.REFRIGERANT),
 
     /** Kuumakaasun lämpötila. */
     TDischargeC("t_discharge_c", "Kuumakaasun lämpötila", "°C", TrendSection.REFRIGERANT),
@@ -172,9 +169,6 @@ enum class TrendMetric(
 
     /** Paisuntaventtiilin jälkeinen lämpötila. */
     TExpansionOutC("t_expansion_out_c", "Paisuntaventtiilin jälkeen", "°C", TrendSection.REFRIGERANT),
-
-    /** Imuputken lämpötila ennen kompressoria. */
-    TSuctionLineC("t_suction_line_c", "Imuputki ennen kompressoria", "°C", TrendSection.REFRIGERANT),
 
     /** Imupuolen neste sisään. */
     EvapInC("evap_in_c", "Imupuolen neste sisään", "°C", TrendSection.EVAP),
@@ -232,7 +226,6 @@ enum class TrendMetric(
         TLiquidC -> point.tLiquidC
         TCoilC -> point.tCoilC
         TExpansionOutC -> point.tExpansionOutC
-        TSuctionLineC -> point.tSuctionLineC
         EvapInC -> point.evapInC
         EvapOutC -> point.evapOutC
         EvapAirInC -> point.evapAirInC

@@ -20,12 +20,11 @@ class TrendMetricTest {
     private val expected = listOf(
         Triple("p_low_barg", "Matalapaine", "bar(g)"),
         Triple("p_high_barg", "Korkeapaine", "bar(g)"),
-        Triple("t_suction_c", "Imukaasun lämpötila", "°C"),
+        Triple("t_suction_c", "Imuputki ennen kompressoria", "°C"),
         Triple("t_discharge_c", "Kuumakaasun lämpötila", "°C"),
         Triple("t_liquid_c", "Nestelinjan lämpötila", "°C"),
         Triple("t_coil_c", "Kennon lämpötila · CH4", "°C"),
         Triple("t_expansion_out_c", "Paisuntaventtiilin jälkeen", "°C"),
-        Triple("t_suction_line_c", "Imuputki ennen kompressoria", "°C"),
         Triple("evap_in_c", "Imupuolen neste sisään", "°C"),
         Triple("evap_out_c", "Imupuolen neste ulos", "°C"),
         Triple("evap_air_in_c", "Imupuolen ilma sisään", "°C"),
@@ -82,7 +81,6 @@ class TrendMetricTest {
             tLiquidC = 30.5,
             tCoilC = 35.5,
             tExpansionOutC = 6.5,
-            tSuctionLineC = 7.5,
             evapInC = 12.5,
             evapOutC = 8.5,
             evapAirInC = 20.5,
@@ -102,7 +100,6 @@ class TrendMetricTest {
         assertEquals(30.5, TrendMetric.TLiquidC.value(point)!!, 0.0001)
         assertEquals(35.5, TrendMetric.TCoilC.value(point)!!, 0.0001)
         assertEquals(6.5, TrendMetric.TExpansionOutC.value(point)!!, 0.0001)
-        assertEquals(7.5, TrendMetric.TSuctionLineC.value(point)!!, 0.0001)
         assertEquals(12.5, TrendMetric.EvapInC.value(point)!!, 0.0001)
         assertEquals(8.5, TrendMetric.EvapOutC.value(point)!!, 0.0001)
         assertEquals(20.5, TrendMetric.EvapAirInC.value(point)!!, 0.0001)

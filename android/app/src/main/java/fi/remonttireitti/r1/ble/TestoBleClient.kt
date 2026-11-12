@@ -38,7 +38,7 @@ enum class ProbeRole(
     Unassigned("Määritettävä", false),
     LowPressure("Matalapaine", true),
     HighPressure("Korkeapaine", true),
-    SuctionTemperature("Imukaasun lämpötila", false),
+    SuctionTemperature("Imuputki (ennen kompressoria)", false),
     DischargeTemperature("Kuumakaasun lämpötila", false),
     LiquidTemperature("Nestelinjan lämpötila", false),
     ;

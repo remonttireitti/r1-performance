@@ -32,7 +32,6 @@ object SensorMapper {
         var tLiquid: Double? = null
         var tCoil: Double? = null
         var tExpansionOut: Double? = null
-        var tSuctionLine: Double? = null
         var evapCoil: Double? = null
         var condCoil: Double? = null
         var evapAirIn: Double? = null
@@ -85,7 +84,6 @@ object SensorMapper {
                     ProbeRole.LiquidTemperature -> tLiquid = value
                     ProbeRole.CoilTemperature -> tCoil = value
                     ProbeRole.ExpansionOutTemperature -> tExpansionOut = value
-                    ProbeRole.SuctionLineTemperature -> tSuctionLine = value
                     ProbeRole.EvapCoilTemperature -> evapCoil = value
                     ProbeRole.CondCoilTemperature -> condCoil = value
                     ProbeRole.EvapAirInTemperature -> evapAirIn = value
@@ -144,7 +142,6 @@ object SensorMapper {
             tLiquidC = tLiquid,
             tCoilC = tCoil,
             tExpansionOutC = tExpansionOut,
-            tSuctionLineC = tSuctionLine,
             evapCoilC = evapCoil,
             condCoilC = condCoil,
             evapAirInC = evapAirIn,

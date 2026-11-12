@@ -76,10 +76,7 @@ class ProbeRolesTest {
             "t_expansion_out_c",
             ProbeRoles.payloadKey(ProbeRole.ExpansionOutTemperature),
         )
-        assertEquals(
-            "t_suction_line_c",
-            ProbeRoles.payloadKey(ProbeRole.SuctionLineTemperature),
-        )
+        assertEquals("t_suction_c", ProbeRoles.payloadKey(ProbeRole.SuctionTemperature))
         assertEquals("evap_coil_c", ProbeRoles.payloadKey(ProbeRole.EvapCoilTemperature))
         assertEquals("cond_coil_c", ProbeRoles.payloadKey(ProbeRole.CondCoilTemperature))
     }

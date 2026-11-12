@@ -493,8 +493,7 @@ fun schematicInput(state: AppState): SchematicInput {
     // ole enää erillisiä anturitunnisteita.
     val probes = listOf(
         SchematicProbe("IMUPAINE", null, SchematicAnchor.SUCTION, ManualSensorKey.LowPressure, raw.pLowBarG != null),
-        SchematicProbe("IMUKAASU", sensors.tSuctionC, SchematicAnchor.SUCTION, ManualSensorKey.Suction, raw.tSuctionC != null),
-        SchematicProbe("IMUPUTKI", sensors.tSuctionLineC, SchematicAnchor.SUCTION_LINE, ManualSensorKey.SuctionLine, raw.tSuctionLineC != null),
+        SchematicProbe("IMUPUTKI", sensors.tSuctionC, SchematicAnchor.SUCTION, ManualSensorKey.Suction, raw.tSuctionC != null),
         SchematicProbe("KUUMAKAASU", sensors.tDischargeC, SchematicAnchor.DISCHARGE, ManualSensorKey.Discharge, raw.tDischargeC != null),
         SchematicProbe("NESTELINJA", sensors.tLiquidC, SchematicAnchor.LIQUID, ManualSensorKey.Liquid, raw.tLiquidC != null),
         SchematicProbe("TXV JÄLKEEN", sensors.tExpansionOutC, SchematicAnchor.EXPANSION_OUT, ManualSensorKey.ExpansionOut, raw.tExpansionOutC != null),
@@ -518,6 +517,12 @@ fun schematicInput(state: AppState): SchematicInput {
         heatingKw = state.condCapacityKw,
         probes = probes,
         saturationAtGauge = state.saturationAtGauge,
+        // Kylmäaineen lämpötilat lasketaan paineista: ne ovat kaavion
+        // referenssiarvoja, joiden yläpuolella näkyy tulistus ja alijäähdytys.
+        evaporationTempC = cop?.evaporationTempC,
+        condensingTempC = cop?.condensingTempC,
+        superheatK = cop?.superheatK,
+        subcoolingK = cop?.subcoolingK,
         evapSide = if (evapAir) "air" else "water",
         // Piirit (lämmitys, keruu) päätetään projektin laitetyypistä.
         equipmentType = state.projects.firstOrNull { it.id == state.projectId }?.equipmentType,

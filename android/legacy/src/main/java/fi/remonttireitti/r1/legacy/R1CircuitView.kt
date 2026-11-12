@@ -51,7 +51,6 @@ data class R1CircuitSidePanel(
  * @param tSuctionC imukaasun lämpötila (°C)
  * @param tDischargeC kuumakaasun lämpötila (°C)
  * @param tLiquidC nestelinjan lämpötila (°C)
- * @param tSuctionLineC imuputken lämpötila (°C)
  * @param tExpansionOutC paisuntaventtiilin jälkeen (°C)
  * @param electricalPowerKw sähköteho (kW)
  * @param electricalCurrentA mitattu vaihtovirtavirta (A)
@@ -75,7 +74,6 @@ data class R1CircuitModel(
     val tSuctionC: Double? = null,
     val tDischargeC: Double? = null,
     val tLiquidC: Double? = null,
-    val tSuctionLineC: Double? = null,
     val tExpansionOutC: Double? = null,
     val electricalPowerKw: Double? = null,
     val electricalCurrentA: Double? = null,
@@ -91,6 +89,14 @@ data class R1CircuitModel(
     val evapPanel: R1CircuitSidePanel? = null,
     val condPanel: R1CircuitSidePanel? = null,
     val saturationAtGauge: ((Double, Boolean) -> Double?)? = null,
+    /** Laskettu kyllästyslämpötila imupaineesta (°C). */
+    val evaporationTempC: Double? = null,
+    /** Laskettu lauhdumislämpötila korkeapaineesta (°C). */
+    val condensingTempC: Double? = null,
+    /** Tulistus (K). */
+    val superheatK: Double? = null,
+    /** Alijäähdytys (K). */
+    val subcoolingK: Double? = null,
 )
 
 /**
@@ -259,8 +265,7 @@ class R1CircuitView @JvmOverloads constructor(
         gauge(canvas, 676f, 112f, "KORKEAPAINE", m.pHighBarG, high = true, m = m)
 
         // Anturitunnisteet.
-        probe(canvas, "IMUKAASU", m.tSuctionC, 388f, PIPE_Y, below = false)
-        probe(canvas, "IMUPUTKI", m.tSuctionLineC, 444f, PIPE_Y, below = false)
+        probe(canvas, "IMUPUTKI", m.tSuctionC, 388f, PIPE_Y, below = false)
         probe(canvas, "KUUMAKAASU", m.tDischargeC, 622f, PIPE_Y, below = false)
         probe(canvas, "NESTELINJA", m.tLiquidC, 578f, BOTTOM_Y, below = true)
         probe(canvas, "TXV JÄLKEEN", m.tExpansionOutC, 300f, BOTTOM_Y, below = true)
@@ -492,12 +497,23 @@ class R1CircuitView @JvmOverloads constructor(
             mono = true,
             bold = true,
         )
-        val saturation = value?.let { m.saturationAtGauge?.invoke(it, high) }
+        // Laskettu kylmäaineen lämpötila paineen mukaan on referenssi, jonka
+        // yläpuolella näkyy tulistus tai alijäähdytys.
+        val reference = if (high) m.condensingTempC else m.evaporationTempC
+        val derived = if (high) m.subcoolingK else m.superheatK
         text(
             canvas,
-            (if (high) "Kupla " else "Kaste ") + (saturation?.let { "${fmt(it, 1)} °C" } ?: "—"),
+            (if (high) "LAUHDUMISLÄMPÖ " else "KYLLÄISLÄMPÖ ") + (reference?.let { "${fmt(it, 1)} °C" } ?: "—"),
             cx,
             cy + radius + 22f,
+            10f,
+            MUTED,
+        )
+        text(
+            canvas,
+            (if (high) "Alijäähdytys " else "Tulistus ") + (derived?.let { "${fmt(it, 1)} K" } ?: "—"),
+            cx,
+            cy + radius + 36f,
             10f,
             MUTED,
         )

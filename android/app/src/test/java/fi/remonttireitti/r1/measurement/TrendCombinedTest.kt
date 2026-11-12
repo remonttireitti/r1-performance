@@ -23,7 +23,7 @@ class TrendCombinedTest {
         val series = TrendCombined.build(history)
 
         assertEquals(listOf("p_low_barg", "t_suction_c", "cop"), series.map { it.key })
-        assertEquals(listOf("Matalapaine", "Imukaasun lämpötila", "COP"), series.map { it.label })
+        assertEquals(listOf("Matalapaine", "Imuputki ennen kompressoria", "COP"), series.map { it.label })
         assertEquals(2.0, series.first().min, 0.0001)
         assertEquals(2.4, series.first().max, 0.0001)
         assertEquals(2.4, series.first().last!!, 0.0001)

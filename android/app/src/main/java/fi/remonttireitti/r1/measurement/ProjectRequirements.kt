@@ -35,7 +35,7 @@ object ProjectRequirements {
     private val CORE_ROLES = listOf(
         ProbeRole.LowPressure to "Matalapaine",
         ProbeRole.HighPressure to "Korkeapaine",
-        ProbeRole.SuctionTemperature to "Imukaasun lämpötila",
+        ProbeRole.SuctionTemperature to "Imuputken lämpötila",
         ProbeRole.DischargeTemperature to "Kuumakaasun lämpötila",
         ProbeRole.LiquidTemperature to "Nestelinjan lämpötila",
     )

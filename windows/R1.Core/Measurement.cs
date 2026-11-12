@@ -154,7 +154,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.13";
+    public const string AppVersion="1.0.14";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -168,7 +168,7 @@ public sealed class Measurement {
         ["EvapInTemperature"]="evap_in_c",["EvapOutTemperature"]="evap_out_c",["CondInTemperature"]="cond_in_c",["CondOutTemperature"]="cond_out_c",
         ["EvapAirInTemperature"]="evap_air_in_c",["EvapAirOutTemperature"]="evap_air_out_c",["CondAirInTemperature"]="cond_air_in_c",["CondAirOutTemperature"]="cond_air_out_c",
         ["AirVolumeFlow"]="evap_airflow_m3h",["CondAirVolumeFlow"]="cond_airflow_m3h",["Humidity"]="humidity_pct",["DewPoint"]="dew_point_c",
-        ["ExpansionOutTemperature"]="t_expansion_out_c",["SuctionLineTemperature"]="t_suction_line_c",
+        ["ExpansionOutTemperature"]="t_expansion_out_c",
         ["EvapAirInHumidity"]="evap_air_humidity_in_pct",["EvapAirOutHumidity"]="evap_air_humidity_out_pct",["CondAirInHumidity"]="cond_air_humidity_in_pct",["CondAirOutHumidity"]="cond_air_humidity_out_pct",
         ["EvapAirInDewPoint"]="evap_air_dewpoint_in_c",["EvapAirOutDewPoint"]="evap_air_dewpoint_out_c",["CondAirInDewPoint"]="cond_air_dewpoint_in_c",["CondAirOutDewPoint"]="cond_air_dewpoint_out_c",
         ["ElectricalPower"]="electrical_power_w",["ElectricalCurrent"]="electrical_current_a",["ElectricalVoltage"]="electrical_voltage_v",["ElectricalPowerFactor"]="electrical_power_factor"
@@ -180,7 +180,7 @@ public sealed class Measurement {
     private static readonly Dictionary<string,string> RoleKeys=new() {
         ["LowPressure"]="p_low_barg",["HighPressure"]="p_high_barg",
         ["SuctionTemperature"]="t_suction_c",["DischargeTemperature"]="t_discharge_c",["LiquidTemperature"]="t_liquid_c",["CoilTemperature"]="t_coil_c",
-        ["ExpansionOutTemperature"]="t_expansion_out_c",["SuctionLineTemperature"]="t_suction_line_c",
+        ["ExpansionOutTemperature"]="t_expansion_out_c",
         ["EvapInTemperature"]="evap_in_c",["EvapOutTemperature"]="evap_out_c",["EvapAirInTemperature"]="evap_air_in_c",["EvapAirOutTemperature"]="evap_air_out_c",
         ["CondInTemperature"]="cond_in_c",["CondOutTemperature"]="cond_out_c",["CondAirInTemperature"]="cond_air_in_c",["CondAirOutTemperature"]="cond_air_out_c",
         ["ElectricalPower"]="electrical_power_w",

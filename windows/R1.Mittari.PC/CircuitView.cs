@@ -57,6 +57,8 @@ public sealed class CircuitView : FrameworkElement {
     private static Point Polar(double x,double y,double radius,double ratio){var a=(225-270*ratio)*Math.PI/180;return new(x+radius*Math.Cos(a),y-radius*Math.Sin(a));}
     private static string F(double? value,int digits=1)=>value is {} n && double.IsFinite(n)?n.ToString("F"+digits,CultureInfo.GetCultureInfo("fi-FI")):"—";
     private double? V(string key)=>Reading?.payload.GetValueOrDefault(key);
+    /// <summary>Laskettu arvo mittauksen laskennasta.</summary>
+    private double? C(string key)=>Reading?.calculated?.GetValueOrDefault(key);
     private static FormattedText Format(string text,double size,Brush brush,bool mono,bool bold)=>new(text,CultureInfo.GetCultureInfo("fi-FI"),FlowDirection.LeftToRight,new Typeface(new FontFamily(mono?"Consolas":"Segoe UI"),FontStyles.Normal,bold?FontWeights.SemiBold:FontWeights.Normal,FontStretches.Normal),size,brush,1);
     private static void Text(DrawingContext dc,string text,double x,double y,double size,Brush brush,bool mono=false,bool bold=false){var f=Format(text,size,brush,mono,bold);dc.DrawText(f,new(x-f.Width/2,y-f.Height/2));}
     /// <summary>Teksti vasemman reunan mukaan.</summary>
@@ -121,13 +123,14 @@ public sealed class CircuitView : FrameworkElement {
         Arrow(dc,326,pipeY,Low);Arrow(dc,compX+94,pipeY,High);Arrow(dc,condX+68,bottomY,Liquid,true);
         foreach(var p in placed){dc.PushTransform(new TranslateTransform(p.X,p.Y));Symbol(dc,p.Node);dc.Pop();var caption=p.Node.Kind switch{"compressor"=>"Kompressori","expansion_valve"=>p.Node.Variant=="eev"?"EEV":"TXV","receiver"=>"Nestesäiliö","filter_drier"=>"Kuivain","solenoid"=>"Magneettiventtiili","suction_filter"=>"Imusuodatin",_=>""};if(caption!="")Text(dc,caption,p.X+Boxes[p.Node.Kind].W/2,p.Y+Boxes[p.Node.Kind].H+15,10,Muted);}
         var center=compX+36;Gauge(dc,center-168,112,SourceLabel("IMUPAINE","LowPressure"),V("p_low_barg"),false);Gauge(dc,center+168,112,SourceLabel("KORKEAPAINE","HighPressure"),V("p_high_barg"),true);
-        var filter=placed.FirstOrDefault(p=>p.Node.Kind=="suction_filter");var sx=filter==null?(304+compX)/2:Math.Min(compX-46,filter.X+124);
-        Probe(dc,sx,pipeY,SourceLabel("IMUKAASU","SuctionTemperature"),V("t_suction_c"),Low,false);Probe(dc,(compX+72+condX)/2,pipeY,SourceLabel("KUUMAKAASU","DischargeTemperature"),V("t_discharge_c"),High,false);
+        var filter=placed.FirstOrDefault(p=>p.Node.Kind=="suction_filter");
+        // Mitattu imuputken lämpötila piirretään mahdollisimman lähelle
+        // höyrystintä: mitä lähempänä anturi on, sitä tarkempi on tulistus.
+        var sx=filter==null?evapX+136+58:Math.Min(compX-46,filter.X+Boxes["suction_filter"].W+34);
+        Probe(dc,sx,pipeY,SourceLabel("IMUPUTKI","SuctionTemperature"),V("t_suction_c"),Low,false);Probe(dc,(compX+72+condX)/2,pipeY,SourceLabel("KUUMAKAASU","DischargeTemperature"),V("t_discharge_c"),High,false);
         var valve=placed.First(p=>p.Node.Kind=="expansion_valve");var upstream=placed.Where(p=>liquid.Any(n=>n.Id==p.Node.Id)&&p.X>valve.X).OrderBy(p=>p.X).FirstOrDefault();var lx=upstream==null?valve.X+110:(valve.X+68+upstream.X)/2;
         Probe(dc,lx,bottomY,SourceLabel("NESTELINJA","LiquidTemperature"),V("t_liquid_c"),Liquid,true);
-        // Uudet kylmäpiirin pisteet: imuputki ennen kompressoria ja
-        // paisuntaventtiilin jälkeen.
-        Probe(dc,compX-92,pipeY,SourceLabel("IMUPUTKI","SuctionLineTemperature"),V("t_suction_line_c"),Low,false);
+        // Uudet kylmäpiirin pisteet: paisuntaventtiilin jälkeen.
         Probe(dc,valve.X-118,bottomY,SourceLabel("TXV JÄLKEEN","ExpansionOutTemperature"),V("t_expansion_out_c"),Liquid,true);
         // Kun lämmitys- tai keruupiiri on kiinnitetty lämpönvaihdimeen, sen
         // puolen lämpötilat näytetään piirin arvolaatikoissa. Verkkokäyttöliittymän
@@ -319,7 +322,14 @@ public sealed class CircuitView : FrameworkElement {
         Arc(r,Line);Arc(r-10,accent);
         for(double mark=Math.Ceiling(min/step)*step;mark<=max;mark+=step){var ratio=(mark-min)/(max-min);dc.DrawLine(new Pen(Ink,1),Polar(cx,cy,r-7,ratio),Polar(cx,cy,r+1,ratio));var p=Polar(cx,cy,r+13,ratio);Text(dc,F(mark,0),p.X,p.Y,11,Ink);var temp=thermo.SaturationAtGauge(Fluid,mark,high);if(temp!=null&&ratio>.08&&ratio<.92){var t=Polar(cx,cy,r-20,ratio);Text(dc,F(temp,0)+"°",t.X,t.Y,9,Muted);}}
         if(value!=null)dc.DrawLine(new Pen(Ink,1.5),new(cx,cy),Polar(cx,cy,r-16,Math.Clamp((value.Value-min)/(max-min),0,1)));dc.DrawEllipse(Ink,null,new(cx,cy),3.2,3.2);dc.DrawEllipse(null,new Pen(Ink,.8),new(cx,cy),6.2,6.2);
-        dc.DrawRectangle(Paper,new Pen(Line,.8),new(cx-42,cy+12,84,23));Text(dc,F(value,2)+" bar",cx,cy+24,15,Ink,true,true);var saturation=value is {} v?thermo.SaturationAtGauge(Fluid,v,high):null;Text(dc,(high?"Kupla ":"Kaste ")+F(saturation)+" °C",cx,cy+r+22,10,Muted);
+        dc.DrawRectangle(Paper,new Pen(Line,.8),new(cx-42,cy+12,84,23));Text(dc,F(value,2)+" bar",cx,cy+24,15,Ink,true,true);
+        // Laskettu kylmäaineen lämpötila paineen mukaan on referenssi, jonka
+        // yläpuolella näkyy tulistus tai alijäähdytys.
+        var saturation=value is {} v?thermo.SaturationAtGauge(Fluid,v,high):null;
+        var reference=(high?C("cond_saturation_c"):C("evap_saturation_c"))??saturation;
+        var derived=high?C("subcooling_c"):C("superheat_c");
+        Text(dc,(high?"LAUHDUMISLÄMPÖ ":"KYLLÄISLÄMPÖ ")+(reference is {} refValue?F(refValue)+" °C":"—"),cx,cy+r+22,10,Muted);
+        Text(dc,(high?"Alijäähdytys ":"Tulistus ")+(derived is {} derValue?F(derValue)+" K":"—"),cx,cy+r+36,10,Muted);
     }
     private static void Probe(DrawingContext dc,double x,double y,string label,double? value,Brush tone,bool below){var tagY=below?y+22:y-62;Segment(dc,x,y,x,below?tagY:tagY+28,tone,1);dc.DrawEllipse(Paper,Outline,new(x,below?y+8:y-8),3.4,3.4);dc.DrawRectangle(Paper,new Pen(Line,.8),new(x-43,tagY,86,30));Text(dc,label,x,tagY+9,10,Muted);Text(dc,value==null?"ei mitattu":F(value)+" °C",x,tagY+23,value==null?12:15,value==null?Muted:Ink,true);}
 }

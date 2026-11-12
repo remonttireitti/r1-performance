@@ -40,7 +40,7 @@ data class RefrigerantSample(
     @SerialName("p_low_barg") val pLowBarG: Double? = null,
     /** Korkeapaine, bar(g). Null, jos anturia ei ole. */
     @SerialName("p_high_barg") val pHighBarG: Double? = null,
-    /** Imukaasun lämpötila, °C. Null, jos anturia ei ole. */
+    /** Imuputken mitattu lämpötila, °C. Null, jos anturia ei ole. */
     @SerialName("t_suction_c") val tSuctionC: Double? = null,
     /** Kuumakaasun lämpötila, °C. Null, jos anturia ei ole. */
     @SerialName("t_discharge_c") val tDischargeC: Double? = null,
