@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import fi.remonttireitti.r1.data.R1Project
+import fi.remonttireitti.r1.data.supportsHeatingMode
 import fi.remonttireitti.r1.measurement.Assessment
 import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
@@ -48,11 +52,19 @@ import java.util.Locale
 /**
  * Sovelluksen päänäkymät.
  *
- * Välilehdet ovat samat kuin R1 Mittari PC -sovelluksessa.
+ * Välilehdet ovat samat kuin R1 Mittari PC -sovelluksessa. Tabletilla kaavio
+ * ja trendi ovat omilla sivuillaan, koska pieni näyttö ei mahdu samaan
+ * ruutuun kuin laskentatulokset ja arvio.
  */
 enum class AppTab(val label: String) {
-    /** Mittaus: piirikaavio, laskentatulokset ja arvio. */
+    /** Mittaus: laskentatulokset, arvio ja käsinsyöttö. */
     Measurement("MITTAUS"),
+
+    /** Piirikaavio omana sivunaan. */
+    Schematic("KAAVIO"),
+
+    /** Trendikaavio omana sivunaan. */
+    Trend("TRENDI"),
 
     /** Asetukset: yhteydet, anturit, mittaus ja käyttäjä. */
     Settings("ASETUKSET"),
@@ -85,15 +97,24 @@ enum class SettingsTab(val label: String) {
 }
 
 /**
- * Yläreuna: logo, nimet ja tilanapit.
+ * Yläreuna: logo, nimet, mittausprojekti ja tilanapit.
  *
  * Näyttää saman rakenteen kuin PC-sovelluksen yläreuna: vasemmalla logo ja
- * sovelluksen nimi, oikealla Testo-, sähkö- ja pilvitilan napit.
+ * sovelluksen nimi, keskellä mittausprojekti, oikealla tallennus-, Testo-,
+ * sähkö- ja pilvitilan napit.
  *
  * @param state sovelluksen tila
+ * @param onSelectProject mittausprojektin valinta
+ * @param onToggleRecording tallennuksen aloitus tai lopetus
+ * @param onHeatingModeChange lämmitystoiminnon valinta
  */
 @Composable
-fun PcHeader(state: AppState) {
+fun PcHeader(
+    state: AppState,
+    onSelectProject: (String?) -> Unit = {},
+    onToggleRecording: () -> Unit = {},
+    onHeatingModeChange: (Boolean) -> Unit = {},
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -131,6 +152,34 @@ fun PcHeader(state: AppState) {
 
         Spacer(modifier = Modifier.weight(1f))
 
+        // Mittausprojekti: sama valinta kuin PC-sovelluksen yläreunassa.
+        ProjectSelector(
+            projects = state.projects,
+            selectedId = state.projectId,
+            onSelect = onSelectProject,
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+
+        // Tallennuksen tila: painallus aloittaa tai lopettaa tallennuksen.
+        HeaderChip(
+            label = "Tallennus",
+            detail = if (state.recordingActive) "käynnissä" else "ei käynnissä",
+            ok = state.recordingActive,
+            onClick = onToggleRecording,
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+
+        // Lämmitystoiminto vain ilmalämpöpumpuissa, kuten PC-sovelluksessa.
+        if (state.projects.firstOrNull { it.id == state.projectId }?.supportsHeatingMode() == true) {
+            HeaderChip(
+                label = "Toiminto",
+                detail = if (state.heatingMode) "lämmitys" else "jäähdytys",
+                ok = state.heatingMode,
+                onClick = { onHeatingModeChange(!state.heatingMode) },
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+
         HeaderChip(
             label = "Testo",
             detail = state.testoStatusText,
@@ -151,14 +200,20 @@ fun PcHeader(state: AppState) {
     }
 }
 
-/** Yläreunan tilanappi (Testo, sähkö, pilvi). */
+/** Yläreunan tilanappi (Testo, sähkö, pilvi, tallennus). */
 @Composable
-private fun HeaderChip(label: String, detail: String, ok: Boolean) {
+private fun HeaderChip(
+    label: String,
+    detail: String,
+    ok: Boolean,
+    onClick: (() -> Unit)? = null,
+) {
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .background(R1Colors.HeaderSurface)
             .border(1.dp, R1Colors.Border, RoundedCornerShape(8.dp))
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -175,6 +230,66 @@ private fun HeaderChip(label: String, detail: String, ok: Boolean) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * Mittausprojektin valinta yläreunassa.
+ *
+ * Sama paikka kuin PC-sovelluksessa: valinta on aina näkyvissä, eikä mittaus
+ * mene väärään projektiin.
+ *
+ * @param projects käyttäjän mittausprojektit
+ * @param selectedId valittu projekti
+ * @param onSelect valinnan vaihto
+ */
+@Composable
+private fun ProjectSelector(
+    projects: List<R1Project>,
+    selectedId: String?,
+    onSelect: (String?) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val selected = projects.firstOrNull { it.id == selectedId }
+    Box {
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(R1Colors.HeaderSurface)
+                .border(1.dp, R1Colors.Border, RoundedCornerShape(8.dp))
+                .clickable { open = true }
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+        ) {
+            Text(
+                "MITTAUS / PROJEKTI",
+                style = MaterialTheme.typography.labelSmall,
+                color = R1Colors.HeaderSub,
+            )
+            Text(
+                selected?.name ?: "Ei mittausprojektia",
+                style = MaterialTheme.typography.labelLarge,
+                color = R1Colors.HeaderText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (projects.isEmpty()) {
+                DropdownMenuItem(
+                    text = { Text("Ei avoimia mittausprojekteja") },
+                    onClick = { open = false },
+                )
+            }
+            projects.forEach { project ->
+                DropdownMenuItem(
+                    text = { Text(project.name) },
+                    onClick = {
+                        onSelect(project.id)
+                        open = false
+                    },
+                )
+            }
+        }
     }
 }
 

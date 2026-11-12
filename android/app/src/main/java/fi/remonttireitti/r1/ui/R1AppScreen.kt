@@ -124,7 +124,12 @@ fun R1AppScreen(
     var settingsTab by remember { mutableStateOf(SettingsTab.Connections) }
 
     Column(modifier = Modifier.fillMaxSize().background(R1Colors.BgPage)) {
-        PcHeader(state = state)
+        PcHeader(
+            state = state,
+            onSelectProject = onSelectProject,
+            onToggleRecording = { if (state.recordingActive) onStopRecording() else onStartRecording() },
+            onHeatingModeChange = onHeatingModeChange,
+        )
         PcTabStrip(selected = tab, onSelect = { tab = it })
 
         Column(
@@ -140,7 +145,6 @@ fun R1AppScreen(
                     state = state,
                     onStart = onStartMeasurement,
                     onStop = onStopMeasurement,
-                    onSelectProject = onSelectProject,
                     onHeatingModeChange = onHeatingModeChange,
                     onStartRecording = onStartRecording,
                     onStopRecording = onStopRecording,
@@ -148,6 +152,12 @@ fun R1AppScreen(
                     onCreateProject = onCreateProject,
                     onManualPowerChange = onManualPowerChange,
                 )
+                AppTab.Schematic -> SchematicView(
+                    state = state,
+                    onManualSensorChange = onManualSensorChange,
+                    onManualPowerChange = onManualPowerChange,
+                )
+                AppTab.Trend -> TrendCombinedChartCard(history = state.history)
                 AppTab.Settings -> {
                     SettingsTabStrip(selected = settingsTab, onSelect = { settingsTab = it })
                     when (settingsTab) {
@@ -216,7 +226,6 @@ private fun MeasurementView(
     state: AppState,
     onStart: () -> Unit,
     onStop: () -> Unit,
-    onSelectProject: (String?) -> Unit,
     onHeatingModeChange: (Boolean) -> Unit,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
@@ -281,7 +290,6 @@ private fun MeasurementView(
 
     ProjectPanel(
         state = state,
-        onSelectProject = onSelectProject,
         onHeatingModeChange = onHeatingModeChange,
         onStartRecording = onStartRecording,
         onStopRecording = onStopRecording,
@@ -289,8 +297,62 @@ private fun MeasurementView(
     )
 
     MeasurementActions(state = state, onStart = onStart, onStop = onStop)
+}
 
-    TrendCombinedChartCard(history = state.history)
+/**
+ * Piirikaavio omana sivuna.
+ *
+ * Kaavio on koko sivun levyinen ja sitä voi käyttää kosketuksella: anturin
+ * painallus avaa käsinsyötön. Alla ovat laskentatulokset ja käsinsyöttö.
+ *
+ * @param state sovelluksen tila
+ * @param onManualSensorChange käsinarvon asetus
+ * @param onManualPowerChange sähkötehon asetus
+ */
+@Composable
+private fun SchematicView(
+    state: AppState,
+    onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
+    onManualPowerChange: (Double?) -> Unit,
+) {
+    var manualKey by remember { mutableStateOf<ManualSensorKey?>(null) }
+    var manualPowerDialog by remember { mutableStateOf(false) }
+
+    SchematicPanel(
+        state = state,
+        modifier = Modifier.fillMaxWidth(),
+        onProbeTap = { manualKey = it },
+        onElectricalTap = { manualPowerDialog = true },
+    )
+
+    if (manualKey != null) {
+        val key = manualKey ?: return
+        ManualValueDialog(
+            key = key,
+            current = key.read(state.manualSensors),
+            onDismiss = { manualKey = null },
+            onConfirm = { value ->
+                onManualSensorChange(key, value)
+                manualKey = null
+            },
+        )
+    }
+
+    if (manualPowerDialog) {
+        ManualPowerDialog(
+            current = state.manualPowerKw,
+            onDismiss = { manualPowerDialog = false },
+            onConfirm = { value ->
+                onManualPowerChange(value)
+                manualPowerDialog = false
+            },
+        )
+    }
+
+    ResultsPanel(state = state)
+
+    // Puuttuvat mittauspisteet täydennetään käsin.
+    ManualSensorPanel(state = state, onManualSensorChange = onManualSensorChange)
 }
 
 /**

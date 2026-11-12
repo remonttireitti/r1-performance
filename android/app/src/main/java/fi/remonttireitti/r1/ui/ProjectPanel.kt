@@ -54,13 +54,14 @@ import fi.remonttireitti.r1.ui.theme.R1Colors
  * (kompressori, piirikaavio, vaiheet) täydennetään verkkokäyttöliittymässä.
  *
  * @param state sovelluksen tila
- * @param onSelectProject projektin valinta
+ * @param onHeatingModeChange lämmitystoiminnon valinta
+ * @param onStartRecording tallennuksen aloitus
+ * @param onStopRecording tallennuksen lopetus
  * @param onCreateProject uuden mittauksen luonti
  */
 @Composable
 fun ProjectPanel(
     state: AppState,
-    onSelectProject: (String?) -> Unit,
     onHeatingModeChange: (Boolean) -> Unit,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
@@ -116,17 +117,17 @@ fun ProjectPanel(
             return@PanelCard
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            state.projects.forEach { project ->
-                ProjectRow(
-                    project = project,
-                    selected = state.projectId == project.id,
-                    onSelect = { onSelectProject(project.id) },
-                )
-            }
+        // Projektin valinta on yläreunassa, kuten PC-sovelluksessa.
+        val project = state.projects.firstOrNull { it.id == state.projectId }
+        if (project == null) {
+            Text(
+                "Mittausprojektia ei ole valittu. Valitse se yläreunan " +
+                    "\"MITTAUS / PROJEKTI\" -valikosta.",
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.TextSubtle,
+            )
+            return@PanelCard
         }
-
-        val project = state.projects.firstOrNull { it.id == state.projectId } ?: return@PanelCard
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -459,55 +460,6 @@ private fun CreateProjectDialog(
             TextButton(onClick = onDismiss) { Text("PERUUTA") }
         },
     )
-}
-
-/**
- * Yksi projekti valikossa.
- *
- * @param project projekti
- * @param selected onko projekti valittu
- * @param onSelect valinnan vaihto
- */
-@Composable
-private fun ProjectRow(
-    project: R1Project,
-    selected: Boolean,
-    onSelect: () -> Unit,
-) {
-    val border = if (selected) R1Colors.Primary else R1Colors.Border
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, border, RoundedCornerShape(8.dp))
-            .background(if (selected) R1Colors.BgSubtle else R1Colors.BgMuted)
-            .clickable { onSelect() }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(if (selected) R1Colors.Primary else R1Colors.Border),
-        )
-        Spacer(modifier = Modifier.size(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                project.name,
-                style = MaterialTheme.typography.bodyMedium,
-                color = R1Colors.Text,
-            )
-            val site = project.siteLabel
-            if (!site.isNullOrBlank()) {
-                Text(
-                    site,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = R1Colors.TextSubtle,
-                )
-            }
-        }
-    }
 }
 
 /**
