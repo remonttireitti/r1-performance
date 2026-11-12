@@ -361,7 +361,8 @@ fun SchematicPanel(state: AppState, modifier: Modifier = Modifier) {
  * @param state sovelluksen tila
  */
 fun schematicInput(state: AppState): SchematicInput {
-    val sensors = state.sensors
+    // Kaavio näyttää myös käsin syötetyt arvot: ne täydentävät antureita.
+    val sensors = state.effectiveSensors
     val cop = state.cop
     // Liousten lämpötilat näkyvät kaavion puolipaneeleissa, joten ne eivät
     // ole enää erillisiä anturitunnisteita.

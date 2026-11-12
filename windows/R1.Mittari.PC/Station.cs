@@ -102,11 +102,18 @@ public sealed class Station : Notify, IDisposable {
     private Reading? analysisReading;public Reading? DisplayReading=>analysisReading??Current;private readonly AssessmentEngine assessmentEngine=new();
     public ObservableCollection<ManualInput> ManualInputs {get;}=new();
     public ObservableCollection<ManualCalculatedInput> ManualCalculatedInputs {get;}=new();
-    private IEnumerable<ManualInput> ActiveManualInputs=>ManualInputs.Where(m=>m.Value!=null && (SelectedProjectConfiguration?.IsRelevantRole(m.Role.Id)??true) && (ElectricalEnabled||m.Role.Id!="ElectricalPower") && !(m.Role.Id=="ElectricalPower"&&PowerFresh&&(!HasProject||SupplyPhase!=null)) && !Rows.Any(r=>r.Role==m.Role.Id && r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow)));
+    /// <summary>
+    /// Käsinarvot, jotka ovat mukana analyysissä.
+    ///
+    /// Sähköteho voidaan syöttää käsin myös silloin, kun sähkömittari ei
+    /// kuulu projektin kokoonpanoon: ilman sähkötehoa COP:ia ei voi laskea.
+    /// Mittarista tullut arvo on aina ensisijainen käsinarvoon nähden.
+    /// </summary>
+    private IEnumerable<ManualInput> ActiveManualInputs=>ManualInputs.Where(m=>m.Value!=null && (m.Role.Id=="ElectricalPower" || (SelectedProjectConfiguration?.IsRelevantRole(m.Role.Id)??true)) && !(m.Role.Id=="ElectricalPower"&&PowerFresh&&(!HasProject||SupplyPhase!=null)) && !Rows.Any(r=>r.Role==m.Role.Id && r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow)));
     private IEnumerable<ManualCalculatedInput> ActiveManualCalculated=>ManualCalculatedInputs.Where(m=>m.Value!=null);
     public string[] ManualRoles=>ActiveManualInputs.Select(m=>m.Role.Id).ToArray();
     public string ManualSummary=>ActiveManualInputs.Any()||ActiveManualCalculated.Any()?$"Analyysissä {ActiveManualInputs.Count()+ActiveManualCalculated.Count()} käsinarvoa":"Käsinarvot";
-    public IReadOnlyList<Assessment> Assessments=>assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled);
+    public IReadOnlyList<Assessment> Assessments=>assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"));
     public string TestoChip=>"Testo "+(lastTesto is {} t&&DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15)?"●":"○");public string PowerChip=>"ESP32 "+(PowerFresh?"●":"○");public string CloudChip=>"Pilvi "+(secrets.UserRemoved||!IsPaired?"○":CloudStatus.Contains("epäonnistui")?"!":"●");
     public ObservableCollection<SensorRow> Rows {get;}=new();
     public ObservableCollection<string> FoundHosts {get;}=new();

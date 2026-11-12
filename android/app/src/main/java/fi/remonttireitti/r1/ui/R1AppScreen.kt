@@ -53,6 +53,7 @@ import fi.remonttireitti.r1.measurement.AirFlowShape
 import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
+import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProjectRequirements
 import fi.remonttireitti.r1.measurement.SensorLinkStatus
@@ -96,6 +97,7 @@ fun R1AppScreen(
     onSupplyPhaseChange: (SupplyPhase) -> Unit,
     onElectricalSourceChange: (ElectricalSource) -> Unit,
     onManualPowerChange: (Double?) -> Unit,
+    onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
     onReferenceCopChange: (Double) -> Unit,
     onScaleWeightChange: (Double?) -> Unit,
     onScaleZeroChange: (Double?) -> Unit,
@@ -138,6 +140,7 @@ fun R1AppScreen(
                     onHeatingModeChange = onHeatingModeChange,
                     onStartRecording = onStartRecording,
                     onStopRecording = onStopRecording,
+                    onManualSensorChange = onManualSensorChange,
                 )
                 AppTab.Settings -> {
                     SettingsTabStrip(selected = settingsTab, onSelect = { settingsTab = it })
@@ -211,6 +214,7 @@ private fun MeasurementView(
     onHeatingModeChange: (Boolean) -> Unit,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
+    onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val wide = maxWidth >= 720.dp
@@ -228,6 +232,9 @@ private fun MeasurementView(
     }
 
     DiagnosticsPanel(assessments = state.assessments)
+
+    // Puuttuvat mittauspisteet täydennetään käsin.
+    ManualSensorPanel(state = state, onManualSensorChange = onManualSensorChange)
 
     ProjectPanel(
         state = state,

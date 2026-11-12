@@ -85,12 +85,14 @@ public sealed class CircuitView : FrameworkElement {
         // paisuntaventtiilin jälkeen.
         Probe(dc,compX-92,pipeY,SourceLabel("IMUPUTKI","SuctionLineTemperature"),V("t_suction_line_c"),Low,false);
         Probe(dc,valve.X-118,bottomY,SourceLabel("TXV JÄLKEEN","ExpansionOutTemperature"),V("t_expansion_out_c"),Liquid,true);
-        Side(dc,80,"Evap",Project?.EvapSide??"air");Side(dc,condX+218,"Cond",Project?.CondSide??"water");if(Project?.ElectricalEnabled!=false)Electrical(dc,center);
+        Side(dc,80,"Evap",Project?.EvapSide??"air");Side(dc,condX+218,"Cond",Project?.CondSide??"water");Electrical(dc,center);
         // Lämmitystoiminnossa siseyksikkö on lauhdutin ja ulkoyksikkö
         // höyrystin: hyödyllinen lämpöteho mitataan siseyksikön puolelta.
         if(HeatingMode){Text(dc,"LÄMMITYSTOIMINTO",width/2,42,11,High,false,true);Text(dc,"Lämpöteho mitataan lauhduttimen puolelta",width/2,58,9.5,Muted);}
         if(hydronic.Count>0)HydronicBand(dc,hydronic,590);
-        var extras=new List<string>();foreach(var pair in new[]{("Humidity","Kosteus","%"),("DewPoint","Kastepiste","°C"),("CoilTemperature","Kenno CH4","°C")})if(Role(pair.Item1) is {} extraValue)extras.Add(pair.Item2+" "+F(extraValue)+" "+pair.Item3);if(extras.Count>0)Text(dc,string.Join("     ·     ",extras),width/2,572,11,Muted);
+        var extras=new List<string>();foreach(var pair in new[]{("Humidity","Kosteus","%"),("DewPoint","Kastepiste","°C"),("CoilTemperature","Kenno CH4","°C")})if(Role(pair.Item1) is {} extraValue)extras.Add(pair.Item2+" "+F(extraValue)+" "+pair.Item3);if(extras.Count>0)Text(dc,string.Join("     ·     ",extras),width/2,554,11,Muted);
+        // Vihje: kaikki puuttuvat arvot voi täydentää käsin.
+        Text(dc,"Puuttuvat arvot (ei mitattu) voi syöttää käsin: MITTAUS → Käsinarvot"+(ManualRoles?.Length>0?"   ·   käsinarvot merkitty *":""),width/2,574,10,Muted);
         Text(dc,Fluid+" · bar(g) / °C"+(ManualRoles?.Length>0?" · * käsinarvo":""),width/2,21,11,Muted,false,true);dc.Pop();dc.Pop();
     }
     private static void Symbol(DrawingContext dc,CircuitNode n) {
@@ -195,16 +197,22 @@ public sealed class CircuitView : FrameworkElement {
         var current=V("electrical_current_a");
         var estimate=V("_status_electrical_phase_estimate")!=null;
         var hasPhases=Power!=null;
-        var height=(estimate||current!=null)?92.0:76.0;
+        var threePhase=SupplyPhase==3;
+        // Kolme vaihetta tarvitsee kolme riviä, joten laatikko on korkeampi.
+        var height=(estimate||current!=null||(hasPhases&&threePhase))?92.0:76.0;
         dc.DrawRectangle(Paper,new Pen(Line,.8),new(cx-126,378,252,height));
         Text(dc,"SÄHKÖ",cx,387,11,Muted,false,true);
-        var kw=Power==null?V("electrical_power_w")/1000:SupplyPhase==null?null:Power.EffectiveKw(SupplyPhase==3);
+        var kw=Power==null?V("electrical_power_w")/1000:SupplyPhase==null?null:Power.EffectiveKw(threePhase);
         var energy=Power?.Values.GetValueOrDefault("e")/1000;
         Text(dc,(kw==null?"ei mitattu":F(kw,2)+" kW")+"   ·   "+(energy==null?"ei mitattu":F(energy,2)+" kWh"),cx,402,13,kw==null?Muted:Ink,true);
         var y=416.0;
         if(current!=null){Text(dc,"I "+F(current,1)+" A",cx,y,12,Ink,true);y+=13;}
-        if(hasPhases)for(var i=1;i<=(SupplyPhase==1?1:3);i++){var voltage=Power?.Values.GetValueOrDefault("u"+i);var amps=Power?.Values.GetValueOrDefault("i"+i);var pf=Power?.Values.GetValueOrDefault("pf"+i);var line=voltage==null&&amps==null&&pf==null?"ei mitattu":F(voltage)+" V   "+F(amps,2)+" A   PF "+F(pf,2);Text(dc,"L"+i+"   "+line,cx,y,11,voltage==null&&amps==null?Muted:Ink,true);y+=13;}
+        if(hasPhases)for(var i=1;i<=(threePhase?3:1);i++){var voltage=Power?.Values.GetValueOrDefault("u"+i);var amps=Power?.Values.GetValueOrDefault("i"+i);var pf=Power?.Values.GetValueOrDefault("pf"+i);var line=voltage==null&&amps==null&&pf==null?"ei mitattu":F(voltage)+" V   "+F(amps,2)+" A   PF "+F(pf,2);Text(dc,"L"+i+"   "+line,cx,y,11,voltage==null&&amps==null?Muted:Ink,true);y+=13;}
         if(estimate)Text(dc,"arvio: 3 × vaiheen teho (vaiheet oletettu tasapainossa, ±5 %)",cx,y,10,Muted);
+        // Sähkömittari näytetään aina: jos mittaria ei ole, arvon voi syöttää
+        // käsin (MITTAUS → Käsinarvot). Ilman sähkötehoa COP:ia ei lasketa.
+        var note=Project?.ElectricalEnabled==false?"ei kuulu kokoonpanoon · syötä käsin":kw==null?"ei mitattu · syötä käsin":"";
+        if(note!="")Text(dc,note,cx,378+height-8,9.5,Muted);
     }    private void Gauge(DrawingContext dc,double cx,double cy,string caption,double? value,bool high) {
         var accent=high?High:Low;var (min,max,step)=thermo.PressureScale(Fluid,high,value);
         const double r=68;Text(dc,caption,cx,cy-r-24,11,Muted,false,true);

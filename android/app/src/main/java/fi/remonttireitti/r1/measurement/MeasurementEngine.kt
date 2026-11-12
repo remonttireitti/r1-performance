@@ -27,6 +27,13 @@ data class MeasurementState(
     /** Yleistilan volumetrinen hyötysuhde. */
     val genericVolumetricEfficiency: Double = CopCalculator.CompressorSetup.DEFAULT_VOLUMETRIC_EFFICIENCY,
     val sensors: SensorSnapshot = SensorSnapshot(),
+    /**
+     * Käsin syötetyt arvot.
+     *
+     * Ne täydentävät antureita: arvoa käytetään vain, kun anturi ei lähetä
+     * lukemaa. Käsinarvot eivät lähde pilveen eivätkä kuulu trendiin.
+     */
+    val manualSensors: SensorSnapshot = SensorSnapshot(),
     val electrical: ThreePhaseElectrical? = null,
     /** Kylmäaineen määrä: vaaka ja lisäykset. */
     val scale: ScaleState = ScaleState(),
@@ -133,9 +140,10 @@ class MeasurementEngine(
      */
     fun updateSensors(snapshot: SensorSnapshot): CopCalculator.Result? {
         val current = _state.value
-        val sides = computeSideCapacities(snapshot)
-        val result = calculateRefrigerantCop(current, snapshot)
-        val powerKw = effectivePowerKw(current, snapshot, sides)
+        val effective = ManualSensorKey.merge(snapshot, current.manualSensors)
+        val sides = computeSideCapacities(effective)
+        val result = calculateRefrigerantCop(current, effective)
+        val powerKw = effectivePowerKw(current, effective, sides)
         _state.value = current.copy(
             sensors = snapshot,
             cop = result,
@@ -150,12 +158,38 @@ class MeasurementEngine(
         return result
     }
 
+    /**
+     * Asettaa käsin syötetyn arvon ja laskee COP:n uudelleen.
+     *
+     * Käsinarvo täydentää anturin: sitä käytetään vain, kun anturi ei
+     * lähetä lukemaa. Tyhjä arvo poistaa käsinarvon.
+     *
+     * @param key mittauspiste
+     * @param value arvo tai null
+     */
+    fun setManualSensor(key: ManualSensorKey, value: Double?) {
+        val current = _state.value
+        val manual = key.apply(current.manualSensors, value)
+        _state.value = current.copy(manualSensors = manual)
+        recalculate()
+    }
+
+    /**
+     * Antureiden ja käsinarvojen yhdistelmä.
+     *
+     * @param current moottorin tila
+     * @return arvot, joita laskennassa käytetään
+     */
+    fun effectiveSensors(current: MeasurementState = _state.value): SensorSnapshot =
+        ManualSensorKey.merge(current.sensors, current.manualSensors)
+
     /** Päivittää sähkömittarin lukeman ja laskee COP:n uudelleen. */
     fun updateElectrical(electrical: ThreePhaseElectrical) {
         val current = _state.value
+        val effective = effectiveSensors(current)
         _state.value = current.copy(
             electrical = electrical,
-            cop = calculateRefrigerantCop(current, current.sensors),
+            cop = calculateRefrigerantCop(current, effective),
         )
         refreshSideCop(current)
         recordHistoryPoint()
@@ -283,7 +317,7 @@ class MeasurementEngine(
     /** Laskee COP:n uudelleen nykyisistä arvoista. */
     fun recalculate() {
         val current = _state.value
-        val sensors = current.sensors
+        val sensors = effectiveSensors(current)
         val sides = computeSideCapacities(sensors)
         val powerKw = effectivePowerKw(current, sensors, sides)
         _state.value = current.copy(
@@ -298,8 +332,9 @@ class MeasurementEngine(
     }
 
     private fun refreshSideCop(current: MeasurementState) {
-        val sides = computeSideCapacities(current.sensors)
-        val powerKw = effectivePowerKw(current, current.sensors, sides)
+        val sensors = effectiveSensors(current)
+        val sides = computeSideCapacities(sensors)
+        val powerKw = effectivePowerKw(current, sensors, sides)
         _state.value = _state.value.copy(
             sideCop = AirflowCapacity.cop(sides.evapCapacityKw, powerKw),
             condSideCop = condSideCop(sides.condCapacityKw, powerKw),

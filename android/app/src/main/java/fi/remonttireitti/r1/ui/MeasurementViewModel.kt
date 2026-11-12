@@ -29,6 +29,7 @@ import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.HistoryPoint
+import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.MeasurementEngine
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProbeRoles
@@ -207,6 +208,12 @@ data class AppState(
     /** Aktiivisen mittauksen tila. */
     val measuring: Boolean = false,
     val sensors: SensorSnapshot = SensorSnapshot(),
+
+    /** Käsin syötetyt arvot (mittauspisteittäin). */
+    val manualSensors: SensorSnapshot = SensorSnapshot(),
+
+    /** Anturien ja käsinarvojen yhdistelmä: mitä laskennassa käytetään. */
+    val effectiveSensors: SensorSnapshot = SensorSnapshot(),
     val cop: CopCalculator.Result? = null,
 
     /** Mittauksen historia (kaavio). */
@@ -861,6 +868,20 @@ class MeasurementViewModel(
         _state.value = _state.value.copy(manualPowerKw = value)
     }
 
+    /**
+     * Asettaa käsin syötetyn mittauspisteen arvon.
+     *
+     * Käsinarvo täydentää anturin: sitä käytetään vain, kun anturi ei
+     * lähetä lukemaa. Tyhjä arvo poistaa käsinarvon.
+     *
+     * @param key mittauspiste
+     * @param value arvo tai null
+     */
+    fun setManualSensor(key: ManualSensorKey, value: Double?) {
+        engine.setManualSensor(key, value)
+        syncEngineState()
+    }
+
     /** Asettaa vertailu-COP:n. */
     fun setReferenceCop(value: Double) {
         engine.setReferenceCop(value)
@@ -1402,6 +1423,8 @@ class MeasurementViewModel(
         val engineState = engine.state.value
         _state.value = _state.value.copy(
             sensors = engineState.sensors,
+            manualSensors = engineState.manualSensors,
+            effectiveSensors = ManualSensorKey.merge(engineState.sensors, engineState.manualSensors),
             cop = engineState.cop,
             channelQuality = sensorLinks.snapshot(),
             evapCapacityKw = engineState.evapCapacityKw,
