@@ -23,7 +23,6 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -307,7 +306,6 @@ private fun CreateProjectDialog(
     var equipment by remember { mutableStateOf(R1EquipmentType.AirToWaterHp) }
     var refrigerant by remember { mutableStateOf("R410A") }
     var customerId by remember { mutableStateOf<String?>(null) }
-    var electrical by remember { mutableStateOf(false) }
     var equipmentOpen by remember { mutableStateOf(false) }
     var refrigerantOpen by remember { mutableStateOf(false) }
     var customerOpen by remember { mutableStateOf(false) }
@@ -422,14 +420,10 @@ private fun CreateProjectDialog(
                         }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = electrical, onCheckedChange = { electrical = it })
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text("Sähkömittaus mukana", style = MaterialTheme.typography.bodySmall)
-                }
                 Text(
                     "Kompressori, piirikaavio ja vaiheet täydennetään " +
-                        "verkkokäyttöliittymässä.",
+                        "verkkokäyttöliittymässä. Sähkömittaus on aina " +
+                        "mukana.",
                     style = MaterialTheme.typography.labelSmall,
                     color = R1Colors.TextSubtle,
                 )
@@ -447,7 +441,8 @@ private fun CreateProjectDialog(
                             refrigerant = refrigerant,
                             evapSideType = equipment.defaultEvapSide,
                             condSideType = equipment.defaultCondSide,
-                            electricalEnabled = electrical,
+                            // Sähkömittaus on aina osa mittauskokoonpanoa.
+                            electricalEnabled = true,
                         ),
                     )
                 },

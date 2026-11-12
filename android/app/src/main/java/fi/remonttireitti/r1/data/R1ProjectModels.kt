@@ -34,7 +34,7 @@ data class R1Project(
     val refrigerant: String = "R410A",
     @SerialName("evap_side_type") val evapSideType: String = R1SideType.Brine.value,
     @SerialName("cond_side_type") val condSideType: String = R1SideType.Water.value,
-    @SerialName("electrical_enabled") val electricalEnabled: Boolean = false,
+    @SerialName("electrical_enabled") val electricalEnabled: Boolean = true,
     /**
      * Mitataanko kylmäaineen korkeapaine.
      *
@@ -115,7 +115,7 @@ fun R1Project.supportsHeatingMode(): Boolean = equipmentType == "air_to_water_hp
     val refrigerant: String = "R410A",
     val evapSideType: R1SideType = R1SideType.Brine,
     val condSideType: R1SideType = R1SideType.Water,
-    val electricalEnabled: Boolean = false,
+    val electricalEnabled: Boolean = true,
     val evapFlowLMin: Double = 15.0,
     val condFlowLMin: Double = 15.0,
     val evapAirflowM3h: Double = 0.0,

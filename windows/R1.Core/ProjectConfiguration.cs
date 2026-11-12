@@ -55,7 +55,7 @@ public sealed class ProjectConfiguration {
         compressor.Refrigerant=fluid;var equipment=S("equipment_type");var sides=EquipmentSides.Resolve(equipment,S("evap_side_type"),S("cond_side_type"));
         var manualPoints=new Dictionary<string,double>();
         if(row.TryGetProperty("manual_points",out var points)&&points.ValueKind==JsonValueKind.Object)foreach(var point in points.EnumerateObject())if(point.Value.ValueKind==JsonValueKind.Number&&point.Value.TryGetDouble(out var number)&&double.IsFinite(number))manualPoints[point.Name]=number;
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=!row.TryGetProperty("electrical_enabled",out var enabled)||enabled.ValueKind!=JsonValueKind.False,SupplyPhase=supply,HighPressureMeasured=highPressure,Compressor=compressor,ManualPoints=manualPoints,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,HighPressureMeasured=highPressure,Compressor=compressor,ManualPoints=manualPoints,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {

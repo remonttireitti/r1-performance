@@ -53,9 +53,8 @@ object ProjectRequirements {
             .filter { it.first != ProbeRole.HighPressure || project.measuresHighPressure() }
             .map { Requirement(it.first, it.second) }
             .toMutableList()
-        if (project.electricalEnabled) {
-            result += Requirement(ProbeRole.ElectricalPower, "Sähkömittari")
-        }
+        // Sähkömittaus on aina osa mittauskokoonpanoa.
+        result += Requirement(ProbeRole.ElectricalPower, "Sähkömittari")
         result += sideRequirements(
             side = R1SideType.fromValue(project.evapSideType),
             isEvap = true,

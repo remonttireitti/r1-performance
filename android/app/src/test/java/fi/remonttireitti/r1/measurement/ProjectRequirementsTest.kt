@@ -68,12 +68,10 @@ class ProjectRequirementsTest {
     }
 
     @Test
-    fun `electrical meter is required only when electrical measurement is on`() {
-        val without = ProjectRequirements.required(project(electrical = false))
-        val with = ProjectRequirements.required(project(electrical = true))
+    fun `electrical meter is always required`() {
+        val roles = ProjectRequirements.required(project(electrical = false)).map { it.role }
 
-        assertFalse(without.map { it.role }.contains(ProbeRole.ElectricalPower))
-        assertTrue(with.map { it.role }.contains(ProbeRole.ElectricalPower))
+        assertTrue(roles.contains(ProbeRole.ElectricalPower))
     }
 
     @Test
