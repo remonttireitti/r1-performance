@@ -8,7 +8,7 @@ namespace R1.PC;
 public sealed class CircuitView : FrameworkElement {
     public static readonly DependencyProperty ReadingProperty=DependencyProperty.Register(nameof(Reading),typeof(Reading),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty ProjectProperty=DependencyProperty.Register(nameof(Project),typeof(ProjectConfiguration),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender,OnProjectChanged));
-    /// <summary>Näytetäänkö lämmitys- ja lähtevä piiri kaavion alla.</summary>
+    /// <summary>Näytetäänkö lämmitys- ja lähtevä piiri kaavion alalaidassa.</summary>
     public static readonly DependencyProperty ShowHydronicProperty=DependencyProperty.Register(nameof(ShowHydronic),typeof(bool),typeof(CircuitView),new FrameworkPropertyMetadata(false,FrameworkPropertyMetadataOptions.AffectsRender,OnShowHydronicChanged));
     public bool ShowHydronic {get=>(bool)GetValue(ShowHydronicProperty);set=>SetValue(ShowHydronicProperty,value);}
     /// <summary>Piirikaavio täyttää ikkunan (kokonäyttönäkymä).</summary>
@@ -19,8 +19,7 @@ public sealed class CircuitView : FrameworkElement {
     private static void OnShowHydronicChanged(DependencyObject d,DependencyPropertyChangedEventArgs e){if(d is CircuitView view)view.UpdateContentHeight();}
     private void UpdateContentHeight(){
         if(FillView) { if(!double.IsNaN(Height))Height=double.NaN; return; }
-        var circuits=ShowHydronic?Hydronic.Build(Project?.Equipment,Project?.EvapSide,Project?.CondSide,1200):new List<HydronicCircuit>();
-        var height=590+circuits.Count*Hydronic.BlockHeight;if(Math.Abs(Height-height)>0.5)Height=height;
+        var height=BuildScene().ContentHeight;if(Math.Abs(Height-height)>0.5)Height=height;
     }
     public static readonly DependencyProperty FluidProperty=DependencyProperty.Register(nameof(Fluid),typeof(string),typeof(CircuitView),new FrameworkPropertyMetadata("R410A",FrameworkPropertyMetadataOptions.AffectsRender));
     public Reading? Reading {get=>(Reading?)GetValue(ReadingProperty);set=>SetValue(ReadingProperty,value);}
@@ -40,12 +39,14 @@ public sealed class CircuitView : FrameworkElement {
     public string[]? ManualRoles {get=>(string[]?)GetValue(ManualRolesProperty);set=>SetValue(ManualRolesProperty,value);}
     private string SourceLabel(string label,string role)=>ManualRoles?.Contains(role)==true?label+" *":label;
     private static Brush B(string s)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString(s));
-    private static readonly Brush Ink=B("#24343C"),Paper=B("#FBFAF7"),Muted=B("#6A767C"),Line=B("#CBD2D6"),Low=B("#3D6F8A"),High=B("#8F4D3A"),Liquid=B("#8A6A32"),Secondary=B("#3F6F66"),Supply=B("#B4472F"),Return=B("#2F628F"),Band=B("#EAF1F6");
+    private static readonly Brush Ink=B("#24343C"),Paper=B("#FBFAF7"),Muted=B("#6A767C"),Line=B("#CBD2D6"),Low=B("#3D6F8A"),High=B("#8F4D3A"),Liquid=B("#8A6A32"),Secondary=B("#3F6F66"),Supply=B("#B4472F"),Return=B("#2F628F"),Faint=B("#8B98A0");
     private static readonly Pen Outline=new(Ink,1.15);
     private readonly Thermo thermo=new();
     private sealed record Box(double W,double H,double InX,double InY,double OutX,double OutY);
     private static readonly Dictionary<string,Box> Boxes=new(){["compressor"]=new(72,72,0,36,72,36),["evaporator"]=new(136,156,68,156,136,78),["condenser"]=new(136,156,0,78,68,156),["expansion_valve"]=new(68,52,0,26,68,26),["solenoid"]=new(64,58,0,40,64,40),["receiver"]=new(52,86,0,43,52,43),["filter_drier"]=new(74,40,0,20,74,20),["suction_filter"]=new(68,36,0,18,68,18)};
     private sealed record Placed(CircuitNode Node,double X,double Y);
+    /// <summary>Kaavion mitat ja lämmityspiiri yhdessä paikassa.</summary>
+    private sealed record Scene(List<CircuitNode> Document,double EvapX,double CompX,double CondX,double Width,double PipeY,double BottomY,HydronicDrawing? Anchored,double ContentHeight,double MinX,double MaxX);
     private static Point Polar(double x,double y,double radius,double ratio){var a=(225-270*ratio)*Math.PI/180;return new(x+radius*Math.Cos(a),y-radius*Math.Sin(a));}
     private static string F(double? value,int digits=1)=>value is {} n && double.IsFinite(n)?n.ToString("F"+digits,CultureInfo.GetCultureInfo("fi-FI")):"—";
     private double? V(string key)=>Reading?.payload.GetValueOrDefault(key);
@@ -53,21 +54,57 @@ public sealed class CircuitView : FrameworkElement {
     private static void Text(DrawingContext dc,string text,double x,double y,double size,Brush brush,bool mono=false,bool bold=false){var f=Format(text,size,brush,mono,bold);dc.DrawText(f,new(x-f.Width/2,y-f.Height/2));}
     /// <summary>Teksti vasemman reunan mukaan.</summary>
     private static void TextLeft(DrawingContext dc,string text,double x,double y,double size,Brush brush,bool mono=false,bool bold=false){var f=Format(text,size,brush,mono,bold);dc.DrawText(f,new(x,y-f.Height/2));}
+    /// <summary>Teksti ankkurin mukaan (keskitys vasen tai oikea).</summary>
+    private static void TextAt(DrawingContext dc,string text,double x,double y,double size,Brush brush,string anchor,bool bold=false){var f=Format(text,size,brush,false,bold);var dx=anchor=="middle"?-f.Width/2:anchor=="end"?-f.Width:0;dc.DrawText(f,new(x+dx,y-f.Height/2));}
     private static void Segment(DrawingContext dc,double x,double y,double xx,double yy,Brush brush,double width=1.5)=>dc.DrawLine(new Pen(brush,width),new(x,y),new(xx,yy));
     private static void Shape(DrawingContext dc,string path,Brush? fill=null)=>dc.DrawGeometry(fill,Outline,Geometry.Parse(path));
+    private static void Shape(DrawingContext dc,string path,Brush? fill,Pen? pen)=>dc.DrawGeometry(fill,pen,Geometry.Parse(path));
+    /// <summary>Pathin luku aina pisteellä: WPF:n geometri-parseri odottaa pistemerkiä.</summary>
+    private static string Num(double value)=>value.ToString("0.###",CultureInfo.InvariantCulture);
     private static void Arrow(DrawingContext dc,double x,double y,Brush brush,bool left=false){var g=new StreamGeometry();using(var c=g.Open()){c.BeginFigure(new(x+(left?5:-5),y-3),true,true);c.LineTo(new(x+(left?-5:5),y),true,false);c.LineTo(new(x+(left?5:-5),y+3),true,false);}dc.DrawGeometry(brush,null,g);}
-    protected override void OnRender(DrawingContext dc) {
-        base.OnRender(dc);var document=Project?.Nodes??CircuitDocument.Defaults();
-        var evap=document.First(n=>n.Kind=="evaporator");var comp=document.First(n=>n.Kind=="compressor");var cond=document.First(n=>n.Kind=="condenser");
+    /// <summary>Nuoli neljään suuntaan (lämmityspiirin virtaussuunta).</summary>
+    private static void ArrowGlyph(DrawingContext dc,double x,double y,Brush brush,string dir) {
+        var path=dir switch {
+            "right"=>"M -5 -3.2 L 4 0 L -5 3.2 Z",
+            "left"=>"M 5 -3.2 L -4 0 L 5 3.2 Z",
+            "down"=>"M -3.2 -5 L 0 4 L 3.2 -5 Z",
+            _=>"M -3.2 5 L 0 -4 L 3.2 5 Z",
+        };
+        dc.PushTransform(new TranslateTransform(x,y));dc.DrawGeometry(brush,null,Geometry.Parse(path));dc.Pop();
+    }
+    /// <summary>
+    /// Kaavion mitat: kylmäainepiiri ja siihen kiinnitetty lämmitys- ja keruupiiri.
+    /// </summary>
+    private Scene BuildScene(){
+        var document=Project?.Nodes??CircuitDocument.Defaults();
         var suction=document.Where(n=>n.Leg=="suction"&&n.Kind!="compressor").OrderBy(n=>n.Order).ThenBy(n=>n.Id).ToList();var liquid=document.Where(n=>n.Leg=="liquid").OrderBy(n=>n.Order).ThenBy(n=>n.Id).ToList();
         double Slot(List<CircuitNode> ns)=>64+ns.Sum(n=>Boxes[n.Kind].W+56);
         double evapX=168,pipeY=318,bottomY=494,compX=304+Math.Max(suction.Count>0?250:168,Slot(suction)),condX=compX+72+156;
         var extra=Math.Max(0,Math.Max(300,Slot(liquid)+48)-(condX+68-(evapX+68)));compX+=extra/2;condX+=extra;
         var width=condX+136+168;
-        var hydronic=ShowHydronic?Hydronic.Build(Project?.Equipment,Project?.EvapSide,Project?.CondSide,width):new List<HydronicCircuit>();
-        var contentHeight=590+hydronic.Count*Hydronic.BlockHeight;
-        var scale=Math.Min(ActualWidth/width,ActualHeight/contentHeight);if(!double.IsFinite(scale)||scale<=0)return;
-        dc.DrawRectangle(Paper,null,new Rect(0,0,ActualWidth,ActualHeight));dc.PushTransform(new TranslateTransform((ActualWidth-width*scale)/2,(ActualHeight-contentHeight*scale)/2));dc.PushTransform(new ScaleTransform(scale,scale));
+        HydronicDrawing? anchored=null;
+        if(ShowHydronic){
+            // Sama politiikka kuin verkkokäyttöliittymässä: lämmityspiiri
+            // MLP:llä, ILP:llä ja PILP:llä, keruupiiri vain MLP:llä.
+            var policy=HydronicAnchored.Policy(Project?.Equipment);
+            anchored=HydronicAnchored.Layout(new HydronicLayoutInput(
+                policy.Heating,policy.Collection,Project?.Hydronic??HydronicOptions.Default,
+                new HydronicPoint(evapX-34,348),new HydronicPoint(evapX-34,292),evapX,
+                new HydronicPoint(condX+136+34,348),new HydronicPoint(condX+136+34,292),condX+136,
+                "VESI",Project?.EvapSide=="brine"?"KERUULIUOS":"VESI"));
+        }
+        var contentHeight=anchored==null?590:Math.Max(590,anchored.MaxY+92);
+        var minX=Math.Min(0,anchored?.MinX??0);var maxX=Math.Max(width,anchored?.MaxX??0);
+        return new Scene(document,evapX,compX,condX,width,pipeY,bottomY,anchored,contentHeight,minX,maxX);
+    }
+    protected override void OnRender(DrawingContext dc) {
+        base.OnRender(dc);var scene=BuildScene();var document=scene.Document;
+        var evap=document.First(n=>n.Kind=="evaporator");var comp=document.First(n=>n.Kind=="compressor");var cond=document.First(n=>n.Kind=="condenser");
+        var suction=document.Where(n=>n.Leg=="suction"&&n.Kind!="compressor").OrderBy(n=>n.Order).ThenBy(n=>n.Id).ToList();var liquid=document.Where(n=>n.Leg=="liquid").OrderBy(n=>n.Order).ThenBy(n=>n.Id).ToList();
+        var evapX=scene.EvapX;var compX=scene.CompX;var condX=scene.CondX;var pipeY=scene.PipeY;var bottomY=scene.BottomY;var width=scene.Width;
+        var totalWidth=scene.MaxX-scene.MinX;
+        var scale=Math.Min(ActualWidth/totalWidth,ActualHeight/scene.ContentHeight);if(!double.IsFinite(scale)||scale<=0)return;
+        dc.DrawRectangle(Paper,null,new Rect(0,0,ActualWidth,ActualHeight));dc.PushTransform(new TranslateTransform((ActualWidth-totalWidth*scale)/2-scene.MinX*scale,(ActualHeight-scene.ContentHeight*scale)/2));dc.PushTransform(new ScaleTransform(scale,scale));
         var placed=new List<Placed>{new(evap,evapX,240),new(comp,compX,282),new(cond,condX,240)};
         void Place(List<CircuitNode> ns,double x0,double x1,double y){if(ns.Count==0)return;var step=(x1-x0)/ns.Count;for(var i=0;i<ns.Count;i++){var box=Boxes[ns[i].Kind];placed.Add(new(ns[i],x0+step*(i+.5)-box.W/2,y-box.InY));}}
         Place(suction,320,compX-16,pipeY);Place(liquid.AsEnumerable().Reverse().ToList(),264,condX+40,bottomY);
@@ -85,14 +122,21 @@ public sealed class CircuitView : FrameworkElement {
         // paisuntaventtiilin jälkeen.
         Probe(dc,compX-92,pipeY,SourceLabel("IMUPUTKI","SuctionLineTemperature"),V("t_suction_line_c"),Low,false);
         Probe(dc,valve.X-118,bottomY,SourceLabel("TXV JÄLKEEN","ExpansionOutTemperature"),V("t_expansion_out_c"),Liquid,true);
-        Side(dc,80,"Evap",Project?.EvapSide??"air");Side(dc,condX+218,"Cond",Project?.CondSide??"water");Electrical(dc,center);
+        // Kun lämmitys- tai keruupiiri on kiinnitetty lämpönvaihdimeen, sen
+        // puolen lämpötilat näytetään piirin arvolaatikoissa. Verkkokäyttöliittymän
+        // mukaisesti sivupaneeli jätetään silloin pois.
+        var anchoredHydronic=scene.Anchored;
+        Side(dc,80,"Evap",Project?.EvapSide??"air",anchoredHydronic?.Collection==true,evapX-111);
+        Side(dc,condX+218,"Cond",Project?.CondSide??"water",anchoredHydronic?.Heating==true,condX+247);
+        Electrical(dc,center);
         // Lämmitystoiminnossa siseyksikkö on lauhdutin ja ulkoyksikkö
         // höyrystin: hyödyllinen lämpöteho mitataan siseyksikön puolelta.
         if(HeatingMode){Text(dc,"LÄMMITYSTOIMINTO",width/2,42,11,High,false,true);Text(dc,"Lämpöteho mitataan lauhduttimen puolelta",width/2,58,9.5,Muted);}
-        if(hydronic.Count>0)HydronicBand(dc,hydronic,590);
-        var extras=new List<string>();foreach(var pair in new[]{("Humidity","Kosteus","%"),("DewPoint","Kastepiste","°C"),("CoilTemperature","Kenno CH4","°C")})if(Role(pair.Item1) is {} extraValue)extras.Add(pair.Item2+" "+F(extraValue)+" "+pair.Item3);if(extras.Count>0)Text(dc,string.Join("     ·     ",extras),width/2,554,11,Muted);
+        if(anchoredHydronic!=null)HydronicView(dc,anchoredHydronic);
+        var footer=scene.ContentHeight;
+        var extras=new List<string>();foreach(var pair in new[]{("Humidity","Kosteus","%"),("DewPoint","Kastepiste","°C"),("CoilTemperature","Kenno CH4","°C")})if(Role(pair.Item1) is {} extraValue)extras.Add(pair.Item2+" "+F(extraValue)+" "+pair.Item3);if(extras.Count>0)Text(dc,string.Join("     ·     ",extras),width/2,footer-38,11,Muted);
         // Vihje: kaikki puuttuvat arvot voi täydentää käsin.
-        Text(dc,"Puuttuvat arvot (ei mitattu) voi syöttää käsin: MITTAUS → Käsinarvot"+(ManualRoles?.Length>0?"   ·   käsinarvot merkitty *":""),width/2,574,10,Muted);
+        Text(dc,"Puuttuvat arvot (ei mitattu) voi syöttää käsin: MITTAUS → Käsinarvot"+(ManualRoles?.Length>0?"   ·   käsinarvot merkitty *":""),width/2,footer-18,10,Muted);
         Text(dc,Fluid+" · bar(g) / °C"+(ManualRoles?.Length>0?" · * käsinarvo":""),width/2,21,11,Muted,false,true);dc.Pop();dc.Pop();
     }
     private static void Symbol(DrawingContext dc,CircuitNode n) {
@@ -106,94 +150,140 @@ public sealed class CircuitView : FrameworkElement {
             case "suction_filter":dc.DrawRectangle(Paper,Outline,new(4,6,60,24));Shape(dc,"M 16 6 L 28 30 M 26 6 L 38 30 M 36 6 L 48 30");break;
         }
     }
-    private void Side(DrawingContext dc,double x,string prefix,string side) {
-        var air=EquipmentSides.IsAir(side);var medium=air?"ILMA":side=="brine"?"KERUULIUOS":side=="glycol"?"GLYKOLI":"VESI";Text(dc,medium,x,243,10,Muted,false,true);
+    private void Side(DrawingContext dc,double x,string prefix,string side,bool owned,double ownedX) {
+        var air=EquipmentSides.IsAir(side);var medium=air?"ILMA":side=="brine"?"KERUULIUOS":side=="glycol"?"GLYKOLI":"VESI";
+        var coil=Role(prefix+"CoilTemperature");
+        if(owned){
+            // Piiri on kiinnitetty lämpönvaihdimeen: näytetään vain kennon lämpötila.
+            Text(dc,"KENNON LÄMPÖTILA",ownedX,376,8.5,Muted);
+            Text(dc,coil==null?"ei mitattu":F(coil)+" °C",ownedX,392,coil==null?10:13,coil==null?Faint:Ink);
+            return;
+        }
+        Text(dc,medium,x,243,10,Muted,false,true);
         foreach(var port in new[]{("In",292d,"SISÄÄN"),("Out",348d,"ULOS")}) {
             var temperature=Role(prefix+(air?"Air":"")+port.Item1+"Temperature");var humidity=Role(prefix+"Air"+port.Item1+"Humidity");var dew=Role(prefix+"Air"+port.Item1+"DewPoint");var top=port.Item2-20;
             dc.DrawRectangle(Paper,new Pen(Line,.8),new(x-63,top,126,air?53:35));Text(dc,SourceLabel(port.Item3,prefix+(air?"Air":"")+port.Item1+"Temperature"),x,top+8,10,Muted);Text(dc,temperature==null?"ei mitattu":F(temperature)+" °C",x,top+22,temperature==null?12:15,temperature==null?Muted:Ink,true);
             if(air){Text(dc,"RH "+(humidity==null?"ei mitattu":F(humidity)+" %"),x,top+36,10,Muted);Text(dc,"Kaste "+(dew==null?"ei mitattu":F(dew)+" °C"),x,top+47,10,Muted);}
         }
-        var coil=Role(prefix+"CoilTemperature");Text(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x,414,10,Muted);Text(dc,coil==null?"ei mitattu":F(coil)+" °C",x,430,coil==null?12:15,coil==null?Muted:Ink,true);
+        Text(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x,414,10,Muted);Text(dc,coil==null?"ei mitattu":F(coil)+" °C",x,430,coil==null?12:15,coil==null?Muted:Ink,true);
         var velocity=Role(prefix=="Evap"?"AirVelocity":"CondAirVelocity");var flow=air?V(prefix=="Evap"?"evap_airflow_m3h":"cond_airflow_m3h"):Role(prefix=="Evap"?"WaterFlow":"CondWaterFlow");
         if(air)Text(dc,"v  "+(velocity==null?"ei mitattu":F(velocity,2)+" m/s"),x,463,12,velocity==null?Muted:Ink,true);
         Text(dc,"qv  "+(flow==null?"ei mitattu":F(flow)+" m³/h"),x,air?482:463,12,flow==null?Muted:Ink,true);
     }
     /// <summary>
-    /// Lämmitys- ja lähtevän piirin kaavio kylmäainepiirin alalaidalla.
+    /// Lämmitys- ja keruupiiri kiinni lauhduttimessa ja höyrystimessä.
+    ///
+    /// Portattu verkkokäyttöliittymästä (bc-smartapp: r1Schematic/hydronic.tsx,
+    /// AnchoredHydronic): putket, virtaussuunnat, osien symbolit ja mittaus-
+    /// arvojen laatikot samalla ulkoasulla.
     /// </summary>
-    private void HydronicBand(DrawingContext dc,List<HydronicCircuit> circuits,double baseY) {
-        foreach(var circuit in circuits) {
-            dc.DrawRoundedRectangle(Band,null,new(0,baseY+circuit.BandTop,circuit.Width,circuit.BandHeight),10,10);
-            // Otsikko keskitetään niin, että se ei katkea vasemman reunan
-            // yli (sama sijainti kuin mobilisovelluksessa).
-            Text(dc,circuit.Title,circuit.TitleX+circuit.Title.Length*3.2,baseY+circuit.Top,10,Ink,false,true);
-            TextLeft(dc,circuit.Medium,circuit.TitleX+circuit.Title.Length*6.4+10,baseY+circuit.Top,9,Muted);
-            var supply=circuit.Symbols.Where(s=>s.Line=="supply").ToList();
-            var returned=circuit.Symbols.Where(s=>s.Line=="return").ToList();
-            var endX=circuit.SupplyEndX;
-            var cornerX=Math.Max(endX-14,circuit.SupplyStartX+60);
-            // Lämmin lähtöputki: katkeaa osien kohdalla, jotta osat näkyvät.
-            foreach(var segment in Hydronic.PipeSegments(circuit.SupplyStartX,cornerX,supply))
-                Segment(dc,segment.X1,baseY+circuit.SupplyY,segment.X2,baseY+circuit.SupplyY,Supply,1.6);
-            Corner(dc,cornerX,baseY+circuit.SupplyY,endX,baseY+circuit.ReturnY,14,Supply);
-            // Viileä paluuputki.
-            foreach(var segment in Hydronic.PipeSegments(circuit.ReturnStartX,cornerX,returned))
-                Segment(dc,segment.X1,baseY+circuit.ReturnY,segment.X2,baseY+circuit.ReturnY,Return,1.6);
-            Arrow(dc,cornerX-8,baseY+circuit.SupplyY,Supply);
-            Arrow(dc,circuit.ReturnStartX+8,baseY+circuit.ReturnY,Return,true);
-            TextLeft(dc,circuit.SupplyLabel,circuit.SupplyStartX,baseY+circuit.SupplyY-12,8,Muted);
-            TextLeft(dc,circuit.ReturnLabel,circuit.ReturnStartX,baseY+circuit.ReturnY-12,8,Muted);
-            TextLeft(dc,circuit.EndLabel,circuit.EndLabelX,baseY+circuit.SupplyY+3,9,Ink);
-            foreach(var symbol in circuit.Symbols) {
-                dc.PushTransform(new TranslateTransform(symbol.X,baseY+symbol.Y));
-                HydronicSymbol(dc,symbol.Kind);
-                dc.Pop();
-                Text(dc,symbol.Label,symbol.X+symbol.W/2,baseY+symbol.Y+(symbol.LabelAbove?-6:symbol.H+12),8,Muted);
+    private void HydronicView(DrawingContext dc,HydronicDrawing drawing) {
+        foreach(var pipe in drawing.Pipes)Segment(dc,pipe.X1,pipe.Y1,pipe.X2,pipe.Y2,pipe.Tone=="supply"?Supply:Return,1.6);
+        foreach(var arrow in drawing.Arrows)ArrowGlyph(dc,arrow.X,arrow.Y,arrow.Tone=="supply"?Supply:Return,arrow.Dir);
+        foreach(var joint in drawing.Joints)dc.DrawEllipse(Supply,new Pen(Ink,.6),new(joint.X,joint.Y),3.4,3.4);
+        foreach(var symbol in drawing.Symbols) {
+            dc.PushTransform(new TranslateTransform(symbol.X,symbol.Y));
+            HydronicGlyph(dc,symbol);
+            dc.Pop();
+            if(symbol.LabelLines is {Count:>0} lines){
+                for(var i=0;i<lines.Count;i++)TextAt(dc,lines[i],symbol.LabelX,symbol.LabelY+i*11,8,Muted,symbol.LabelAnchor);
+            }else if(!string.IsNullOrEmpty(symbol.Label)){
+                TextAt(dc,symbol.Label,symbol.LabelX,symbol.LabelY,8.5,Muted,symbol.LabelAnchor);
+            }
+        }
+        foreach(var box in drawing.Boxes) {
+            var value=BoxValue(box.Key);var manual=IsManualBox(box.Key);
+            dc.DrawRectangle(Paper,new Pen(Line,.8),new(box.X,box.Y,box.W,box.H));
+            Text(dc,manual?box.Caption+" · KÄSIN":box.Caption,box.X+box.W/2,box.Y+12,9.5,Muted);
+            Text(dc,value==null?"ei mitattu":F(value)+" "+box.Unit,box.X+box.W/2,box.Y+28,value==null?10:14,value==null?Faint:Ink);
+        }
+        foreach(var text in drawing.Texts)TextAt(dc,text.Text,text.X,text.Y,text.Size,text.Size>=10?Muted:Ink,text.Anchor,text.Weight>=600);
+    }
+    /// <summary>Piirin osan symboli omassa koordinaatistossa (webin AnchoredGlyph).</summary>
+    private static void HydronicGlyph(DrawingContext dc,HydronicSymbol symbol) {
+        var w=symbol.W;var h=symbol.H;
+        switch(symbol.Kind) {
+            case "circulation_pump":{
+                var cx=w/2;var cy=h/2;
+                dc.DrawEllipse(Paper,Outline,new(cx,cy),w/2-2,w/2-2);
+                if(symbol.Facing=="left"){dc.PushTransform(new TranslateTransform(w,0));dc.PushTransform(new ScaleTransform(-1,1));}
+                Shape(dc,$"M {Num(cx-7)} {Num(cy-8)} L {Num(cx+8)} {Num(cy)} L {Num(cx-7)} {Num(cy+8)} Z",null,new Pen(Ink,1.15));
+                if(symbol.Facing=="left"){dc.Pop();dc.Pop();}
+                break;
+            }
+            case "three_way_valve":{
+                var cy=h/2;var cx=w/2;
+                Shape(dc,$"M 2 {Num(cy-9)} L {Num(cx)} {Num(cy)} L 2 {Num(cy+9)} Z",Paper,Outline);
+                Shape(dc,$"M {Num(w-2)} {Num(cy-9)} L {Num(cx)} {Num(cy)} L {Num(w-2)} {Num(cy+9)} Z",Paper,Outline);
+                Segment(dc,cx,cy,cx,1,Ink,1.15);
+                break;
+            }
+            case "flow_resistance":{
+                var top=h/2-11;var steps=5;var left=10;var right=w-10;var span=(right-left)/steps;
+                var d=$"M {Num(left)} {Num(h/2)}";
+                for(var i=0;i<steps;i++){var x=left+span*(i+.5);var y=h/2+(i%2==0?-6:6);d+=$" L {Num(x)} {Num(y)}";}
+                d+=$" L {Num(right)} {Num(h/2)}";
+                dc.DrawRectangle(Paper,Outline,new(1,top,w-2,22));
+                Shape(dc,d,null,new Pen(Ink,1.05));
+                Shape(dc,$"M {Num(w-16)} 5 l 5 -3 l 0 6",null,new Pen(Ink,.9));
+                break;
+            }
+            case "heat_emitter":{
+                dc.DrawRectangle(Paper,Outline,new(1,4,w-2,h-8));
+                foreach(var ratio in new[]{.28,.46,.64})Segment(dc,w*ratio,8,w*ratio,h-8,Ink,.9);
+                break;
+            }
+            case "ground_collector":{
+                var mid=w/2;
+                dc.DrawRectangle(Paper,Outline,new(3,8,w-6,h-16));
+                Shape(dc,$"M {Num(mid-7)} 0 V {Num(h-18)} H {Num(mid+7)} V 0",null,Outline);
+                break;
+            }
+            default:{
+                // Käyttöveden varaaja ja puskurivaraaja.
+                dc.DrawRoundedRectangle(Paper,Outline,new(3,3,w-6,h-6),10,10);
+                if(symbol.Kind=="dhw_tank"){
+                    if(symbol.DhwMode=="fresh_water_coil"){
+                        Shape(dc,$"M {Num(w-3)} {Num(h-12)} H {Num(w-16)} V {Num(h*.8)} H 20 V {Num(h*.65)} H {Num(w-20)} V {Num(h*.5)} H 20 V {Num(h*.35)} H {Num(w-16)} V 12 H {Num(w-3)}",null,new Pen(Return,1.5));
+                        Segment(dc,3,h*.58,10,h*.58,Supply,1.5);Segment(dc,3,h*.82,10,h*.82,Supply,1.5);
+                    }else{
+                        Shape(dc,$"M 3 {Num(h*.58)} H {Num(w-18)} Q {Num(w-8)} {Num(h*.64)} {Num(w-18)} {Num(h*.7)} H 18 Q 8 {Num(h*.76)} 18 {Num(h*.82)} H 3",null,new Pen(Supply,1.5));
+                        Segment(dc,w-3,12,w-12,12,Return,1.5);Segment(dc,w-3,h-12,w-12,h-12,Return,1.5);
+                    }
+                }else if(symbol.Role=="buffer-four"){
+                    Segment(dc,12,h*.72,w-12,h*.72,Ink,.9);
+                }else{
+                    Segment(dc,8,h*.72,w-8,h*.72,Ink,.9);
+                }
+                break;
             }
         }
     }
-    /// <summary>Putken kaarre: vaakasuora osuus muuttuu pystyksi ja takaisin.</summary>
-    private static void Corner(DrawingContext dc,double x1,double y1,double x2,double y2,double r,Brush brush,double width=1.6) {
-        var g=new StreamGeometry();
-        using(var c=g.Open()) {
-            c.BeginFigure(new(x1,y1),false,false);
-            c.QuadraticBezierTo(new(x2,y1),new(x2,y1+r),true,false);
-            c.LineTo(new(x2,y2-r),true,false);
-            c.QuadraticBezierTo(new(x2,y2),new(x1,y2),true,false);
-        }
-        dc.DrawGeometry(null,new Pen(brush,width),g);
-    }
-    /// <summary>Piirin osan symboli omassa koordinaatistossa.</summary>
-    private static void HydronicSymbol(DrawingContext dc,string kind) {
-        switch(kind) {
-            case "circulation_pump":
-                dc.DrawEllipse(Band,Outline,new(19,19),16,16);
-                Shape(dc,"M 12 11 L 27 19 L 12 27 Z");
-                break;
-            case "three_way_valve":
-                Shape(dc,"M 4 7 L 24 15 L 4 23 Z M 44 7 L 24 15 L 44 23 Z",Band);
-                Segment(dc,24,15,24,2,Ink,1.15);
-                Segment(dc,20,6,24,2,Ink,1.15);
-                Segment(dc,28,6,24,2,Ink,1.15);
-                break;
-            case "flow_resistance":
-                Shape(dc,"M 4 7 L 24 15 L 4 23 Z M 44 7 L 24 15 L 44 23 Z",Band);
-                Segment(dc,8,24,40,6,Ink,.9);
-                Segment(dc,40,6,33,8,Ink,.9);
-                Segment(dc,40,6,38,12,Ink,.9);
-                break;
-            default:
-                dc.DrawRoundedRectangle(Band,Outline,new(4,4,46,72),23,23);
-                if(kind=="dhw_tank") {
-                    // Käyttöveden varaajassa on lämpöristukia.
-                    Segment(dc,6,34,48,34,Ink,.9);
-                    Segment(dc,6,46,48,46,Ink,.9);
-                } else {
-                    // Paisuntunesäiliössä on ilmakolmio.
-                    Segment(dc,6,26,48,26,Ink,.9);
-                }
-                break;
-        }
+    /// <summary>Piirin arvolaatikon arvo anturin roolista.</summary>
+    private double? BoxValue(string key)=>key switch {
+        "cond_out_c"=>Role("CondOutTemperature"),
+        "cond_in_c"=>Role("CondInTemperature"),
+        "cond_flow"=>Role("CondWaterFlow"),
+        "evap_out_c"=>Role("EvapOutTemperature"),
+        "evap_in_c"=>Role("EvapInTemperature"),
+        "evap_flow"=>Role("WaterFlow"),
+        "heat_circuit_flow"=>Role("CondWaterFlow"),
+        "dhw_supply_c"=>V("dhw_supply_c"),
+        _=>null,
+    };
+    /// <summary>Onko arvo syötetty käsin.</summary>
+    private bool IsManualBox(string key){
+        var role=key switch {
+            "cond_out_c"=>"CondOutTemperature",
+            "cond_in_c"=>"CondInTemperature",
+            "cond_flow"=>"CondWaterFlow",
+            "evap_out_c"=>"EvapOutTemperature",
+            "evap_in_c"=>"EvapInTemperature",
+            "evap_flow"=>"WaterFlow",
+            "heat_circuit_flow"=>"CondWaterFlow",
+            _=>"",
+        };
+        return role!=""&&ManualRoles?.Contains(role)==true;
     }
     private void Electrical(DrawingContext dc,double cx) {
         var current=V("electrical_current_a");

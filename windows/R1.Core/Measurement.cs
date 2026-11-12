@@ -147,7 +147,16 @@ public record PendingSample(string? ProjectId, Reading Reading);
 public sealed record ProbeRoleReport(string model, string serial, string role);
 public record IngestRequest(string hardware_id, string firmware_version, List<Reading> readings, string? project_id = null, List<ProbeRoleReport>? probe_roles = null, bool live_only = false);
 public sealed class Measurement {
-    public const string Version="r1-pc/1.0.5";
+    /// <summary>
+    /// Sovelluksen versio.
+    ///
+    /// Yksi totuus: tämä arvo näytetään otsikossa ja lähetetään pilveen
+    /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
+    /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
+    /// </summary>
+    public const string AppVersion="1.0.13";
+    /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
+    public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
     public const double R1ThreePhaseFactor=1.7320508;
     /// Kolmivaiheisen syötön oletusjännite (V, vaiheiden väli).

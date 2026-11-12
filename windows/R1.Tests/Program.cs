@@ -196,33 +196,51 @@ Test("Teston yhden vaiheen mittaus on 3-vaiheessa arvio kolminkertaisena",()=>{
     Near(Measurement.TestoPowerKw(new Dictionary<string,double?>{["ElectricalCurrent"]=10.0},pzem,false)!.Value,2.07);
     Assert(Measurement.TestoPowerKw(new Dictionary<string,double?>{},null,false)==null);
 });
-Test("Maalämpöpumpun kaaviossa on lämmityspiiri ja keruupiiri",()=>{
-    var circuits=Hydronic.Build("ground_source_hp","brine","water",1004);
-    Assert(circuits.Count==2);
-    Assert(circuits[0].Title=="LÄMMITYSPIIRI");
-    Assert(circuits[1].Title=="KERUUPIIRI");
-    Assert(circuits[0].Symbols.Any(s=>s.Kind=="three_way_valve"));
-    Assert(circuits[0].Symbols.Any(s=>s.Kind=="dhw_tank"));
-    Assert(circuits[0].Symbols.Any(s=>s.Kind=="buffer_tank"));
-    Assert(circuits[0].Symbols.Any(s=>s.Kind=="flow_resistance"));
-    Assert(circuits[1].Symbols.Any(s=>s.Kind=="circulation_pump"));
-    // Keruupiirissä on vain kiertopumppu: nestelasi on kylmäaineputkessa ja
-    // läpivirtausvastus kuuluu lämmitysverkkoon.
-    Assert(circuits[1].Symbols.Count==1);
-    Assert(circuits[1].Symbols.All(s=>s.Kind!="buffer_tank"));
-    Assert(circuits[1].Symbols.All(s=>s.Kind!="flow_resistance"));
-    var supply=circuits[0].Symbols.Where(s=>s.Line=="supply").OrderBy(s=>s.X).ToList();
-    for(var i=1;i<supply.Count;i++)Assert(supply[i].X>=supply[i-1].X+supply[i-1].W,"piirin osat menevät päällekkäin");
-    var returned=circuits[0].Symbols.Where(s=>s.Line=="return").ToList();
-    Assert(returned.Count==1);
-    Assert(returned[0].Kind=="buffer_tank");
-    Assert(returned[0].Label=="PAISUNTUNESÄILIÖ");
-    Assert(Math.Abs(returned[0].Y+returned[0].H/2-circuits[0].ReturnY)<0.001,"paisuntunesäiliö ei ole paluulinjalla");
-    Assert(Hydronic.Build("air_to_water_hp","air","air",1004).Count==1);
-    Assert(Hydronic.Build("water_to_air_hp","water","air",1004).Count==0);
-    Assert(Hydronic.Build("exhaust_air_hp","direct","water",1004).Count==1);
-    Assert(Hydronic.Build("chiller","water","water",1004).Count==0);
-    Assert(Hydronic.Build(null,"air","air",1004).Count==0);
+Test("Maalämpöpumpun kaaviossa lämmitys- ja keruupiiri kiinnitetään lämpönvaihtimiin",()=>{
+    Assert(HydronicAnchored.Policy("ground_source_hp")==(true,true));
+    Assert(HydronicAnchored.Policy("air_to_water_hp")==(true,false));
+    Assert(HydronicAnchored.Policy("exhaust_air_hp")==(true,false));
+    Assert(HydronicAnchored.Policy("water_to_air_hp")==(false,false));
+    Assert(HydronicAnchored.Policy(null)==(false,false));
+    var drawing=HydronicAnchored.Layout(new HydronicLayoutInput(true,true,HydronicOptions.Default,
+        new HydronicPoint(134,348),new HydronicPoint(134,292),168,
+        new HydronicPoint(870,348),new HydronicPoint(870,292),836,"VESI","KERUULIUOS"));
+    Assert(drawing!=null,"piiri piirtyy");
+    // Lämmitys lähtee lauhduttimen alemmasta vesiputkesta ja palaa ylempään.
+    Assert(drawing!.Boxes.Any(b=>b.Key=="cond_out_c"&&b.Caption=="ULOS"));
+    Assert(drawing.Boxes.Any(b=>b.Key=="cond_in_c"&&b.Caption=="SISÄÄN"));
+    Assert(drawing.Boxes.Any(b=>b.Key=="cond_flow"&&b.Unit=="l/min"));
+    // Keruu lähtee höyrystimen alemmasta liitoksesta ja palaa ylempään.
+    Assert(drawing.Boxes.Any(b=>b.Key=="evap_out_c"));
+    Assert(drawing.Boxes.Any(b=>b.Key=="evap_flow"));
+    Assert(drawing.Symbols.Any(s=>s.Kind=="circulation_pump"&&s.Role=="brine-pump"));
+    Assert(drawing.Symbols.Any(s=>s.Kind=="ground_collector"));
+    // Piiri ulottuu lämpönvaihtimen ulkopuolelle, ei erilliseen nauhkaan.
+    Assert(drawing.MinX<0);
+    Assert(drawing.MaxX>900);
+    Assert(drawing.Pipes.Count>10);
+    // Keruupiirissä on vain kiertopumppu: läpivirtausvastus kuuluu lämmitysverkkoon.
+    Assert(!drawing.Symbols.Any(s=>s.Role=="brine-pump"&&s.Kind=="flow_resistance"));
+});
+Test("Lämmityspiirin valinnat ohjaavat kaaviota",()=>{
+    using var json=JsonDocument.Parse("{\"equipment_type\":\"ground_source_hp\",\"hydronic\":{\"dhw_tank\":true,\"dhw_mode\":\"fresh_water_coil\",\"buffer\":\"four_port\",\"flow_heater\":true,\"heating_pump\":true}}");
+    var project=ProjectConfiguration.Parse(json.RootElement);
+    Assert(project.Hydronic.DhwTank&&project.Hydronic.FourPortBuffer&&project.Hydronic.FlowHeater&&project.Hydronic.DhwMode=="fresh_water_coil");
+    var drawing=HydronicAnchored.Layout(new HydronicLayoutInput(true,false,project.Hydronic,
+        new HydronicPoint(134,348),new HydronicPoint(134,292),168,
+        new HydronicPoint(870,348),new HydronicPoint(870,292),836,"VESI","VESI"));
+    Assert(drawing!=null,"piiri piirtyy");
+    Assert(drawing!.Symbols.Any(s=>s.Kind=="dhw_tank"&&s.DhwMode=="fresh_water_coil"));
+    Assert(drawing.Symbols.Any(s=>s.Role=="buffer-four"));
+    Assert(drawing.Symbols.Any(s=>s.Role=="heater"));
+    Assert(drawing.Boxes.Any(b=>b.Key=="heat_circuit_flow"));
+    Assert(drawing.Symbols.Any(s=>s.Kind=="three_way_valve"));
+    // Ilman käyttövesivaraajaa ei ole teetä eikä venttiiliä.
+    var simple=HydronicAnchored.Layout(new HydronicLayoutInput(true,false,HydronicOptions.Default,
+        new HydronicPoint(134,348),new HydronicPoint(134,292),168,
+        new HydronicPoint(870,348),new HydronicPoint(870,292),836,"VESI","VESI"));
+    Assert(simple!=null&&!simple!.Symbols.Any(s=>s.Kind=="dhw_tank")&&!simple.Symbols.Any(s=>s.Kind=="three_way_valve"));
+    Assert(simple.Symbols.Any(s=>s.Kind=="heat_emitter"));
 });
 // Mittauksen luotettavuus: lähestymislämpötila, energiatasapainon
 // ristiintarkistus ja kylmäaineen määrän tila.
@@ -307,6 +325,17 @@ Test("Compressor type changes the displacement based mass flow",()=>{
     Near(scroll["mass_flow_kg_s"]!.Value/piston["mass_flow_kg_s"]!.Value,1.1266,.001);
     Assert(scroll["mass_flow_kg_s"]!.Value>piston["mass_flow_kg_s"]!.Value);
     Assert(piston["mass_flow_kg_s"]!.Value>unknown["mass_flow_kg_s"]!.Value);
+});
+Test("App version is shown and sent from one place",()=>{
+    Assert(Measurement.Version=="r1-pc/"+Measurement.AppVersion);
+    Assert(Measurement.AppVersion.StartsWith("1.0."));
+    var project=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","..","..","..","R1.Mittari.PC","R1.Mittari.PC.csproj"));
+    if(File.Exists(project)) {
+        var csproj=File.ReadAllText(project);
+        var match=System.Text.RegularExpressions.Regex.Match(csproj,"<Version>([^<]+)</Version>");
+        Assert(match.Success,"csprojista puuttuu Version");
+        Assert(match.Groups[1].Value==Measurement.AppVersion,$"csproj-versio {match.Groups[1].Value} != näytettävä {Measurement.AppVersion}");
+    }
 });
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
