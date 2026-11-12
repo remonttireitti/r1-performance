@@ -498,7 +498,16 @@ fun schematicInput(state: AppState): SchematicInput {
         SchematicProbe("NESTELINJA", sensors.tLiquidC, SchematicAnchor.LIQUID, ManualSensorKey.Liquid, raw.tLiquidC != null),
         SchematicProbe("TXV JÄLKEEN", sensors.tExpansionOutC, SchematicAnchor.EXPANSION_OUT, ManualSensorKey.ExpansionOut, raw.tExpansionOutC != null),
     )
-    val evapAir = state.deviceType != DeviceType.WaterToWater
+    // Piirit (lämmitys, keruu) päätetään projektin laitetyypistä.
+    val equipment = state.projects.firstOrNull { it.id == state.projectId }?.equipmentType
+    // Höyrystinpuolen väliaine: maalämpöpumpulla se on keruuliuos, muuten
+    // ilma tai vesi laitteen mukaan.
+    val evapSide = when {
+        equipment == "ground_source_hp" -> "brine"
+        state.deviceType == DeviceType.WaterToWater -> "water"
+        else -> "air"
+    }
+    val evapAir = evapSide == "air"
     // Sähköteho lasketaan aina, kun se on saatavilla: mitattu arvo tai
     // käsinsyötetty teho. Sähkötehoa ei ole lainkaan: laatikko avaa
     // käsinsyötön painalluksella.
@@ -523,15 +532,15 @@ fun schematicInput(state: AppState): SchematicInput {
         condensingTempC = cop?.condensingTempC,
         superheatK = cop?.superheatK,
         subcoolingK = cop?.subcoolingK,
-        evapSide = if (evapAir) "air" else "water",
+        evapSide = evapSide,
         // Piirit (lämmitys, keruu) päätetään projektin laitetyypistä.
-        equipmentType = state.projects.firstOrNull { it.id == state.projectId }?.equipmentType,
+        equipmentType = equipment,
         condSide = "water",
         electricalCurrentA = sensors.electricalCurrentA,
         electricalPhaseEstimate = state.electricalSource == ElectricalSource.Testo &&
             state.supplyPhase.usesThreeMeters,
         evapPanel = SchematicSidePanel(
-            medium = if (evapAir) "air" else "water",
+            medium = evapSide,
             inValue = if (evapAir) sensors.evapAirInC else sensors.evapInC,
             outValue = if (evapAir) sensors.evapAirOutC else sensors.evapOutC,
             coilValue = sensors.evapCoilC ?: sensors.tCoilC,
