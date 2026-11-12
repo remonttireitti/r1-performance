@@ -16,6 +16,9 @@ public partial class MainWindow : Window {
     private bool smoke;
     public MainWindow() {
         InitializeComponent();
+        // Kaavio täyttää mittausvälilehden leveydeltä kuten verkkosovelluksessa:
+        // leveys seuraa paneelia, korkeus kasvaa suhteessa ja piiriä voi vierittää.
+        SchematicScroll.SizeChanged+=(_,_)=>SchematicView.Width=Math.Max(600,SchematicScroll.ActualWidth-20);
         // Ikkunan koko sopeutetaan näytön työalueeseen: minimikoko ja sijainti
         // lasketaan uudelleen, jotta koko näytön tila ei mene näytön ulkopuolelle.
         FitToWorkArea();
@@ -51,7 +54,7 @@ public partial class MainWindow : Window {
                     await Task.Delay(1200);
                     if(schematicWindow is {} full && full.Content is FrameworkElement fullContent)CaptureVisual(fullContent,folder,"r1pc-schematic-fullscreen.png");
                     schematicWindow?.Close();
-                    var report=new {hardware_id=station.HardwareId,station.TestoStatus,station.TestoDetail,station.PowerStatus,station.PowerDetail,station.CloudStatus,upload_attempted=false,saved_user_restored=station.HasUser,paired_key_unchanged=station.PairingUnchanged,open_projects=station.OpenMeasurements.Count,station.OpenMeasurementStatus,interval_seconds=station.Settings.SampleIntervalSeconds,refrigerant=station.EffectiveFluid,assessment=station.Assessments.Select(a=>new{a.Severity,a.Title,a.Explanation}),channels=station.Rows.Select(r=>new {r.Channel.Serial,r.Channel.Model,r.Channel.Name,r.Channel.Value,r.Channel.Unit,r.Role,r.Stability}),station.Hint,verification};
+                    var report=new {hardware_id=station.HardwareId,station.TestoStatus,station.TestoDetail,station.PowerStatus,station.PowerDetail,station.CloudStatus,upload_attempted=false,saved_user_restored=station.HasUser,paired_key_unchanged=station.PairingUnchanged,open_projects=station.OpenMeasurements.Count,station.OpenMeasurementStatus,interval_seconds=station.Settings.SampleIntervalSeconds,refrigerant=station.EffectiveFluid,assessment=station.Assessments.Select(a=>new{a.Severity,a.Title,a.Explanation}),channels=station.Rows.Select(r=>new {r.Channel.Serial,r.Channel.Model,r.Channel.Name,r.Channel.Value,r.Channel.Unit,r.Role,r.Stability}),station.Hint,verification,schematic=new{view_width=SchematicView.ActualWidth,view_height=SchematicView.ActualHeight,view_height_set=double.IsNaN(SchematicView.Height)?-1:SchematicView.Height,scroll_extent=SchematicScroll.ScrollableHeight,scroll_offset=SchematicScroll.VerticalOffset,viewport=SchematicScroll.ViewportWidth,panel=SchematicScroll.ActualWidth}};
                     File.WriteAllText(Path.Combine(folder,"live-window-check.json"),JsonSerializer.Serialize(report,new JsonSerializerOptions {WriteIndented=true}));                }catch(Exception e){File.WriteAllText(Path.Combine(folder,"window-error.txt"),e.ToString());}
                 Close();
             }

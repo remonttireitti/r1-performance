@@ -6,6 +6,7 @@ namespace R1.PC;
 // Native vector port of bc-smartapp src/components/r1Schematic and r1Circuit.
 // Values are the same role-keyed, freshness-filtered reading used for upload.
 public sealed class CircuitView : FrameworkElement {
+    public CircuitView(){SizeChanged+=(_,_)=>UpdateContentHeight();}
     public static readonly DependencyProperty ReadingProperty=DependencyProperty.Register(nameof(Reading),typeof(Reading),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty ProjectProperty=DependencyProperty.Register(nameof(Project),typeof(ProjectConfiguration),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender,OnProjectChanged));
     /// <summary>Näytetäänkö lämmitys- ja lähtevä piiri kaavion alalaidassa.</summary>
@@ -19,7 +20,13 @@ public sealed class CircuitView : FrameworkElement {
     private static void OnShowHydronicChanged(DependencyObject d,DependencyPropertyChangedEventArgs e){if(d is CircuitView view)view.UpdateContentHeight();}
     private void UpdateContentHeight(){
         if(FillView) { if(!double.IsNaN(Height))Height=double.NaN; return; }
-        var height=BuildScene().ContentHeight;if(Math.Abs(Height-height)>0.5)Height=height;
+        var scene=BuildScene();var total=scene.MaxX-scene.MinX;
+        if(total<=0||ActualWidth<=0)return;
+        // Kaavio skaalataan leveydelle kuten verkkosovelluksessa: korkeus
+        // kasvaa suhteessa, jolloin piiri mahtuu näkyviin eikä pieneene.
+        var height=scene.ContentHeight*(ActualWidth/total);
+        // Height on aluksi NaN (automaattinen), joten vertailu on tehtävä erikseen.
+        if(double.IsNaN(Height)||Math.Abs(Height-height)>0.5)Height=height;
     }
     public static readonly DependencyProperty FluidProperty=DependencyProperty.Register(nameof(Fluid),typeof(string),typeof(CircuitView),new FrameworkPropertyMetadata("R410A",FrameworkPropertyMetadataOptions.AffectsRender));
     public Reading? Reading {get=>(Reading?)GetValue(ReadingProperty);set=>SetValue(ReadingProperty,value);}
@@ -103,7 +110,7 @@ public sealed class CircuitView : FrameworkElement {
         var suction=document.Where(n=>n.Leg=="suction"&&n.Kind!="compressor").OrderBy(n=>n.Order).ThenBy(n=>n.Id).ToList();var liquid=document.Where(n=>n.Leg=="liquid").OrderBy(n=>n.Order).ThenBy(n=>n.Id).ToList();
         var evapX=scene.EvapX;var compX=scene.CompX;var condX=scene.CondX;var pipeY=scene.PipeY;var bottomY=scene.BottomY;var width=scene.Width;
         var totalWidth=scene.MaxX-scene.MinX;
-        var scale=Math.Min(ActualWidth/totalWidth,ActualHeight/scene.ContentHeight);if(!double.IsFinite(scale)||scale<=0)return;
+        var scale=FillView?Math.Min(ActualWidth/totalWidth,ActualHeight/scene.ContentHeight):ActualWidth/totalWidth;if(!double.IsFinite(scale)||scale<=0)return;
         dc.DrawRectangle(Paper,null,new Rect(0,0,ActualWidth,ActualHeight));dc.PushTransform(new TranslateTransform((ActualWidth-totalWidth*scale)/2-scene.MinX*scale,(ActualHeight-scene.ContentHeight*scale)/2));dc.PushTransform(new ScaleTransform(scale,scale));
         var placed=new List<Placed>{new(evap,evapX,240),new(comp,compX,282),new(cond,condX,240)};
         void Place(List<CircuitNode> ns,double x0,double x1,double y){if(ns.Count==0)return;var step=(x1-x0)/ns.Count;for(var i=0;i<ns.Count;i++){var box=Boxes[ns[i].Kind];placed.Add(new(ns[i],x0+step*(i+.5)-box.W/2,y-box.InY));}}
