@@ -295,7 +295,10 @@ public sealed class Station : Notify, IDisposable {
         var manual=ActiveManualInputs.ToArray();var manualCalculated=ActiveManualCalculated.ToArray();
         // Käsinarvot koskevat vain analyysiä. Lähetettava näyte (Current) pidetään
         // puhtaana, jotta käsinarvo ei päätyisi anturimittauksena pilveen.
-        if(manual.Length>0||manualCalculated.Length>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&PowerFresh&&(!HasProject||SupplyPhase!=null)?power:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode);
+        // Projektin käsin tallennetut arvot täydentävät antureita: ne tulevat
+        // ensin, joten käyttäjän sovellukseen syöttämä arvo voittaa ne.
+        var projectManual=ProjectManualInputs(now);
+        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)).Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&PowerFresh&&(!HasProject||SupplyPhase!=null)?power:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode);
         if(manualCalculated.Length>0)ManualCalculated.Apply(analysisReading,manualCalculated.ToDictionary(m=>m.Key,m=>m.Value));
         Hint=partial;Refresh();
         if(RecordingActive&&LiveMeasurementPolicy.CanCapture(paused,diagnostics,HasFreshSource && ProjectReady) && sampleCadence.IsDue(sampleClock.Elapsed)) {
@@ -473,6 +476,30 @@ public sealed class Station : Notify, IDisposable {
             OpenMeasurementStatus=choices.Count==0 ? "Ei avoimia mittauksia. Luo mittaus bc-smartappissa." : "Valitse mittaus. Asetukset luetaan projektista, niitä ei muuteta PC:llä.";Refresh();
         }catch(Exception e){OpenMeasurementStatus="Mittauslistan haku: "+e.Message;Refresh();}
     }
+    /// <summary>
+    /// Projektin käsin tallennetut mittauspisteet analyysiin.
+    ///
+    /// Arvot täydentävät antureita: mitattua arvoa ei korvata, vaan arvo
+    /// otetaan vain, kun mittarilta ei tule lukemaa. Näin esimerkiksi
+    /// sähköteho voidaan ottaa projektista, jos mittaria ei ole yhdistetty.
+    /// </summary>
+    /// <param name="now">nykyinen aika</param>
+    /// <returns>mittauspisteet analyysia varten</returns>
+    private List<Input> ProjectManualInputs(DateTimeOffset now) {
+        var result=new List<Input>();
+        var points=SelectedProjectConfiguration?.ManualPoints;
+        if(points==null||points.Count==0)return result;
+        foreach(var point in points) {
+            var role=Measurement.RoleForField(point.Key);
+            if(role==null||!double.IsFinite(point.Value))continue;
+            // Anturin arvo on aina ensisijainen.
+            if(Rows.Any(r=>r.Role==role&&r.Channel.Value!=null&&r.Link.Fresh(now)))continue;
+            var unit=Measurement.FieldUnit(role);
+            result.Add(new Input(new Channel("PROJEKTI-"+role,"Projekti",role,"1",Roles.Find(role).Kind,point.Value,unit),role,true));
+        }
+        return result;
+    }
+
     private async Task LoadProjectConfiguration(string id) {
         try {
             var token=await AccessToken();var rows=await cloud.Request(HttpMethod.Get,"/rest/v1/r1_projects?select=*&id=eq."+Uri.EscapeDataString(id)+"&limit=1",token:token,ct:life.Token);

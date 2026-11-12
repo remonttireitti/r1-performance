@@ -27,6 +27,13 @@ public sealed class ProjectConfiguration {
     /// Mitataanko korkeapaine tässä mittauksessa.
     public bool MeasuresHighPressure=>HighPressureMeasured ?? !IsAirHeatPump;
     public Compressor Compressor {get;init;}=new();
+    /// <summary>
+    /// Projektiin käsin tallennetut mittauspisteet (avain = mittausavain).
+    ///
+    /// Nämä täydentävät antureita: arvoa käytetään vain, kun mittarilta ei
+    /// tule lukemaa. Käyttäjän sovellukseen syöttämä arvo voittaa nämä.
+    /// </summary>
+    public IReadOnlyDictionary<string,double> ManualPoints {get;init;}=new Dictionary<string,double>();
     public JsonElement Circuit {get;init;}
     public List<CircuitNode> Nodes=>CircuitDocument.Parse(Circuit);
     public bool IsRelevantRole(string role) {
@@ -46,7 +53,9 @@ public sealed class ProjectConfiguration {
         if(row.TryGetProperty("compressor",out var c) && c.ValueKind==JsonValueKind.Object)compressor=JsonSerializer.Deserialize<Compressor>(c.GetRawText(),new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??compressor;
         else {compressor.Manufacturer=S("compressor_manufacturer");compressor.Model=S("compressor_model");}
         compressor.Refrigerant=fluid;var equipment=S("equipment_type");var sides=EquipmentSides.Resolve(equipment,S("evap_side_type"),S("cond_side_type"));
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=!row.TryGetProperty("electrical_enabled",out var enabled)||enabled.ValueKind!=JsonValueKind.False,SupplyPhase=supply,HighPressureMeasured=highPressure,Compressor=compressor,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
+        var manualPoints=new Dictionary<string,double>();
+        if(row.TryGetProperty("manual_points",out var points)&&points.ValueKind==JsonValueKind.Object)foreach(var point in points.EnumerateObject())if(point.Value.ValueKind==JsonValueKind.Number&&point.Value.TryGetDouble(out var number)&&double.IsFinite(number))manualPoints[point.Name]=number;
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=!row.TryGetProperty("electrical_enabled",out var enabled)||enabled.ValueKind!=JsonValueKind.False,SupplyPhase=supply,HighPressureMeasured=highPressure,Compressor=compressor,ManualPoints=manualPoints,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {

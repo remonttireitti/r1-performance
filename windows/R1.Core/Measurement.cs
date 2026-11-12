@@ -118,6 +118,16 @@ public sealed class Measurement {
     };
     /// Roolin mittausavain. Palauttaa null, jos roolilla ei ole omaa avainta.
     public static string? RolePayloadKey(string role) => RoleKeys.GetValueOrDefault(role);
+    /// <summary>Rooli mittausavaimen perusteella. Käänteinen RolePayloadKey.</summary>
+    public static string? RoleForField(string field) {
+        foreach(var field2 in Fields)if(field2.Value==field)return field2.Key;
+        return null;
+    }
+    /// <summary>Mittausavaimen yksikkö roolin perusteella.</summary>
+    public static string FieldUnit(string role) => Roles.Find(role).Kind switch {
+        Kind.Pressure=>"bar(g)",Kind.Temperature or Kind.DewPoint=>"°C",Kind.Velocity=>"m/s",
+        Kind.VolumeFlow=>role.Contains("WaterFlow")?"l/min":"m³/h",Kind.Humidity=>"%",Kind.Power=>"W",
+        Kind.Current=>"A",Kind.Voltage=>"V",Kind.PowerFactor=>"",_=>""};
     /// Anturit, joiden rooli on mitattu ja jolla on mittausavain.
     /// Yhdelle anturille (malli + sarja) raportoidaan yksi rooli: sama
     /// anturi muistaa roolinsa myös pilvessä.
@@ -165,7 +175,8 @@ public sealed class Measurement {
         }
         var payload=Fields.ToDictionary(x=>x.Value,x=>values.GetValueOrDefault(x.Key));
         // Käsisyötetty sähköteho on jo kokonaisteho: sitä ei kerrota kolmella.
-        var manualPower=list.Where(x=>x.Fresh&&x.Role=="ElectricalPower"&&x.Channel.Serial.StartsWith("MANUAL-",StringComparison.Ordinal)).Select(x=>x.Channel.Value).FirstOrDefault();
+        // Käsinarvo tulee joko käyttäjältä sovelluksesta tai projektista.
+        var manualPower=list.Where(x=>x.Fresh&&x.Role=="ElectricalPower"&&(x.Channel.Serial.StartsWith("MANUAL-",StringComparison.Ordinal)||x.Channel.Serial.StartsWith("PROJEKTI-",StringComparison.Ordinal))).Select(x=>x.Channel.Value).FirstOrDefault();
         var kw=power?.EffectiveKw(threePhase) ?? (manualPower!=null?manualPower/1000.0:TestoPowerKw(values,power,threePhase));
         payload["electrical_power_w"]=kw*1000;
         // Testo mittasi yhden vaiheen ja kokonaisteho arvioitiin kolminkertaisena.
