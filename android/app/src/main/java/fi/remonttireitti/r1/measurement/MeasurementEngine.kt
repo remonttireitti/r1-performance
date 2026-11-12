@@ -48,6 +48,12 @@ data class MeasurementState(
      * Käytetään, kun sähkömittaria ei ole yhdistetty.
      */
     val projectPowerKw: Double? = null,
+    /** Projektin käsinsyötetty sähkövirta (A). */
+    val projectCurrentA: Double? = null,
+    /** Projektin käsinsyötetty jännite (V). */
+    val projectVoltageV: Double? = null,
+    /** Projektin käsinsyötetty tehokerroin (cos φ). */
+    val projectPowerFactor: Double? = null,
     val electrical: ThreePhaseElectrical? = null,
     /** Kylmäaineen määrä: vaaka ja lisäykset. */
     val scale: ScaleState = ScaleState(),
@@ -206,11 +212,16 @@ class MeasurementEngine(
      * Arvot täydentävät antureita: mitattua arvoa ei korvata. Käyttäjän
      * sovellukseen syöttämä arvo voittaa projektin arvon.
      *
-     * @param sensors mittauspisteiden arvot
-     * @param powerKw sähköteho (kW), tai null jos projektissa ei ole
+     * @param values projektin arvot
      */
-    fun setProjectSensors(sensors: SensorSnapshot, powerKw: Double?) {
-        _state.value = _state.value.copy(projectSensors = sensors, projectPowerKw = powerKw)
+    fun setProjectValues(values: ProjectManualValues) {
+        _state.value = _state.value.copy(
+            projectSensors = values.sensors,
+            projectPowerKw = values.electricalPowerKw,
+            projectCurrentA = values.electricalCurrentA,
+            projectVoltageV = values.electricalVoltageV,
+            projectPowerFactor = values.electricalPowerFactor,
+        )
         recalculate()
     }
 
@@ -442,13 +453,24 @@ class MeasurementEngine(
     /**
      * Sähköteho, jota käytetään, kun mittarilta ei tule lukemaa.
      *
-     * Käyttäjän sovellukseen syöttämä arvo voittaa projektin arvon.
+     * Järjestys: käyttäjän sovellukseen syöttämä teho, sitten projektin teho.
+     * Jos kumpaakaan ei ole, teho arvioidaan ampeereista:
+     * P = U · I · cos φ, jossa jännite on oletuksena 230 V (1 vaihe) tai
+     * 400 V (3 vaihe).
      *
      * @param current moottorin tila
      * @return sähköteho (kW) tai null
      */
-    private fun fallbackPowerKw(current: MeasurementState): Double? =
-        current.manualPowerKw ?: current.projectPowerKw
+    private fun fallbackPowerKw(current: MeasurementState): Double? {
+        current.manualPowerKw?.let { return it }
+        current.projectPowerKw?.let { return it }
+        val amps = current.projectCurrentA
+        if (amps == null || amps <= 0.0) return null
+        val volts = current.projectVoltageV
+            ?: if (current.supplyPhase.usesThreeMeters) R1_VOLTAGE_THREE_PHASE else R1_VOLTAGE_SINGLE_PHASE
+        val factor = current.projectPowerFactor ?: 1.0
+        return volts * amps * factor / 1000.0
+    }
 
     /**
      * Anturimittauksesta tuleva sähköteho (kW).

@@ -736,7 +736,7 @@ class MeasurementViewModel(
         val measured = project?.measuresHighPressure() ?: true
         engine.setHighPressureMeasured(measured)
         val values = projectManualValues(project?.manualPoints ?: emptyMap())
-        engine.setProjectSensors(values.sensors, values.electricalPowerKw)
+        engine.setProjectValues(values)
     }
 
     /**

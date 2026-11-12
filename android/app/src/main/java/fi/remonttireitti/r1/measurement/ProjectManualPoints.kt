@@ -10,11 +10,23 @@ package fi.remonttireitti.r1.measurement
  *
  * @param sensors anturiarvoja täydentävät arvot
  * @param electricalPowerKw projektin sähköteho (kW)
+ * @param electricalCurrentA projektin sähkövirta (A)
+ * @param electricalVoltageV projektin jännite (V)
+ * @param electricalPowerFactor projektin tehokerroin (cos φ)
  */
 data class ProjectManualValues(
     val sensors: SensorSnapshot,
     val electricalPowerKw: Double?,
+    val electricalCurrentA: Double? = null,
+    val electricalVoltageV: Double? = null,
+    val electricalPowerFactor: Double? = null,
 )
+
+/** Yksivaiheisen syötön oletusjännite (V). */
+const val R1_VOLTAGE_SINGLE_PHASE = 230.0
+
+/** Kolmivaiheisen syötön oletusjännite (V, vaiheiden väli). */
+const val R1_VOLTAGE_THREE_PHASE = 400.0
 
 /**
  * Muuntaa projektin käsinsyötetyt arvot sovelluksen mittauspisteiksi.
@@ -57,5 +69,11 @@ fun projectManualValues(points: Map<String, Double>): ProjectManualValues {
         dewPointC = value("dew_point_c"),
     )
     val powerKw = value("electrical_power_w")?.let { it / 1000.0 }
-    return ProjectManualValues(sensors, powerKw)
+    return ProjectManualValues(
+        sensors = sensors,
+        electricalPowerKw = powerKw,
+        electricalCurrentA = value("electrical_current_a"),
+        electricalVoltageV = value("electrical_voltage_v"),
+        electricalPowerFactor = value("electrical_power_factor"),
+    )
 }

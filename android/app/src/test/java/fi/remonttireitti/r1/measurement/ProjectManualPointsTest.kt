@@ -48,8 +48,7 @@ class ProjectManualPointsTest {
     @Test
     fun `project value fills the missing measurement`() {
         val engine = engine()
-        val values = projectManualValues(mapOf("p_low_barg" to 3.2))
-        engine.setProjectSensors(values.sensors, values.electricalPowerKw)
+        engine.setProjectValues(projectManualValues(mapOf("p_low_barg" to 3.2)))
 
         assertEquals(3.2, engine.effectiveSensors(engine.state.value).pLowBarG!!, 1e-9)
     }
@@ -57,8 +56,7 @@ class ProjectManualPointsTest {
     @Test
     fun `the measured value wins over the project one`() {
         val engine = engine()
-        val values = projectManualValues(mapOf("p_low_barg" to 3.2))
-        engine.setProjectSensors(values.sensors, values.electricalPowerKw)
+        engine.setProjectValues(projectManualValues(mapOf("p_low_barg" to 3.2)))
         engine.updateSensors(SensorSnapshot(pLowBarG = 2.0))
 
         assertEquals(2.0, engine.effectiveSensors(engine.state.value).pLowBarG!!, 1e-9)
@@ -67,8 +65,7 @@ class ProjectManualPointsTest {
     @Test
     fun `the manual value wins over the project one`() {
         val engine = engine()
-        val values = projectManualValues(mapOf("p_low_barg" to 3.2))
-        engine.setProjectSensors(values.sensors, values.electricalPowerKw)
+        engine.setProjectValues(projectManualValues(mapOf("p_low_barg" to 3.2)))
         engine.setManualSensor(ManualSensorKey.LowPressure, 2.5)
 
         assertEquals(2.5, engine.effectiveSensors(engine.state.value).pLowBarG!!, 1e-9)
@@ -77,8 +74,7 @@ class ProjectManualPointsTest {
     @Test
     fun `project power is used when no meter is connected`() {
         val engine = engine()
-        val values = projectManualValues(mapOf("electrical_power_w" to 12500.0))
-        engine.setProjectSensors(values.sensors, values.electricalPowerKw)
+        engine.setProjectValues(projectManualValues(mapOf("electrical_power_w" to 12500.0)))
 
         assertEquals(12.5, engine.effectivePowerKw(engine.state.value)!!, 1e-9)
     }
@@ -86,8 +82,7 @@ class ProjectManualPointsTest {
     @Test
     fun `the manual power wins over the project one`() {
         val engine = engine()
-        val values = projectManualValues(mapOf("electrical_power_w" to 12500.0))
-        engine.setProjectSensors(values.sensors, values.electricalPowerKw)
+        engine.setProjectValues(projectManualValues(mapOf("electrical_power_w" to 12500.0)))
         engine.setManualPowerKw(9.0)
 
         assertEquals(9.0, engine.effectivePowerKw(engine.state.value)!!, 1e-9)
@@ -96,9 +91,39 @@ class ProjectManualPointsTest {
     @Test
     fun `project values are not sent as a measurement`() {
         val engine = engine()
-        val values = projectManualValues(mapOf("electrical_power_w" to 12500.0))
-        engine.setProjectSensors(values.sensors, values.electricalPowerKw)
+        engine.setProjectValues(projectManualValues(mapOf("electrical_power_w" to 12500.0)))
 
         assertNull(engine.measuredPowerKw(engine.state.value))
+    }
+
+    @Test
+    fun `power is estimated from the project current in three phases`() {
+        val engine = engine()
+        engine.setSupplyPhase(SupplyPhase.ThreePhase)
+        engine.setProjectValues(projectManualValues(mapOf("electrical_current_a" to 12.0)))
+
+        // 400 V x 12 A = 4,8 kW
+        assertEquals(4.8, engine.effectivePowerKw(engine.state.value)!!, 1e-9)
+    }
+
+    @Test
+    fun `power is estimated from the project current in single phase`() {
+        val engine = engine()
+        engine.setSupplyPhase(SupplyPhase.SinglePhase)
+        engine.setProjectValues(projectManualValues(mapOf("electrical_current_a" to 12.0)))
+
+        // 230 V x 12 A = 2,76 kW
+        assertEquals(2.76, engine.effectivePowerKw(engine.state.value)!!, 1e-9)
+    }
+
+    @Test
+    fun `the project voltage overrides the default`() {
+        val engine = engine()
+        engine.setSupplyPhase(SupplyPhase.ThreePhase)
+        engine.setProjectValues(
+            projectManualValues(mapOf("electrical_current_a" to 10.0, "electrical_voltage_v" to 380.0)),
+        )
+
+        assertEquals(3.8, engine.effectivePowerKw(engine.state.value)!!, 1e-9)
     }
 }
