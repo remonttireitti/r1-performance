@@ -14,18 +14,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import fi.remonttireitti.r1.data.R1Customer
 import fi.remonttireitti.r1.data.R1EquipmentType
 import fi.remonttireitti.r1.data.R1Project
+import fi.remonttireitti.r1.data.R1ProjectDraft
+import fi.remonttireitti.r1.data.R1_REFRIGERANTS
 import fi.remonttireitti.r1.data.measuresHighPressure
 import fi.remonttireitti.r1.data.supportsHeatingMode
 import fi.remonttireitti.r1.measurement.ProjectRequirements
@@ -34,13 +49,13 @@ import fi.remonttireitti.r1.ui.theme.R1Colors
 /**
  * Mittausprojektin valinta ja anturivaatimukset.
  *
- * Projektit luodaan ja määritellään web-käyttöliittymässä: laite, asiakas,
- * komponentit, sähkömittaus ja vaiheet. Tabletilla valitaan vain se, mihin
- * projektiin mittauksen näytteet tallennetaan, ja näytetään mitkä anturit
- * projektin mittaukseen tarvitaan.
+ * Projektin perustiedot voi luoda myös tabletilla, jotta mittaus voidaan
+ * aloittaa kohteessa ilman erillistä tietokonetta. Tarkemmat asetukset
+ * (kompressori, piirikaavio, vaiheet) täydennetään verkkokäyttöliittymässä.
  *
  * @param state sovelluksen tila
  * @param onSelectProject projektin valinta
+ * @param onCreateProject uuden mittauksen luonti
  */
 @Composable
 fun ProjectPanel(
@@ -49,16 +64,38 @@ fun ProjectPanel(
     onHeatingModeChange: (Boolean) -> Unit,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
+    onCreateProject: (R1ProjectDraft) -> Unit = {},
 ) {
+    var showCreate by remember { mutableStateOf(false) }
     PanelCard(title = "Mittausprojekti") {
         Text(
-            "Projekti määritellään verkkokäyttöliittymässä. Tässä valitaan, mihin " +
-                "mittaus tallennetaan.",
+            "Projektin perustiedot voi luoda myös tässä sovelluksessa. " +
+                "Tarkemmat asetukset täydennetään verkkokäyttöliittymässä.",
             style = MaterialTheme.typography.bodySmall,
             color = R1Colors.TextMuted,
         )
 
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { showCreate = true },
+                shape = RoundedCornerShape(6.dp),
+            ) {
+                Text("Luo uusi mittaus")
+            }
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
+
+        if (state.projectNotice != null) {
+            Text(
+                state.projectNotice ?: "",
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.Success,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        }
 
         if (state.projectError != null) {
             Text(
@@ -71,7 +108,8 @@ fun ProjectPanel(
 
         if (state.projects.isEmpty()) {
             Text(
-                "Ei avoimia mittausprojekteja. Luo projekti verkkokäyttöliittymässä.",
+                "Ei avoimia mittausprojekteja. Luo uusi mittaus yllä tai " +
+                    "verkkokäyttöliittymässä.",
                 style = MaterialTheme.typography.bodySmall,
                 color = R1Colors.TextSubtle,
             )
@@ -233,6 +271,194 @@ fun ProjectPanel(
             )
         }
     }
+
+    if (showCreate) {
+        CreateProjectDialog(
+            customers = state.customers,
+            onDismiss = { showCreate = false },
+            onCreate = { draft ->
+                showCreate = false
+                onCreateProject(draft)
+            },
+        )
+    }
+}
+
+/**
+ * Dialogi uuden mittausprojektin luomiseen.
+ *
+ * Perustiedot riittävät mittauksen aloittamiseen. Tarkemmat asetukset
+ * (kompressori, piirikaavio, vaiheet) täydennetään verkkokäyttöliittymässä.
+ *
+ * @param customers synkronoidut asiakkaat
+ * @param onDismiss sulkeminen
+ * @param onCreate mittauksen luonti
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CreateProjectDialog(
+    customers: List<R1Customer>,
+    onDismiss: () -> Unit,
+    onCreate: (R1ProjectDraft) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var site by remember { mutableStateOf("") }
+    var equipment by remember { mutableStateOf(R1EquipmentType.AirToWaterHp) }
+    var refrigerant by remember { mutableStateOf("R410A") }
+    var customerId by remember { mutableStateOf<String?>(null) }
+    var electrical by remember { mutableStateOf(false) }
+    var equipmentOpen by remember { mutableStateOf(false) }
+    var refrigerantOpen by remember { mutableStateOf(false) }
+    var customerOpen by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Uusi mittaus") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Mittauksen nimi") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = site,
+                    onValueChange = { site = it },
+                    label = { Text("Kohde tai sijainti") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ExposedDropdownMenuBox(
+                    expanded = equipmentOpen,
+                    onExpandedChange = { equipmentOpen = it },
+                ) {
+                    OutlinedTextField(
+                        value = equipment.label,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        label = { Text("Laite") },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = equipmentOpen,
+                        onDismissRequest = { equipmentOpen = false },
+                    ) {
+                        R1EquipmentType.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = {
+                                    equipment = option
+                                    equipmentOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+                ExposedDropdownMenuBox(
+                    expanded = refrigerantOpen,
+                    onExpandedChange = { refrigerantOpen = it },
+                ) {
+                    OutlinedTextField(
+                        value = refrigerant,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        label = { Text("Kylmäaine") },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = refrigerantOpen,
+                        onDismissRequest = { refrigerantOpen = false },
+                    ) {
+                        R1_REFRIGERANTS.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option) },
+                                onClick = {
+                                    refrigerant = option
+                                    refrigerantOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+                if (customers.isNotEmpty()) {
+                    ExposedDropdownMenuBox(
+                        expanded = customerOpen,
+                        onExpandedChange = { customerOpen = it },
+                    ) {
+                        OutlinedTextField(
+                            value = customers.firstOrNull { it.id == customerId }?.name
+                                ?: "Ei asiakasta",
+                            onValueChange = {},
+                            readOnly = true,
+                            singleLine = true,
+                            label = { Text("Asiakas") },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(),
+                        )
+                        ExposedDropdownMenu(
+                            expanded = customerOpen,
+                            onDismissRequest = { customerOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Ei asiakasta") },
+                                onClick = {
+                                    customerId = null
+                                    customerOpen = false
+                                },
+                            )
+                            customers.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option.name) },
+                                    onClick = {
+                                        customerId = option.id
+                                        customerOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = electrical, onCheckedChange = { electrical = it })
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text("Sähkömittaus mukana", style = MaterialTheme.typography.bodySmall)
+                }
+                Text(
+                    "Kompressori, piirikaavio ja vaiheet täydennetään " +
+                        "verkkokäyttöliittymässä.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.TextSubtle,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onCreate(
+                        R1ProjectDraft(
+                            name = name.trim(),
+                            customerId = customerId,
+                            siteLabel = site.trim().ifBlank { null },
+                            equipmentType = equipment,
+                            refrigerant = refrigerant,
+                            evapSideType = equipment.defaultEvapSide,
+                            condSideType = equipment.defaultCondSide,
+                            electricalEnabled = electrical,
+                        ),
+                    )
+                },
+                enabled = name.isNotBlank(),
+            ) {
+                Text("LUO")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("PERUUTA") }
+        },
+    )
 }
 
 /**

@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
                     onElectricalSourceChange = viewModel::setElectricalSource,
                     onManualPowerChange = viewModel::setManualPowerKw,
                     onManualSensorChange = viewModel::setManualSensor,
+                onCreateProject = viewModel::createProject,
                     onReferenceCopChange = viewModel::setReferenceCop,
                     onScaleWeightChange = viewModel::setScaleWeight,
                     onScaleZeroChange = viewModel::setScaleZero,
