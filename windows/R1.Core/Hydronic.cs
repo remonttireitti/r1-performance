@@ -36,12 +36,35 @@ public static class Hydronic {
         _=>"PAISUNTUNESÄILIÖ",
     };
     /// <summary>
-    /// Piirit, jotka näytetään kaavion alalaidassa.
+    /// Piirit päätetään laitetyypistä samalla tavalla kuin verkkokäyttöliittymässä.
     /// </summary>
-    public static List<HydronicCircuit> Build(string? evapSide,string? condSide,double width) {
+    /// <param name="equipment">laitetyyppi</param>
+    /// <returns>lämmityspiiri ja keruupiiri</returns>
+    public static (bool Heating,bool Collection) Policy(string? equipment)=>equipment switch {
+        "ground_source_hp"=>(true,true),
+        "air_to_water_hp" or "exhaust_air_hp"=>(true,false),
+        _=>(false,false),
+    };
+    /// <summary>
+    /// Piirit, jotka näytetään kaavion alalaidassa.
+    ///
+    /// Piirit päätetään laitetyypistä samalla tavalla kuin verkkokäyttöliittymässä,
+    /// jotta kaavio on kaikissa sovelluksissa samanlainen: maalämpöpumpulla on
+    /// lämmitys- ja keruupiiri, ilma- ja poistoilmalämpöpumpulla vain
+    /// lämmityspiiri. Jos laitetyyppi ei ole tiedossa, piirit päätetään
+    /// puolten väliaineen mukaan.
+    /// </summary>
+    /// <param name="equipment">laitetyyppi (ground_source_hp, air_to_water_hp…)</param>
+    /// <param name="evapSide">höyrystinpuolen väliaine</param>
+    /// <param name="condSide">lauhdutinpuolen väliaine</param>
+    /// <param name="width">kaavion leveys</param>
+    public static List<HydronicCircuit> Build(string? equipment,string? evapSide,string? condSide,double width) {
         var circuits=new List<HydronicCircuit>();
-        if(IsLiquid(condSide))circuits.Add(new("heating","LÄMMITYSPIIRI","lämmitysvesi","LÄMMITYSPIRIN LÄHTÖ","LÄMMITYSPIRIN PULU",0,0,0,0,0,0,0,0,"LÄMMITYSPIRI",0,0,0,0,new List<HydronicSymbol>()));
-        if(IsLiquid(evapSide))circuits.Add(new("source",evapSide=="brine"?"KERUUPIIRI":"LÄHDE- JA JÄÄHDYTYSPIIRI",evapSide=="brine"?"keruuliuos":evapSide??"vesi","LÄHDEPUOLEN LÄHTÖ","LÄHDEPUOLEN PULU",0,0,0,0,0,0,0,0,"KERUUPIIRI",0,0,0,0,new List<HydronicSymbol>()));
+        var hasEquipment=!string.IsNullOrWhiteSpace(equipment);
+        var heating=hasEquipment?Policy(equipment).Heating:IsLiquid(condSide);
+        var collection=hasEquipment?Policy(equipment).Collection:(IsLiquid(evapSide)&&evapSide=="brine");
+        if(heating)circuits.Add(new("heating","LÄMMITYSPIIRI","lämmitysvesi","LÄMMITYSPIRIN LÄHTÖ","LÄMMITYSPIRIN PULU",0,0,0,0,0,0,0,0,"LÄMMITYSPIRI",0,0,0,0,new List<HydronicSymbol>()));
+        if(collection)circuits.Add(new("source","KERUUPIIRI","keruuliuos","LÄHDEPUOLEN LÄHTÖ","LÄHDEPUOLEN PULU",0,0,0,0,0,0,0,0,"KERUUPIIRI",0,0,0,0,new List<HydronicSymbol>()));
         var placed=new List<HydronicCircuit>();
         for(var index=0;index<circuits.Count;index++) {
             var circuit=circuits[index];

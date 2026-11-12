@@ -19,7 +19,7 @@ public sealed class CircuitView : FrameworkElement {
     private static void OnShowHydronicChanged(DependencyObject d,DependencyPropertyChangedEventArgs e){if(d is CircuitView view)view.UpdateContentHeight();}
     private void UpdateContentHeight(){
         if(FillView) { if(!double.IsNaN(Height))Height=double.NaN; return; }
-        var circuits=ShowHydronic?Hydronic.Build(Project?.EvapSide,Project?.CondSide,1200):new List<HydronicCircuit>();
+        var circuits=ShowHydronic?Hydronic.Build(Project?.Equipment,Project?.EvapSide,Project?.CondSide,1200):new List<HydronicCircuit>();
         var height=590+circuits.Count*Hydronic.BlockHeight;if(Math.Abs(Height-height)>0.5)Height=height;
     }
     public static readonly DependencyProperty FluidProperty=DependencyProperty.Register(nameof(Fluid),typeof(string),typeof(CircuitView),new FrameworkPropertyMetadata("R410A",FrameworkPropertyMetadataOptions.AffectsRender));
@@ -64,7 +64,7 @@ public sealed class CircuitView : FrameworkElement {
         double evapX=168,pipeY=318,bottomY=494,compX=304+Math.Max(suction.Count>0?250:168,Slot(suction)),condX=compX+72+156;
         var extra=Math.Max(0,Math.Max(300,Slot(liquid)+48)-(condX+68-(evapX+68)));compX+=extra/2;condX+=extra;
         var width=condX+136+168;
-        var hydronic=ShowHydronic?Hydronic.Build(Project?.EvapSide,Project?.CondSide,width):new List<HydronicCircuit>();
+        var hydronic=ShowHydronic?Hydronic.Build(Project?.Equipment,Project?.EvapSide,Project?.CondSide,width):new List<HydronicCircuit>();
         var contentHeight=590+hydronic.Count*Hydronic.BlockHeight;
         var scale=Math.Min(ActualWidth/width,ActualHeight/contentHeight);if(!double.IsFinite(scale)||scale<=0)return;
         dc.DrawRectangle(Paper,null,new Rect(0,0,ActualWidth,ActualHeight));dc.PushTransform(new TranslateTransform((ActualWidth-width*scale)/2,(ActualHeight-contentHeight*scale)/2));dc.PushTransform(new ScaleTransform(scale,scale));

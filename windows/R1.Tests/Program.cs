@@ -183,7 +183,7 @@ Test("Teston yhden vaiheen mittaus on 3-vaiheessa arvio kolminkertaisena",()=>{
     Assert(Measurement.TestoPowerKw(new Dictionary<string,double?>{},null,false)==null);
 });
 Test("Maalämpöpumpun kaaviossa on lämmityspiiri ja keruupiiri",()=>{
-    var circuits=Hydronic.Build("brine","water",1004);
+    var circuits=Hydronic.Build("ground_source_hp","brine","water",1004);
     Assert(circuits.Count==2);
     Assert(circuits[0].Title=="LÄMMITYSPIIRI");
     Assert(circuits[1].Title=="KERUUPIIRI");
@@ -204,8 +204,11 @@ Test("Maalämpöpumpun kaaviossa on lämmityspiiri ja keruupiiri",()=>{
     Assert(returned[0].Kind=="buffer_tank");
     Assert(returned[0].Label=="PAISUNTUNESÄILIÖ");
     Assert(Math.Abs(returned[0].Y+returned[0].H/2-circuits[0].ReturnY)<0.001,"paisuntunesäiliö ei ole paluulinjalla");
-    Assert(Hydronic.Build("air","air",1004).Count==0);
-    Assert(Hydronic.Build("water","air",1004).Count==1);
+    Assert(Hydronic.Build("air_to_water_hp","air","air",1004).Count==1);
+    Assert(Hydronic.Build("water_to_air_hp","water","air",1004).Count==0);
+    Assert(Hydronic.Build("exhaust_air_hp","direct","water",1004).Count==1);
+    Assert(Hydronic.Build("chiller","water","water",1004).Count==0);
+    Assert(Hydronic.Build(null,"air","air",1004).Count==0);
 });
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {

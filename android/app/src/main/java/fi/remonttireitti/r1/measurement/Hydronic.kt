@@ -98,25 +98,45 @@ object Hydronic {
     }
 
     /**
+     * Piirit päätetään laitetyypistä samalla tavalla kuin verkkokäyttöliittymässä.
+     *
+     * Maalämpöpumpulla on lämmitys- ja keruupiiri, ilma- ja poistoilmalämpöpumpulla
+     * vain lämmityspiiri. Jos laitetyyppi ei ole tiedossa, piirit päätetään
+     * puolten väliaineen mukaan.
+     *
+     * @param equipment laitetyyppi
+     * @return lämmityspiiri ja keruupiiri
+     */
+    fun policy(equipment: String?): Pair<Boolean, Boolean> = when (equipment) {
+        "ground_source_hp" -> true to true
+        "air_to_water_hp", "exhaust_air_hp" -> true to false
+        else -> false to false
+    }
+
+    /**
      * Piirit, jotka näytetään kaavion alalaidassa.
      *
+     * @param equipment laitetyyppi
      * @param evapSide höyrystinpuolen väliaine
      * @param condSide lauhdutinpuolen väliaine
      * @param width kaavion leveys
      */
-    fun build(evapSide: String, condSide: String, width: Double): List<HydronicCircuit> {
+    fun build(
+        equipment: String?,
+        evapSide: String,
+        condSide: String,
+        width: Double,
+    ): List<HydronicCircuit> {
         val specs = mutableListOf<Triple<String, String, String>>()
-        if (isLiquid(condSide)) {
+        val known = !equipment.isNullOrBlank()
+        val (policyHeating, policyCollection) = policy(equipment)
+        val heating = if (known) policyHeating else isLiquid(condSide)
+        val collection = if (known) policyCollection else (isLiquid(evapSide) && evapSide == "brine")
+        if (heating) {
             specs.add(Triple("heating", "LÄMMITYSPIIRI", "lämmitysvesi"))
         }
-        if (isLiquid(evapSide)) {
-            specs.add(
-                Triple(
-                    "source",
-                    if (evapSide == "brine") "KERUUPIIRI" else "LÄHDE- JA JÄÄHDYTYSPIIRI",
-                    if (evapSide == "brine") "keruuliuos" else evapSide,
-                ),
-            )
+        if (collection) {
+            specs.add(Triple("source", "KERUUPIIRI", "keruuliuos"))
         }
         return specs.mapIndexed { index, spec ->
             val (id, title, medium) = spec

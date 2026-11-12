@@ -118,6 +118,8 @@ data class SchematicInput(
     val saturationAtGauge: ((barGauge: Double, high: Boolean) -> Double?)? = null,
     /** Höyrystinpuolen väliaine (water, glycol, brine, air). */
     val evapSide: String = "air",
+    /** Laitetyyppi: piirit päätetään sen mukaan kuten verkkokäyttöliittymässä. */
+    val equipmentType: String? = null,
     /** Lauhdutinpuolen väliaine (water, glycol, brine, air). */
     val condSide: String = "water",
     /** Mitattu vaihtovirtavirta (A). */
@@ -163,7 +165,7 @@ fun CircuitSchematic(
     onElectricalTap: () -> Unit = {},
 ) {
     val width = 1004.0
-    val hydronic = Hydronic.build(input.evapSide, input.condSide, width)
+    val hydronic = Hydronic.build(input.equipmentType, input.evapSide, input.condSide, width)
     val height = 590.0 + hydronic.size * Hydronic.BLOCK_HEIGHT
     val canvasModifier = if (fill) {
         modifier.fillMaxSize()

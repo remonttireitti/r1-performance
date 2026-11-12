@@ -398,6 +398,8 @@ fun schematicInput(state: AppState): SchematicInput {
         probes = probes,
         saturationAtGauge = state.saturationAtGauge,
         evapSide = if (evapAir) "air" else "water",
+        // Piirit (lämmitys, keruu) päätetään projektin laitetyypistä.
+        equipmentType = state.projects.firstOrNull { it.id == state.projectId }?.equipmentType,
         condSide = "water",
         electricalCurrentA = sensors.electricalCurrentA,
         electricalPhaseEstimate = state.electricalSource == ElectricalSource.Testo &&

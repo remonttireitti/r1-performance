@@ -7,15 +7,15 @@ import org.junit.Test
 /**
  * Lämmitys- ja lähtevän piirin sijottelun testit.
  *
- * Sama logiikka kuin verkkokäyttöliittymässä ja PC-sovelluksessa: lämmityspiiri
- * näytetään, kun lauhdutinpuoli on vettä, ja lähtevä piiri, kun höyrystinpuoli
- * on nestettä.
+ * Sama logiikka kuin verkkokäyttöliittymässä ja PC-sovelluksessa: piirit
+ * päätetään laitetyypistä. Maalämpöpumpulla on lämmitys- ja keruupiiri,
+ * ilma- ja poistoilmalämpöpumpulla vain lämmityspiiri.
  */
 class HydronicTest {
 
     @Test
     fun `maalampopumppu nayttaa lammityspiirin ja keruupiirin`() {
-        val circuits = Hydronic.build("brine", "water", 1004.0)
+        val circuits = Hydronic.build("ground_source_hp", "brine", "water", 1004.0)
         assertEquals(2, circuits.size)
         assertEquals("LÄMMITYSPIIRI", circuits[0].title)
         assertEquals("KERUUPIIRI", circuits[1].title)
@@ -33,20 +33,33 @@ class HydronicTest {
     }
 
     @Test
-    fun `ilmalaite ei saa vesipiireja`() {
-        assertEquals(0, Hydronic.build("air", "air", 1004.0).size)
+    fun `ilmalampopumppu nayttaa vain lammityspiirin`() {
+        val circuits = Hydronic.build("air_to_water_hp", "air", "water", 1004.0)
+        assertEquals(1, circuits.size)
+        assertEquals("heating", circuits[0].id)
     }
 
     @Test
-    fun `vesi ilmalampopumppu nayttaa lahteevan piirin`() {
-        val circuits = Hydronic.build("water", "air", 1004.0)
+    fun `poistoilmalampopumppu nayttaa vain lammityspiirin`() {
+        val circuits = Hydronic.build("exhaust_air_hp", "direct", "water", 1004.0)
         assertEquals(1, circuits.size)
-        assertEquals("source", circuits[0].id)
+        assertEquals("heating", circuits[0].id)
+    }
+
+    @Test
+    fun `vesi ilmalampopumppu ei saa vesipiireja`() {
+        assertEquals(0, Hydronic.build("water_to_air_hp", "water", "air", 1004.0).size)
+    }
+
+    @Test
+    fun `ilmalaite ei saa vesipiireja`() {
+        assertEquals(0, Hydronic.build(null, "air", "air", 1004.0).size)
+        assertEquals(0, Hydronic.build("chiller", "water", "water", 1004.0).size)
     }
 
     @Test
     fun `osat eivat mene paallekkain ja piirit erilleen`() {
-        val circuits = Hydronic.build("brine", "water", 1004.0)
+        val circuits = Hydronic.build("ground_source_hp", "brine", "water", 1004.0)
         val heating = circuits[0]
         val supply = heating.symbols.filter { it.line == "supply" }.sortedBy { it.x }
         for (index in 1 until supply.size) {
