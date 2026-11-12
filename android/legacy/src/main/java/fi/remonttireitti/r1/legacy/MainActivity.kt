@@ -1704,17 +1704,22 @@ class MainActivity : Activity() {
 
         val engineState = engine?.state?.value
         val cop = engineState?.cop
-        copValue.text = cop?.cop?.let { format(it, 2) } ?: "-"
+        // COP: kylmäaineen tilasta laskettu arvo tai lämpötehosta laskettu
+        // arvo. Näin COP syntyy myös silloin, kun korkeapainetta ei mitata
+        // ja sähköteho on syötetty käsin.
+        val effectiveCop = cop?.cop ?: engineState?.sideCop
+        copValue.text = effectiveCop?.let { format(it, 2) } ?: "-"
         copValue.setTextColor(
             when {
-                cop?.cop == null -> color(R.color.r1_text_subtle)
-                cop.cop < 2.0 -> color(R.color.r1_bad)
-                cop.cop < 3.0 -> color(R.color.r1_warn)
+                effectiveCop == null -> color(R.color.r1_text_subtle)
+                effectiveCop < 2.0 -> color(R.color.r1_bad)
+                effectiveCop < 3.0 -> color(R.color.r1_warn)
                 else -> color(R.color.r1_ok)
             },
         )
         coolingValue.text = cop?.coolingCapacityKw?.let { format(it, 2) } ?: "-"
-        electricalValue.text = cop?.electricalPowerKw?.let { format(it, 3) } ?: "-"
+        electricalValue.text = (cop?.electricalPowerKw ?: engineState?.let { engine?.effectivePowerKw(it) })
+            ?.let { format(it, 3) } ?: "-"
         airCapacityValue.text = engineState?.evapCapacityKw?.let { format(it, 2) } ?: "-"
         condCapacityValue.text = engineState?.condCapacityKw?.let { format(it, 2) } ?: "-"
         sideCopValue.text = engineState?.sideCop?.let { format(it, 2) } ?: "-"
@@ -1814,7 +1819,8 @@ class MainActivity : Activity() {
         val properties = refrigerantProperties
         val threePhase = state.supplyPhase.usesThreeMeters
         val evapAir = state.deviceType != DeviceType.WaterToWater
-        val powerKw = state.cop?.electricalPowerKw
+        val powerKw = engine?.effectivePowerKw(state)
+            ?: state.cop?.electricalPowerKw
             ?: state.manualPowerKw
             ?: state.electrical?.effectivePowerKw(threePhase)
 
@@ -1831,7 +1837,7 @@ class MainActivity : Activity() {
             electricalCurrentA = sensors.electricalCurrentA ?: state.electrical?.currentL1,
             threePhase = threePhase,
             electricalConnected = powerConnected || state.electrical != null,
-            cop = state.cop?.cop,
+            cop = state.cop?.cop ?: state.sideCop,
             coolingKw = state.cop?.coolingCapacityKw,
             heatingKw = state.condCapacityKw,
             evapSide = if (evapAir) "air" else "water",

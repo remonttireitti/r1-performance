@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
                     onDeviceTypeChange = viewModel::setDeviceType,
                     onSupplyPhaseChange = viewModel::setSupplyPhase,
                     onElectricalSourceChange = viewModel::setElectricalSource,
-                    onManualPowerChange = viewModel::setManualPowerKw,
+                    onManualElectricalChange = viewModel::setManualElectrical,
                     onManualSensorChange = viewModel::setManualSensor,
                 onCreateProject = viewModel::createProject,
                     onReferenceCopChange = viewModel::setReferenceCop,

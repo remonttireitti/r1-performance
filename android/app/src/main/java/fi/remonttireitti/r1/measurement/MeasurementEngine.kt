@@ -61,6 +61,12 @@ data class MeasurementState(
     val electricalSource: ElectricalSource = ElectricalSource.Esp32,
     /** Käsin syötetty sähköteho (kW), kun lähde on [ElectricalSource.Manual]. */
     val manualPowerKw: Double? = null,
+    /** Käsin syötetty sähkövirta (A). */
+    val manualCurrentA: Double? = null,
+    /** Käsin syötetty jännite (V). */
+    val manualVoltageV: Double? = null,
+    /** Käsin syötetty tehokerroin (cos φ). */
+    val manualPowerFactor: Double? = null,
     /** Vertailu-COP sähkötehon arviointiin ilmanvirtauksesta. */
     val referenceCop: Double = DEFAULT_REFERENCE_COP,
     /**
@@ -332,6 +338,32 @@ class MeasurementEngine(
         recalculate()
     }
 
+    /**
+     * Asettaa käsin syötetyt sähköarvot ja laskee COP:n uudelleen.
+     *
+     * Tehon voi antaa suoraan (kW) tai antaa virran, jännitteen ja tehokerroin,
+     * jolloin teho arvioidaan: P = U · I · cos φ. Tyhjä arvo poistaa käsinarvon.
+     *
+     * @param powerKw sähköteho (kW)
+     * @param currentA sähkövirta (A)
+     * @param voltageV jännite (V)
+     * @param powerFactor tehokerroin (cos φ)
+     */
+    fun setManualElectrical(
+        powerKw: Double?,
+        currentA: Double?,
+        voltageV: Double?,
+        powerFactor: Double?,
+    ) {
+        _state.value = _state.value.copy(
+            manualPowerKw = powerKw,
+            manualCurrentA = currentA,
+            manualVoltageV = voltageV,
+            manualPowerFactor = powerFactor,
+        )
+        recalculate()
+    }
+
     /** Asettaa vertailu-COP:n sähkötehon arviointiin. */
     fun setReferenceCop(value: Double) {
         _state.value = _state.value.copy(referenceCop = value.coerceIn(1.0, 10.0))
@@ -443,7 +475,7 @@ class MeasurementEngine(
     ): Double? = when (current.electricalSource) {
         ElectricalSource.Esp32,
         ElectricalSource.Testo -> measuredPowerKw(current, sensors) ?: fallbackPowerKw(current)
-        ElectricalSource.Manual -> current.manualPowerKw ?: current.projectPowerKw
+        ElectricalSource.Manual -> manualOrProjectPowerKw(current)
         ElectricalSource.AirflowEstimate -> {
             val capacity = sides?.evapCapacityKw
             if (capacity != null && current.referenceCop > 0.0) capacity / current.referenceCop else null
@@ -453,23 +485,64 @@ class MeasurementEngine(
     /**
      * Sähköteho, jota käytetään, kun mittarilta ei tule lukemaa.
      *
-     * Järjestys: käyttäjän sovellukseen syöttämä teho, sitten projektin teho.
-     * Jos kumpaakaan ei ole, teho arvioidaan ampeereista:
+     * Järjestys: käyttäjän sovellukseen syöttämä teho, käyttäjän syöttämät
+     * ampeerit, sitten projektin teho ja projektin ampeerit.
+     * Jos kumpaakaan tehoa ei ole, teho arvioidaan ampeereista:
      * P = U · I · cos φ, jossa jännite on oletuksena 230 V (1 vaihe) tai
      * 400 V (3 vaihe).
      *
      * @param current moottorin tila
      * @return sähköteho (kW) tai null
      */
-    private fun fallbackPowerKw(current: MeasurementState): Double? {
+    private fun fallbackPowerKw(current: MeasurementState): Double? = manualOrProjectPowerKw(current)
+
+    /**
+     * Käsinsyötetyn ja projektin sähköarvojen yhteinen tehon lähde.
+     *
+     * Käyttäjän sovellukseen syöttämä arvo voittaa projektin arvon.
+     *
+     * @param current moottorin tila
+     * @return sähköteho (kW) tai null
+     */
+    private fun manualOrProjectPowerKw(current: MeasurementState): Double? {
         current.manualPowerKw?.let { return it }
+        estimateFromCurrent(
+            current.manualCurrentA,
+            current.manualVoltageV,
+            current.manualPowerFactor,
+            current.supplyPhase,
+        )?.let { return it }
         current.projectPowerKw?.let { return it }
-        val amps = current.projectCurrentA
+        return estimateFromCurrent(
+            current.projectCurrentA,
+            current.projectVoltageV,
+            current.projectPowerFactor,
+            current.supplyPhase,
+        )
+    }
+
+    /**
+     * Tehon arviointi ampeereista: P = U · I · cos φ.
+     *
+     * @param amps sähkövirta (A)
+     * @param volts jännite (V); null → vaiheen oletus
+     * @param factor tehokerroin; null → 1
+     * @param phase sähkön syöttövaihe
+     * @return sähköteho (kW) tai null
+     */
+    private fun estimateFromCurrent(
+        amps: Double?,
+        volts: Double?,
+        factor: Double?,
+        phase: SupplyPhase,
+    ): Double? {
         if (amps == null || amps <= 0.0) return null
-        val volts = current.projectVoltageV
-            ?: if (current.supplyPhase.usesThreeMeters) R1_VOLTAGE_THREE_PHASE else R1_VOLTAGE_SINGLE_PHASE
-        val factor = current.projectPowerFactor ?: 1.0
-        return volts * amps * factor / 1000.0
+        val voltage = volts ?: if (phase.usesThreeMeters) {
+            R1_VOLTAGE_THREE_PHASE
+        } else {
+            R1_VOLTAGE_SINGLE_PHASE
+        }
+        return voltage * amps * (factor ?: 1.0) / 1000.0
     }
 
     /**

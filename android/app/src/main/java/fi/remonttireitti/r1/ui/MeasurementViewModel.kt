@@ -34,6 +34,8 @@ import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.MeasurementEngine
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProbeRoles
+import fi.remonttireitti.r1.measurement.R1_VOLTAGE_SINGLE_PHASE
+import fi.remonttireitti.r1.measurement.R1_VOLTAGE_THREE_PHASE
 import fi.remonttireitti.r1.measurement.ScaleState
 import fi.remonttireitti.r1.measurement.SensorMapper
 import fi.remonttireitti.r1.measurement.SensorLinkStatus
@@ -174,6 +176,18 @@ data class AppState(
     /** Käsin syötetty sähköteho (kW). */
     val manualPowerKw: Double? = null,
 
+    /** Käsin syötetty sähkövirta (A). */
+    val manualCurrentA: Double? = null,
+
+    /** Käsin syötetty jännite (V). */
+    val manualVoltageV: Double? = null,
+
+    /** Käsin syötetty tehokerroin (cos φ). */
+    val manualPowerFactor: Double? = null,
+
+    /** Laskennassa käytettävä sähköteho (kW): mitattu tai käsinsyötetty. */
+    val effectivePowerKw: Double? = null,
+
     /** Vertailu-COP sähkötehon arviointiin. */
     val referenceCop: Double = MeasurementStateDefaults.REFERENCE_COP,
 
@@ -291,6 +305,15 @@ data class AppState(
 ) {
     /** Onko antureista saatu lukemia. */
     val hasSensorData: Boolean get() = sensors.hasData
+
+    /**
+     * Vaiheen oletusjännite (V).
+     *
+     * 1-vaiheessa 230 V, 3-vaiheessa 400 V. Käytetään sähkötehon
+     * arvioinnissa ampeereista.
+     */
+    val defaultVoltage: Double
+        get() = if (supplyPhase.usesThreeMeters) R1_VOLTAGE_THREE_PHASE else R1_VOLTAGE_SINGLE_PHASE
 }
 
 /** Oletusarvot, joita sekä ViewModel että käyttöliittymä käyttävät. */
@@ -737,6 +760,7 @@ class MeasurementViewModel(
         engine.setHighPressureMeasured(measured)
         val values = projectManualValues(project?.manualPoints ?: emptyMap())
         engine.setProjectValues(values)
+        syncEngineState()
     }
 
     /**
@@ -927,6 +951,33 @@ class MeasurementViewModel(
     }
 
     /**
+     * Asettaa käsin syötetyt sähköarvot.
+     *
+     * Tehon voi antaa suoraan (kW) tai antaa virran, jännitteen ja tehokerroin,
+     * jolloin teho arvioidaan: P = U · I · cos φ.
+     *
+     * @param powerKw sähköteho (kW)
+     * @param currentA sähkövirta (A)
+     * @param voltageV jännite (V)
+     * @param powerFactor tehokerroin (cos φ)
+     */
+    fun setManualElectrical(
+        powerKw: Double?,
+        currentA: Double?,
+        voltageV: Double?,
+        powerFactor: Double?,
+    ) {
+        engine.setManualElectrical(powerKw, currentA, voltageV, powerFactor)
+        _state.value = _state.value.copy(
+            manualPowerKw = powerKw,
+            manualCurrentA = currentA,
+            manualVoltageV = voltageV,
+            manualPowerFactor = powerFactor,
+        )
+        syncEngineState()
+    }
+
+    /**
      * Asettaa käsin syötetyn mittauspisteen arvon.
      *
      * Käsinarvo täydentää anturin: sitä käytetään vain, kun anturi ei
@@ -1058,8 +1109,9 @@ class MeasurementViewModel(
             condSaturationC = cop?.condensingTempC,
             superheatK = cop?.superheatK,
             subcoolingK = cop?.subcoolingK,
-            cop = cop?.cop,
-            electricalPowerW = cop?.electricalPowerKw?.times(1000.0),
+            cop = cop?.cop ?: engineState.sideCop ?: engineState.condSideCop,
+            electricalPowerW = (cop?.electricalPowerKw ?: engine.effectivePowerKw(engineState))
+                ?.times(1000.0),
         )
     }
 
@@ -1492,6 +1544,7 @@ class MeasurementViewModel(
             condCapacityMethod = engineState.condCapacityMethod,
             sideCop = engineState.sideCop,
             condSideCop = engineState.condSideCop,
+            effectivePowerKw = engine.effectivePowerKw(engineState, engineState.sensors),
             scale = engineState.scale,
             history = engine.history.points(),
         )

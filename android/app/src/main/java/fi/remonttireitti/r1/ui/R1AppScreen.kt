@@ -58,6 +58,8 @@ import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProjectRequirements
+import fi.remonttireitti.r1.measurement.R1_VOLTAGE_SINGLE_PHASE
+import fi.remonttireitti.r1.measurement.R1_VOLTAGE_THREE_PHASE
 import fi.remonttireitti.r1.measurement.SensorLinkStatus
 import fi.remonttireitti.r1.measurement.SensorStability
 import fi.remonttireitti.r1.measurement.SupplyPhase
@@ -99,7 +101,7 @@ fun R1AppScreen(
     onDeviceTypeChange: (DeviceType) -> Unit,
     onSupplyPhaseChange: (SupplyPhase) -> Unit,
     onElectricalSourceChange: (ElectricalSource) -> Unit,
-    onManualPowerChange: (Double?) -> Unit,
+    onManualElectricalChange: (Double?, Double?, Double?, Double?) -> Unit,
     onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
     onCreateProject: (R1ProjectDraft) -> Unit,
     onReferenceCopChange: (Double) -> Unit,
@@ -150,12 +152,12 @@ fun R1AppScreen(
                     onStopRecording = onStopRecording,
                     onManualSensorChange = onManualSensorChange,
                     onCreateProject = onCreateProject,
-                    onManualPowerChange = onManualPowerChange,
+                    onManualElectricalChange = onManualElectricalChange,
                 )
                 AppTab.Schematic -> SchematicView(
                     state = state,
                     onManualSensorChange = onManualSensorChange,
-                    onManualPowerChange = onManualPowerChange,
+                    onManualElectricalChange = onManualElectricalChange,
                 )
                 AppTab.Trend -> TrendCombinedChartCard(history = state.history)
                 AppTab.Settings -> {
@@ -180,7 +182,7 @@ fun R1AppScreen(
                             ElectricalPanel(
                                 state = state,
                                 onElectricalSourceChange = onElectricalSourceChange,
-                                onManualPowerChange = onManualPowerChange,
+                                onManualElectricalChange = onManualElectricalChange,
                                 onReferenceCopChange = onReferenceCopChange,
                             )
                         }
@@ -231,7 +233,7 @@ private fun MeasurementView(
     onStopRecording: () -> Unit,
     onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
     onCreateProject: (R1ProjectDraft) -> Unit,
-    onManualPowerChange: (Double?) -> Unit,
+    onManualElectricalChange: (Double?, Double?, Double?, Double?) -> Unit,
 ) {
     // Kaavion anturitunnistetta painettaessa avautuu käsinsyöttö.
     var manualKey by remember { mutableStateOf<ManualSensorKey?>(null) }
@@ -261,11 +263,15 @@ private fun MeasurementView(
     }
 
     if (manualPowerDialog) {
-        ManualPowerDialog(
-            current = state.manualPowerKw,
+        ElectricalManualDialog(
+            powerKw = state.manualPowerKw,
+            currentA = state.manualCurrentA,
+            voltageV = state.manualVoltageV,
+            powerFactor = state.manualPowerFactor,
+            defaultVoltage = state.defaultVoltage,
             onDismiss = { manualPowerDialog = false },
-            onConfirm = { value ->
-                onManualPowerChange(value)
+            onConfirm = { power, current, voltage, factor ->
+                onManualElectricalChange(power, current, voltage, factor)
                 manualPowerDialog = false
             },
         )
@@ -313,7 +319,7 @@ private fun MeasurementView(
 private fun SchematicView(
     state: AppState,
     onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
-    onManualPowerChange: (Double?) -> Unit,
+    onManualElectricalChange: (Double?, Double?, Double?, Double?) -> Unit,
 ) {
     var manualKey by remember { mutableStateOf<ManualSensorKey?>(null) }
     var manualPowerDialog by remember { mutableStateOf(false) }
@@ -339,11 +345,15 @@ private fun SchematicView(
     }
 
     if (manualPowerDialog) {
-        ManualPowerDialog(
-            current = state.manualPowerKw,
+        ElectricalManualDialog(
+            powerKw = state.manualPowerKw,
+            currentA = state.manualCurrentA,
+            voltageV = state.manualVoltageV,
+            powerFactor = state.manualPowerFactor,
+            defaultVoltage = state.defaultVoltage,
             onDismiss = { manualPowerDialog = false },
-            onConfirm = { value ->
-                onManualPowerChange(value)
+            onConfirm = { power, current, voltage, factor ->
+                onManualElectricalChange(power, current, voltage, factor)
                 manualPowerDialog = false
             },
         )
@@ -407,48 +417,121 @@ private fun ManualValueDialog(
 }
 
 /**
- * Sähkötehon käsinsyöttö.
+ * Sähköarvojen käsinsyöttö.
  *
  * Avautuu, kun kaavion SÄHKÖ-laatikkoa painetaan ja tehoa ei ole mitattu.
+ * Sama kuin web-käyttöliittymässä: tehon voi antaa suoraan (kW) tai antaa
+ * virran, jännitteen ja tehokerroin, jolloin teho arvioidaan:
+ * P = U · I · cos φ. Käsinarvot koskevat vain tätä analyysiä: niitä ei
+ * lähetetä pilveen.
  *
- * @param current nykyinen käsilukema (kW)
+ * @param powerKw nykyinen käsilukema (kW)
+ * @param currentA nykyinen käsilukema (A)
+ * @param voltageV nykyinen käsilukema (V)
+ * @param powerFactor nykyinen käsilukema (cos φ)
+ * @param defaultVoltage vaiheen oletusjännite (V)
  * @param onDismiss sulkeminen
- * @param onConfirm arvon tallennus (null = tyhjennetään)
+ * @param onConfirm arvojen tallennus (null = tyhjennetään)
  */
 @Composable
-private fun ManualPowerDialog(
-    current: Double?,
+private fun ElectricalManualDialog(
+    powerKw: Double?,
+    currentA: Double?,
+    voltageV: Double?,
+    powerFactor: Double?,
+    defaultVoltage: Double,
     onDismiss: () -> Unit,
-    onConfirm: (Double?) -> Unit,
+    onConfirm: (Double?, Double?, Double?, Double?) -> Unit,
 ) {
-    var text by remember { mutableStateOf(current?.let { it.toString() } ?: "") }
+    var powerText by remember { mutableStateOf(powerKw?.let { fiNumber(it, 2) } ?: "") }
+    var currentText by remember { mutableStateOf(currentA?.let { fiNumber(it, 1) } ?: "") }
+    var voltageText by remember {
+        mutableStateOf(voltageV?.let { fiNumber(it, 0) } ?: fiNumber(defaultVoltage, 0))
+    }
+    var factorText by remember { mutableStateOf(powerFactor?.let { fiNumber(it, 2) } ?: "1,00") }
+
+    val parsedPower = powerText.trim().replace(',', '.').toDoubleOrNull()
+    val parsedCurrent = currentText.trim().replace(',', '.').toDoubleOrNull()
+    val parsedVoltage = voltageText.trim().replace(',', '.').toDoubleOrNull()
+    val parsedFactor = factorText.trim().replace(',', '.').toDoubleOrNull()
+    // Teho joko annetaan suoraan tai arvioidaan ampeereista.
+    val estimatedKw = parsedPower ?: if (parsedCurrent != null && parsedCurrent > 0.0) {
+        (parsedVoltage ?: defaultVoltage) * parsedCurrent * (parsedFactor ?: 1.0) / 1000.0
+    } else {
+        null
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Käsinsyöttö: sähköteho") },
+        title = { Text("Käsinsyöttö: sähköarvot") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Sähkömittarilta ei tule lukemaa. Syötä kompressorin sähköteho " +
-                        "käsin (kW). Käsinarvo koskee vain tätä analyysiä: sitä ei " +
-                        "lähetetä pilveen.",
+                    "Sähkömittarilta ei tule lukemaa. Syötä sähköteho käsin (kW) " +
+                        "tai anna virta, jännite ja tehokerroin: teho lasketaan " +
+                        "P = U × I × cos φ. Käsinarvot koskevat vain tätä " +
+                        "analyysiä: niitä ei lähetetä pilveen.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("kW") },
+                    value = powerText,
+                    onValueChange = { powerText = it },
+                    label = { Text("Sähköteho (kW)") },
                     singleLine = true,
                 )
+                OutlinedTextField(
+                    value = currentText,
+                    onValueChange = { currentText = it },
+                    label = { Text("Virta (A)") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = voltageText,
+                    onValueChange = { voltageText = it },
+                    label = { Text("Jännite (V)") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = factorText,
+                    onValueChange = { factorText = it },
+                    label = { Text("Tehokerroin (cos φ)") },
+                    singleLine = true,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { voltageText = fiNumber(R1_VOLTAGE_SINGLE_PHASE, 0) }) {
+                        Text("1 vaihe · 230 V")
+                    }
+                    TextButton(onClick = { voltageText = fiNumber(R1_VOLTAGE_THREE_PHASE, 0) }) {
+                        Text("3 vaihe · 400 V")
+                    }
+                }
+                estimatedKw?.let {
+                    Text(
+                        "Sähköteho: ${fiNumber(it, 2)} kW" +
+                            if (parsedPower == null) " (arvioitu ampeereista)" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = R1Colors.TextSecondary,
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(text.trim().replace(',', '.').toDoubleOrNull()) }) {
+            TextButton(
+                onClick = {
+                    onConfirm(
+                        parsedPower,
+                        parsedCurrent,
+                        parsedVoltage,
+                        parsedFactor,
+                    )
+                },
+            ) {
                 Text("TALLENNA")
             }
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { onConfirm(null) }) { Text("TYHJENNÄ") }
+                TextButton(onClick = { onConfirm(null, null, null, null) }) { Text("TYHJENNÄ") }
                 TextButton(onClick = onDismiss) { Text("PERUUTA") }
             }
         },
@@ -1265,7 +1348,7 @@ private fun DuctEditor(duct: AirDuct, onChange: (AirDuct) -> Unit) {
 private fun ElectricalPanel(
     state: AppState,
     onElectricalSourceChange: (ElectricalSource) -> Unit,
-    onManualPowerChange: (Double?) -> Unit,
+    onManualElectricalChange: (Double?, Double?, Double?, Double?) -> Unit,
     onReferenceCopChange: (Double) -> Unit,
 ) {
     var sourceOpen by remember { mutableStateOf(false) }
@@ -1311,7 +1394,12 @@ private fun ElectricalPanel(
                         value = manualPower,
                         onValueChange = {
                             manualPower = it
-                            onManualPowerChange(it.toDoubleOrNull())
+                            onManualElectricalChange(
+                                it.toDoubleOrNull(),
+                                state.manualCurrentA,
+                                state.manualVoltageV,
+                                state.manualPowerFactor,
+                            )
                         },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),

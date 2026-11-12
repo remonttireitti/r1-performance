@@ -500,14 +500,20 @@ fun schematicInput(state: AppState): SchematicInput {
         SchematicProbe("TXV JÄLKEEN", sensors.tExpansionOutC, SchematicAnchor.EXPANSION_OUT, ManualSensorKey.ExpansionOut, raw.tExpansionOutC != null),
     )
     val evapAir = state.deviceType != DeviceType.WaterToWater
-    // Sähkötehoa ei ole mitattu: laatikko avaa käsinsyötön painalluksella.
-    val electricalMissing = cop?.electricalPowerKw == null && state.manualPowerKw == null
+    // Sähköteho lasketaan aina, kun se on saatavilla: mitattu arvo tai
+    // käsinsyötetty teho. Sähkötehoa ei ole lainkaan: laatikko avaa
+    // käsinsyötön painalluksella.
+    val powerKw = state.effectivePowerKw
+    val electricalMissing = powerKw == null
+    // COP: kylmäaineen tilasta laskettu arvo tai lämpötehosta laskettu arvo.
+    val sideCop = if (state.heatingMode) state.condSideCop else state.sideCop
+    val effectiveCop = cop?.cop ?: sideCop
     return SchematicInput(
         fluid = state.refrigerant,
         lowPressureBarG = sensors.pLowBarG,
         highPressureBarG = sensors.pHighBarG,
-        electricalPowerW = cop?.electricalPowerKw?.times(1000.0) ?: state.manualPowerKw?.times(1000.0),
-        cop = cop?.cop,
+        electricalPowerW = powerKw?.times(1000.0),
+        cop = effectiveCop,
         coolingKw = cop?.coolingCapacityKw,
         heatingKw = state.condCapacityKw,
         probes = probes,
@@ -554,9 +560,14 @@ fun schematicInput(state: AppState): SchematicInput {
 @Composable
 fun ResultsPanel(state: AppState, modifier: Modifier = Modifier) {
     val cop = state.cop
+    // Sähköteho: mitattu tai käsinsyötetty. COP: kylmäaineen tilasta laskettu
+    // arvo tai lämpötehosta laskettu arvo.
+    val powerKw = state.effectivePowerKw
+    val sideCop = if (state.heatingMode) state.condSideCop else state.sideCop
+    val effectiveCop = cop?.cop ?: sideCop
     val rows = listOf(
-        "Sähköteho" to (cop?.electricalPowerKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
-        "COP" to (cop?.cop?.let { fiNumber(it, 2) } ?: "—"),
+        "Sähköteho" to (powerKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
+        "COP" to (effectiveCop?.let { fiNumber(it, 2) + if (cop == null) " (lämpötehosta)" else "" } ?: "—"),
         "Tulistus" to (cop?.superheatK?.let { "${fiNumber(it, 2)} K" } ?: "—"),
         "Alijäähdytys" to (cop?.subcoolingK?.let { "${fiNumber(it, 2)} K" } ?: "—"),
         "Höyrystyminen" to (cop?.evaporationTempC?.let { "${fiNumber(it, 2)} °C" } ?: "—"),
