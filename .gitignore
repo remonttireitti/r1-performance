@@ -5,6 +5,9 @@ android/legacy/build/
 android/.gradle/
 android/local.properties
 android/.kotlin/
+windows/publish/
+windows/**/bin/
+windows/**/obj/
 
 # Node
 web/node_modules/

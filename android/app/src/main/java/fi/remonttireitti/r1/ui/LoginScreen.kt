@@ -37,11 +37,40 @@ import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.ui.theme.R1Colors
 
 /**
+ * Kirjautumisnäkymä.
+ *
+ * Sovellusta käytetään vain kirjautuneena: näytteet tallentuvat
+ * bc-smartappiin ja laite liitetään yrityksen laitteeksi. Kirjautumista
+ * pyydetään siksi ennen kuin mitään muuta näytetään.
+ *
+ * @param state sovelluksen tila
+ * @param onLogin kirjautumisen käsittely
+ */
+@Composable
+fun LoginScreen(
+    state: AppState,
+    onLogin: (String, String) -> Unit,
+) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(R1Colors.Header),
+        contentAlignment = Alignment.Center,
+    ) {
+        LoginCard(
+            state = state,
+            onLogin = onLogin,
+            modifier = Modifier.width(420.dp).padding(24.dp),
+        )
+    }
+}
+
+/**
  * Kirjautumiskortti.
  *
- * Kirjautuminen ei ole mittauksen ehto: ilman tunnuksia anturit, piirikaavio
- * ja analyysi toimivat, mutta mittauksia ei lähetä bc-smartappiin. Kortti on
- * siksi mittausnäkymän yläosassa eikä koko sovelluksen edessä.
+ * Sisältää sähköposti- ja salasanakentät sekä kirjautumisnapin.
+ *
+ * @param state sovelluksen tila
+ * @param onLogin kirjautumisen käsittely
+ * @param modifier asettelu
  */
 @Composable
 fun LoginCard(
@@ -142,12 +171,11 @@ fun LoginCard(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // Kerrotaan käyttäjälle, mihin tiedot menevät ja miksi
-                // kirjautuminen kannattaa.
+                // kirjautuminen on pakollinen.
                 Text(
-                    "Mittaus toimii myös ilman kirjautumista: anturit, kaavio " +
-                        "ja analyysi toimivat paikallisesti, mutta mittauksia ei " +
-                        "tallenneta huoltohistoriaan. Kirjautumalla ne tallentuvat " +
-                        "bc-smartappiin ja näkyvät verkkosivustolla.",
+                    "Kirjaudu bc-smartappin tunnuksilla. Mittaukset tallentuvat " +
+                        "silloin yrityksen huoltohistoriaan ja näkyvät verkkosivustolla, " +
+                        "ja tämä laite liitetään yrityksen laitteeksi.",
                     style = MaterialTheme.typography.bodySmall,
                     color = R1Colors.TextSubtle,
                 )

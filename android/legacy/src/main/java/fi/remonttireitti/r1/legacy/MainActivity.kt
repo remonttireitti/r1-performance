@@ -168,7 +168,10 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------ näkymät
 
-    private lateinit var loginPanel: LinearLayout
+    private lateinit var loginGate: LinearLayout
+    private lateinit var gateStatus: TextView
+    private lateinit var tabBar: LinearLayout
+    private lateinit var contentScroll: View
     private lateinit var emailInput: EditText
     private lateinit var passwordInput: EditText
     private lateinit var loginStatus: TextView
@@ -265,7 +268,10 @@ class MainActivity : Activity() {
     }
 
     private fun bindViews() {
-        loginPanel = findViewById(R.id.loginPanel)
+        loginGate = findViewById(R.id.loginGate)
+        gateStatus = findViewById(R.id.gateStatus)
+        tabBar = findViewById(R.id.tabBar)
+        contentScroll = findViewById(R.id.contentScroll)
         emailInput = findViewById(R.id.emailInput)
         passwordInput = findViewById(R.id.passwordInput)
         loginStatus = findViewById(R.id.loginStatus)
@@ -615,7 +621,7 @@ class MainActivity : Activity() {
         deviceInfo.text = "${deviceIdentity.displayName}\n${deviceIdentity.hardwareId}"
 
         val loggedIn = hasSession()
-        loginPanel.visibility = if (loggedIn) View.GONE else View.VISIBLE
+        showLoginGate(!loggedIn)
         loginStatus.text = if (loggedIn) {
             "Kirjautuneena: ${prefs.email}"
         } else {
@@ -683,7 +689,7 @@ class MainActivity : Activity() {
                     showLoginPanel("Kirjaudu bc-smartappiin", Tone.NEUTRAL)
                 }
                 is SessionState.Active -> {
-                    loginPanel.visibility = View.GONE
+                    showLoginGate(false)
                     loginStatus.text = "Kirjautuneena: ${prefs.email}"
                     pill(loginStatus, Tone.OK)
                     refreshUserCard()
@@ -698,7 +704,7 @@ class MainActivity : Activity() {
                 is SessionState.Unreachable -> {
                     // Pilvi ei ole tavoitettavissa: kirjautuminen säilyy ja
                     // mittaus jatkuu. Synkki alkaa kun yhteys palaa.
-                    loginPanel.visibility = View.GONE
+                    showLoginGate(false)
                     loginStatus.text = "Kirjautuneena: ${prefs.email} · " +
                         "bc-smartappiin ei saada yhteyttä – synkki alkaa myöhemmin"
                     pill(loginStatus, Tone.WARN)
@@ -709,13 +715,29 @@ class MainActivity : Activity() {
     }
 
     /**
+     * Näyttää tai piilottaa kirjautumiseulan.
+     *
+     * Sovellusta käytetään vain kirjautuneena, joten kirjautumattuna
+     * välilehdet ja mittausnäkymä piilotetaan kokonaan.
+     *
+     * @param visible näytetäänkö kirjautumiseula
+     */
+    private fun showLoginGate(visible: Boolean) {
+        loginGate.visibility = if (visible) View.VISIBLE else View.GONE
+        tabBar.visibility = if (visible) View.GONE else View.VISIBLE
+        contentScroll.visibility = if (visible) View.GONE else View.VISIBLE
+    }
+
+    /**
      * Näyttää kirjautumislomakkeen selkeällä viestillä.
      *
      * @param message käyttäjälle näytettävä teksti
      * @param tone viestin väri
      */
     private fun showLoginPanel(message: String, tone: Tone = Tone.BAD) {
-        loginPanel.visibility = View.VISIBLE
+        showLoginGate(true)
+        gateStatus.text = message
+        pill(gateStatus, tone)
         loginStatus.text = message
         pill(loginStatus, tone)
         refreshUserCard()
@@ -734,7 +756,9 @@ class MainActivity : Activity() {
         heartbeatJob?.cancel()
         heartbeatJob = null
         stopMeasurement()
-        loginPanel.visibility = View.VISIBLE
+        showLoginGate(true)
+        gateStatus.text = "Kirjaudu bc-smartappiin"
+        pill(gateStatus, Tone.NEUTRAL)
         loginStatus.text = "Kirjaudu bc-smartappiin"
         pill(loginStatus, Tone.NEUTRAL)
         passwordInput.setText("")
@@ -844,13 +868,13 @@ class MainActivity : Activity() {
         val email = emailInput.text.toString().trim()
         val password = passwordInput.text.toString()
         if (email.isEmpty() || password.isEmpty()) {
-            loginStatus.text = "Anna sähköposti ja salasana"
-            pill(loginStatus, Tone.BAD)
+            gateStatus.text = "Anna sähköposti ja salasana"
+            pill(gateStatus, Tone.BAD)
             return
         }
 
-        loginStatus.text = "Kirjaudutaan..."
-        pill(loginStatus, Tone.NEUTRAL)
+        gateStatus.text = "Kirjaudutaan..."
+        pill(gateStatus, Tone.NEUTRAL)
         scope.launch {
             supabase.signIn(email, password)
                 .onSuccess { auth ->
@@ -858,7 +882,9 @@ class MainActivity : Activity() {
                     prefs.refreshToken = auth.refreshToken
                     prefs.email = email
                     passwordInput.setText("")
-                    loginStatus.text = "Kirjautuminen onnistui"
+                    gateStatus.text = "Kirjautuminen onnistui"
+                    pill(gateStatus, Tone.OK)
+                    loginStatus.text = "Kirjautuneena: $email"
                     pill(loginStatus, Tone.OK)
                     // Kirjautuminen rekisteröi laitteen aina: yritys on
                     // valinnainen, mutta ilman rekisteröintiä laitteella ei
@@ -866,7 +892,10 @@ class MainActivity : Activity() {
                     registerDevice(auth.accessToken, force = true)
                 }
                 .onFailure { error ->
-                    loginStatus.text = error.message ?: "Kirjautuminen epäonnistui"
+                    val message = error.message ?: "Kirjautuminen epäonnistui"
+                    gateStatus.text = message
+                    pill(gateStatus, Tone.BAD)
+                    loginStatus.text = message
                     pill(loginStatus, Tone.BAD)
                 }
         }
@@ -896,19 +925,22 @@ class MainActivity : Activity() {
             when {
                 result.isSuccess -> {
                     // Avain ja tunnus tallennetaan SessionManagerin kautta.
-                    loginPanel.visibility = View.GONE
+                    showLoginGate(false)
                     loginStatus.text = "Kirjautuneena: ${prefs.email}"
                     pill(loginStatus, Tone.OK)
                 }
                 // Laite on jo rekisteröity tälle käyttäjälle: mitään ei tehdä.
                 result.exceptionOrNull() is AlreadyRegisteredException -> {
-                    loginPanel.visibility = View.GONE
+                    showLoginGate(false)
                     loginStatus.text = "Kirjautuneena: ${prefs.email}"
                     pill(loginStatus, Tone.OK)
                 }
                 else -> {
-                    loginStatus.text = result.exceptionOrNull()?.message
+                    val message = result.exceptionOrNull()?.message
                         ?: "Laitteen rekisteröinti epäonnistui"
+                    gateStatus.text = message
+                    pill(gateStatus, Tone.BAD)
+                    loginStatus.text = message
                     pill(loginStatus, Tone.BAD)
                 }
             }
@@ -937,6 +969,12 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ mittaus
 
     private fun startMeasurement() {
+        // Mittausasemaa käytetään vain kirjautuneena. Ilman istuntoa
+        // mittaus ei käynnisty, jotta laite ei lähetä lukuja vieraalle.
+        if (!hasSession()) {
+            showLoginPanel("Kirjaudu bc-smartappiin ennen mittauksen aloittamista.", Tone.NEUTRAL)
+            return
+        }
         // Mittaus käynnistyy myös ilman Testo-yhteyttä: käyttäjälle näytetään
         // "ei anturidataa" -varoitus, eikä mittaus kaadu.
         measuring = true

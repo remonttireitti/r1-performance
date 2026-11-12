@@ -670,45 +670,6 @@
                     android:textSize="18sp"
                     android:textStyle="bold" />
 
-                <LinearLayout
-                    android:id="@+id/loginPanel"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingTop="8dp">
-
-                    <EditText
-                        android:id="@+id/emailInput"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:background="@drawable/r1_input"
-                        android:hint="Sähköposti"
-                        android:inputType="textEmailAddress"
-                        android:padding="10dp"
-                        android:textSize="14sp" />
-
-                    <EditText
-                        android:id="@+id/passwordInput"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:background="@drawable/r1_input"
-                        android:hint="Salasana"
-                        android:inputType="textPassword"
-                        android:padding="10dp"
-                        android:textSize="14sp" />
-
-                    <Button
-                        android:id="@+id/loginButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/r1_btn_primary"
-                        android:text="Kirjaudu bc-smartappiin"
-                        android:textColor="@color/r1_text_on_dark"
-                        android:textSize="13sp" />
-                </LinearLayout>
-
                 <TextView
                     android:id="@+id/loginStatus"
                     android:layout_width="match_parent"
@@ -1159,4 +1120,94 @@
             </LinearLayout>
         </LinearLayout>
     </ScrollView>
+
+    <!--
+        Kirjautumiseula: koko näytön levyinen taustanäkymä.
+        Mittausasemaa saa käyttää vain kirjautuneena, joten sisältö ja
+        välilehdet piilotetaan, kun kirjautumista ei ole.
+    -->
+    <LinearLayout
+        android:id="@+id/loginGate"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@color/r1_bg"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingLeft="28dp"
+        android:paddingRight="28dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/r1_card"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="R1 Mittari"
+                android:textColor="@color/r1_primary"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingBottom="6dp"
+                android:paddingTop="2dp"
+                android:text="Kirjaudu bc-smartappiin"
+                android:textColor="@color/r1_text_muted"
+                android:textSize="12sp" />
+
+            <EditText
+                android:id="@+id/emailInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/r1_input"
+                android:hint="Sähköposti"
+                android:inputType="textEmailAddress"
+                android:padding="10dp"
+                android:textSize="14sp" />
+
+            <EditText
+                android:id="@+id/passwordInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/r1_input"
+                android:hint="Salasana"
+                android:inputType="textPassword"
+                android:padding="10dp"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/loginButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/r1_btn_primary"
+                android:text="Kirjaudu bc-smartappiin"
+                android:textColor="@color/r1_text_on_dark"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/gateStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="@color/r1_text_muted"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="10dp"
+                android:text="Kirjaudu bc-smartappin tunnuksilla. Mittaukset tallentuvat yrityksen huoltohistoriaan ja laite liitetään yrityksen laitteeksi. Salasanaa ei tallenneta."
+                android:textColor="@color/r1_text_muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
 </LinearLayout>
