@@ -23,6 +23,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Kylmäpiirin kaavio koko näytöllä. -->
+        <activity
+            android:name=".R1CircuitActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:label="Kaavio"
+            android:screenOrientation="sensorLandscape" />
     </application>
 
 </manifest>

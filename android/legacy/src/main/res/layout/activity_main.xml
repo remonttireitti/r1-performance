@@ -187,6 +187,31 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <!-- Kylmäpiirin kaavio: sama piirros kuin PC-sovelluksessa. -->
+                <FrameLayout
+                    android:id="@+id/circuitContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="240dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/r1_card">
+
+                    <fi.remonttireitti.r1.legacy.R1CircuitView
+                        android:id="@+id/circuitView"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_gravity="center" />
+                </FrameLayout>
+
+                <Button
+                    android:id="@+id/circuitFullButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/r1_btn_secondary"
+                    android:text="KAAVIO KOKONAISUUDESSA"
+                    android:textColor="@color/r1_text"
+                    android:textSize="12sp" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
