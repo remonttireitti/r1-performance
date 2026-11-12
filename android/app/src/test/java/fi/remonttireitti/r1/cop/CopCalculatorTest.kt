@@ -2,6 +2,7 @@ package fi.remonttireitti.r1.cop
 
 import fi.remonttireitti.r1.compressor.Compressor
 import fi.remonttireitti.r1.compressor.En12900
+import fi.remonttireitti.r1.compressor.volumetricEfficiencyFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -78,6 +79,43 @@ class CopCalculatorTest {
         assertNotNull("COP pitää löytyä", result.cop)
         assertTrue("COP pitää olla positiivinen", result.cop!! > 0)
         assertNotNull("kylmätehon pitää löytyä", result.coolingCapacityKw)
+    }
+
+    @Test
+    fun `compressor type sets the volumetric efficiency like on the web`() {
+        assertEquals(0.90, volumetricEfficiencyFor("scroll"), 1e-9)
+        assertEquals(0.90, volumetricEfficiencyFor("rotary"), 1e-9)
+        assertEquals(0.90, volumetricEfficiencyFor("twin-rotary"), 1e-9)
+        assertEquals(0.80, volumetricEfficiencyFor("reciprocating"), 1e-9)
+        assertEquals(0.80, volumetricEfficiencyFor("screw"), 1e-9)
+        assertEquals(0.72, volumetricEfficiencyFor(null), 1e-9)
+        assertEquals(0.72, volumetricEfficiencyFor(""), 1e-9)
+    }
+
+    @Test
+    fun `compressor type changes the mass flow of a displacement estimate`() {
+        val scroll = Compressor(
+            id = "test",
+            manufacturer = "Testi",
+            model = "Scroll",
+            refrigerant = "R410A",
+            compressorType = "scroll",
+            displacementM3h = 11.7,
+        )
+        val piston = scroll.copy(compressorType = "reciprocating")
+        val unknown = scroll.copy(compressorType = null)
+        fun massFlow(compressor: Compressor) = calculator.calculate(
+            fluid = "R410A",
+            pLowBarG = 3.5,
+            pHighBarG = 29.0,
+            tSuctionC = 5.0,
+            tDischargeC = 45.0,
+            tLiquidC = 38.0,
+            setup = CopCalculator.CompressorSetup(compressor = compressor),
+            electricalPowerKw = 12.0,
+        ).massFlowKgS!!
+        assertTrue("scroll-koneen massavirran pitää olla suurempi", massFlow(scroll) > massFlow(piston))
+        assertTrue("mäntäkoneen massavirran pitää olla suurempi kuin varovainen arvio", massFlow(piston) > massFlow(unknown))
     }
 
     @Test

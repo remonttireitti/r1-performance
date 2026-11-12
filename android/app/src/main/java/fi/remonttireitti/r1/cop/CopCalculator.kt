@@ -256,8 +256,16 @@ class CopCalculator(private val properties: RefrigerantProperties) {
         // Volumetrinen hyötysuhde: lasketaan painesuhteesta. Perustuu
         // hermeettisten kompressoreiden tyypilliseen riippuvuuteen; mitattu
         // painesuhde pienentää hyötysuhdetta.
+        // Perusarvo tulee kompressorityypistä (scroll/rotaatio 0,90, mäntä/ruuvi
+        // 0,80), kun tyyppi on tiedossa. Muuten käytetään käyttäjän valintaa tai
+        // varovaisen arviota. Sama jako kuin verkkosovelluksessa.
+        val typeNote = setup.compressor?.compressorType
+            ?.let { "Kompressorityyppi $it. " }
+            ?: "Kompressorityyppiä ei ole tiedossa, joten hyötysuhde on varovainen arvio. "
+        val etaBase = setup.compressor?.takeIf { it.compressorType != null }?.volumetricEfficiency
+            ?: setup.genericVolumetricEfficiency
         val etaV = effectiveVolumetricEfficiency(
-            base = setup.genericVolumetricEfficiency,
+            base = etaBase,
             pressureRatio = pressureRatio,
         )
 
@@ -269,7 +277,8 @@ class CopCalculator(private val properties: RefrigerantProperties) {
             compressorPowerKw = null,
             source = MassFlowSource.Generic,
             warnings = warnings + "Massavirta on arvio " +
-                "(pyyhkäisytilavuus ${"%.1f".format(displacement)} m3/h, hyötysuhde ${"%.2f".format(etaV)}).",
+                "(pyyhkäisytilavuus ${"%.1f".format(displacement)} m3/h, hyötysuhde ${"%.2f".format(etaV)}). " +
+                typeNote,
         )
     }
 

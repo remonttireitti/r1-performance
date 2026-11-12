@@ -497,6 +497,21 @@ private fun projectSummary(
 ): String {
     val device = R1EquipmentType.fromValue(project.equipmentType).label
     val electrical = if (project.electricalEnabled) "sähkömittaus kyllä" else "ei sähkömittausta"
-    val comp = compressor?.let { " · ${it.displayName}" } ?: ""
+    val comp = compressor?.let { " · ${it.displayName} (${compressorTypeLabel(it.compressorType)})" } ?: ""
     return "$device · ${project.refrigerant} · $electrical$comp"
+}
+
+/**
+ * Kompressorityypin suomenkielinen nimi.
+ *
+ * Tyyppi määrää käytettävän volumetrisen hyötysuhteen, joten sen näyttäminen
+ * kertoo käyttäjälle suoraan, mitä arvoa massavirran arviointi käyttää.
+ */
+private fun compressorTypeLabel(type: String?): String = when (type) {
+    "rotary" -> "rotaatio"
+    "twin-rotary" -> "kaksoisrotaatio"
+    "scroll" -> "scroll"
+    "reciprocating" -> "mäntä"
+    "screw" -> "ruuvi"
+    else -> "tyyppi ei tiedossa"
 }

@@ -6,11 +6,48 @@ public sealed class Compressor {
     public string Manufacturer {get;set;}="";
     public string Model {get;set;}="";
     public string Refrigerant {get;set;}="R410A";
+    /// <summary>Kompressorin tyyppi: rotary, twin-rotary, scroll, reciprocating tai screw.</summary>
+    public string Type {get;set;}="";
     public double? DisplacementM3h {get;set;}
-    public double VolumetricEfficiency {get;set;}=.72;
+    /// <summary>
+    /// Volumetrinen hyötysuhde kompressorityypin mukaan.
+    ///
+    /// Sama jako kuin verkkosovelluksessa: scroll- ja rotaatiokoneille 0,90 ja
+    /// mäntä- ja ruuvikoneille 0,80. Jos tyyppiä ei tiedetä, käytetään
+    /// varovainen arvio.
+    /// </summary>
+    public double VolumetricEfficiency=>CompressorTypes.VolumetricEfficiency(Type);
     public double[]? MassFlowCoefficients {get;set;}
     public double[]? PowerCoefficients {get;set;}
     public double[]? CapacityCoefficients {get;set;}
+}
+/// <summary>
+/// Kompressorityypin mukainen volumetrinen hyötysuhde.
+///
+/// Sama jaottelu kuin verkkosovelluksessa ja Android-sovelluksessa, jotta
+/// massavirta on kaikilla alustoilla sama.
+/// </summary>
+public static class CompressorTypes {
+    /// <summary>Scroll- ja rotaatiokoneiden volumetrinen hyötysuhde.</summary>
+    public const double VolumetricEfficiencyScroll=.90;
+    /// <summary>Mäntä- ja ruuvikoneiden volumetrinen hyötysuhde.</summary>
+    public const double VolumetricEfficiencyPistonScrew=.80;
+    /// <summary>Varovainen arvio, kun kompressorityyppiä ei tiedetä.</summary>
+    public const double VolumetricEfficiencyUnknown=.72;
+    /// <summary>Käyttäjän valinnat PC:n paikallisissa asetuksissa.</summary>
+    public static readonly (string Value,string Label)[] Choices={
+        ("scroll","Scroll tai rotaatio (hyötysuhde 0,90)"),
+        ("reciprocating","Mäntä tai ruuvi (hyötysuhde 0,80)"),
+        ("","Ei tiedetä (varovainen arvio 0,72)")};
+    /// <summary>Volumetrinen hyötysuhde kompressorityypin mukaan.</summary>
+    public static double VolumetricEfficiency(string? type)=>type switch {
+        "rotary" or "twin-rotary" or "scroll"=>VolumetricEfficiencyScroll,
+        "reciprocating" or "screw"=>VolumetricEfficiencyPistonScrew,
+        _=>VolumetricEfficiencyUnknown};
+    /// <summary>Kompressorityypin suomenkielinen nimi.</summary>
+    public static string Label(string? type)=>type switch {
+        "rotary"=>"Rotaatio","twin-rotary"=>"Kaksoisrotaatio","scroll"=>"Scroll",
+        "reciprocating"=>"Mäntä","screw"=>"Ruuvi",_=>"ei tiedetä"};
 }
 public sealed class Thermo {
     private readonly JsonDocument tables;

@@ -24,6 +24,13 @@ data class Compressor(
     val manufacturer: String,
     val model: String,
     val refrigerant: String,
+    /**
+     * Kompressorin tyyppi: rotary, twin-rotary, scroll, reciprocating tai screw.
+     *
+     * Katalogi täyttää kentän aina. Paikallisesti syötetyssä kompressorissa
+     * tyyppi voi puuttua, jolloin käytetään varovainen arvio.
+     */
+    val compressorType: String? = null,
     /** Pyyhkäisytilavuus (m3/h). */
     val displacementM3h: Double? = null,
     /** Nimellismassavirta (kg/h) standard oloissa. */
@@ -45,7 +52,42 @@ data class Compressor(
             !capacityCoefficients.isNullOrEmpty() &&
             !massFlowCoefficients.isNullOrEmpty()
 
+    /**
+     * Volumetrinen hyötysuhde kompressorityypin mukaan.
+     *
+     * Sama jako kuin verkkosovelluksessa: scroll- ja rotaatiokoneille 0,90 ja
+     * mäntä- ja ruuvikoneille 0,80. Jos tyyppiä ei tiedetä, käytetään
+     * varovainen arvio.
+     */
+    val volumetricEfficiency: Double
+        get() = volumetricEfficiencyFor(compressorType)
+
     val displayName: String get() = "$manufacturer $model"
+}
+
+/** Scroll- ja rotaatiokoneiden volumetrinen hyötysuhde. */
+const val VOLUMETRIC_EFFICIENCY_SCROLL = 0.90
+
+/** Mäntä- ja ruuvikoneiden volumetrinen hyötysuhde. */
+const val VOLUMETRIC_EFFICIENCY_PISTON_SCREW = 0.80
+
+/**
+ * Varovainen arvio, kun kompressorityyppiä ei tiedetä.
+ *
+ * Pienempi arvo ei yliarvioi massavirtaa. Käyttäjältä kysytään tyyppi, jolloin
+ * arvo voidaan korjata oikeaan luokkaan kuuluvaksi.
+ */
+const val VOLUMETRIC_EFFICIENCY_UNKNOWN = 0.72
+
+/**
+ * Volumetrinen hyötysuhde kompressorityypin mukaan.
+ *
+ * @param compressorType tyyppi (rotary, twin-rotary, scroll, reciprocating, screw)
+ */
+fun volumetricEfficiencyFor(compressorType: String?): Double = when (compressorType) {
+    "rotary", "twin-rotary", "scroll" -> VOLUMETRIC_EFFICIENCY_SCROLL
+    "reciprocating", "screw" -> VOLUMETRIC_EFFICIENCY_PISTON_SCREW
+    else -> VOLUMETRIC_EFFICIENCY_UNKNOWN
 }
 
 @Serializable

@@ -25,7 +25,7 @@ public sealed class Station : Notify, IDisposable {
     public string EffectiveFluid=>HasProject?SelectedProjectConfiguration?.Fluid??"":Fluid;
     public Compressor EffectiveCompressor=>HasProject?SelectedProjectConfiguration?.Compressor??new Compressor{Refrigerant=""}:Settings.Compressor;
     public bool EffectiveThreePhase=>IsThreePhase;
-    public string ProjectSettingsSummary=>SelectedProjectConfiguration is {} p ? $"{p.Name} · {p.Fluid} · {(p.SupplyPhase is {} phase ? phase+" vaihetta" : "syöttöä ei ole asetettu webissä")}\nKompressori: {(string.IsNullOrWhiteSpace(p.Compressor.Manufacturer)?"ei tietoa projektissa":p.Compressor.Manufacturer+" "+p.Compressor.Model)}\nPyyhkäisytilavuus: {(p.Compressor.DisplacementM3h is {} displacement ? displacement.ToString("0.###",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" m³/h" : "ei tietoa projektissa")}\nPiiri: {p.Nodes.Count} komponenttia · asetusten lähde bc-smartapp" : HasProject?"Projektin asetuksia ladataan. Paikallisia arvoja ei käytetä projektin sijasta.":"Ei valittua projektia. Alla olevat paikalliset vara-asetukset ovat käytössä.";
+    public string ProjectSettingsSummary=>SelectedProjectConfiguration is {} p ? $"{p.Name} · {p.Fluid} · {(p.SupplyPhase is {} phase ? phase+" vaihetta" : "syöttöä ei ole asetettu webissä")}\nKompressori: {(string.IsNullOrWhiteSpace(p.Compressor.Manufacturer)?"ei tietoa projektissa":p.Compressor.Manufacturer+" "+p.Compressor.Model)} · tyyppi {CompressorTypes.Label(p.Compressor.Type)}\nPyyhkäisytilavuus: {(p.Compressor.DisplacementM3h is {} displacement ? displacement.ToString("0.###",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" m³/h" : "ei tietoa projektissa")}\nPiiri: {p.Nodes.Count} komponenttia · asetusten lähde bc-smartapp" : HasProject?"Projektin asetuksia ladataan. Paikallisia arvoja ei käytetä projektin sijasta.":"Ei valittua projektia. Alla olevat paikalliset vara-asetukset ovat käytössä.";
     public string SchematicSummary=>SelectedProjectConfiguration is {} p ? p.Name+" · "+p.Fluid : "Paikallinen mittaus · "+Fluid;
     /// Mitataanko lämmitystoimintoa. ILP:ssä (ilmalämpöpumppu) lämmityksessä
     /// lämpöteho mitataan lauhduttimen puolelta.
@@ -174,7 +174,22 @@ public sealed class Station : Notify, IDisposable {
     public string Manufacturer {get=>Settings.Compressor.Manufacturer;set{Settings.Compressor.Manufacturer=value;Save();Refresh();}}
     public string Model {get=>Settings.Compressor.Model;set{Settings.Compressor.Model=value;Save();Refresh();}}
     public string Displacement {get=>Settings.Compressor.DisplacementM3h?.ToString(System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))??"";set{Settings.Compressor.DisplacementM3h=SensorRow.ParseNumber(value);Save();Refresh();}}
-    public string Efficiency {get=>Settings.Compressor.VolumetricEfficiency.ToString("0.00",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"));set{var n=SensorRow.ParseNumber(value);if(n is >=.30 and <=.98){Settings.Compressor.VolumetricEfficiency=n.Value;Save();}else Message="Hyötysuhteen tulee olla 0,30–0,98.";Refresh();}}
+    /// <summary>Paikallisen kompressorin tyypin valinnat.</summary>
+    public string[] CompressorTypeChoices=>CompressorTypes.Choices.Select(c=>c.Label).ToArray();
+    /// <summary>Valittu kompressorityyppi valikon tekstinä.</summary>
+    public string CompressorTypeChoice{
+        get{
+            var index=Array.FindIndex(CompressorTypes.Choices,c=>c.Value==Settings.Compressor.Type);
+            return CompressorTypeChoices[index<0?CompressorTypes.Choices.Length-1:index];
+        }
+        set{
+            var index=Array.IndexOf(CompressorTypeChoices,value);
+            if(index<0)return;
+            Settings.Compressor.Type=CompressorTypes.Choices[index].Value;Save();Refresh();
+        }
+    }
+    /// <summary>Käytössä oleva volumetrinen hyötysuhde ja kompressorityyppi.</summary>
+    public string VolumetricEfficiencyLabel=>Settings.Compressor.VolumetricEfficiency.ToString("0.00",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" · "+CompressorTypes.Label(Settings.Compressor.Type);
     public bool Paused=>paused;
     public bool IsPaired=>!string.IsNullOrWhiteSpace(secrets.DeviceKey);
     public bool HasSourceData=>HasFreshSource;
@@ -529,11 +544,12 @@ public sealed class Station : Notify, IDisposable {
         var modelId=configuration.CompressorModelId;
         if(string.IsNullOrWhiteSpace(modelId))return;
         try {
-            var rows=await cloud.Request(HttpMethod.Get,"/rest/v1/compressor_models?id=eq."+Uri.EscapeDataString(modelId)+"&select=id,model,refrigerants,displacement_m3h_50hz,displacement_cm3_rev,polynomials,compressor_manufacturers(name)&limit=1",token:token,ct:life.Token);
+            var rows=await cloud.Request(HttpMethod.Get,"/rest/v1/compressor_models?id=eq."+Uri.EscapeDataString(modelId)+"&select=id,model,refrigerants,displacement_m3h_50hz,displacement_cm3_rev,polynomials,compressor_type,compressor_manufacturers(name)&limit=1",token:token,ct:life.Token);
             if(rows.GetArrayLength()!=1)return;
             var row=rows[0];
             var manufacturer=row.TryGetProperty("compressor_manufacturers",out var maker)&&maker.ValueKind==JsonValueKind.Object&&maker.TryGetProperty("name",out var makerName)?makerName.ToString():"";
             var model=row.TryGetProperty("model",out var modelValue)?modelValue.ToString():"";
+            var compressorType=row.TryGetProperty("compressor_type",out var typeValue)&&typeValue.ValueKind==JsonValueKind.String?typeValue.ToString():"";
             double? displacement=row.TryGetProperty("displacement_m3h_50hz",out var volume)&&volume.ValueKind==JsonValueKind.Number?volume.GetDouble():null;
             if(displacement==null&&row.TryGetProperty("displacement_cm3_rev",out var perRevolution)&&perRevolution.ValueKind==JsonValueKind.Number)displacement=perRevolution.GetDouble()*2900.0*60.0/1_000_000.0;
             JsonElement? polynomials=row.TryGetProperty("polynomials",out var list)&&list.ValueKind==JsonValueKind.Array?list:null;
@@ -541,6 +557,7 @@ public sealed class Station : Notify, IDisposable {
                 Manufacturer=manufacturer,
                 Model=model,
                 Refrigerant=configuration.Fluid,
+                Type=compressorType,
                 DisplacementM3h=displacement,
                 MassFlowCoefficients=PolynomialCoefficients(polynomials,"mass_flow"),
                 PowerCoefficients=PolynomialCoefficients(polynomials,"power"),

@@ -288,6 +288,26 @@ Test("Superheated enthalpy is interpolated inside the table and null outside",()
     Assert(thermo.SuperheatedEnthalpy("R410A",0.1,10.0)==null);
     Assert(thermo.SuperheatedEnthalpy("Tuntematon",10.0,10.0)==null);
 });
+Test("Volumetric efficiency follows the compressor type like on the web",()=>{
+    Near(CompressorTypes.VolumetricEfficiency("scroll"),.90);
+    Near(CompressorTypes.VolumetricEfficiency("rotary"),.90);
+    Near(CompressorTypes.VolumetricEfficiency("twin-rotary"),.90);
+    Near(CompressorTypes.VolumetricEfficiency("reciprocating"),.80);
+    Near(CompressorTypes.VolumetricEfficiency("screw"),.80);
+    Near(CompressorTypes.VolumetricEfficiency(""),CompressorTypes.VolumetricEfficiencyUnknown);
+    Near(CompressorTypes.VolumetricEfficiency(null),CompressorTypes.VolumetricEfficiencyUnknown);
+    Near(new Compressor{Type="scroll"}.VolumetricEfficiency,.90);
+});
+Test("Compressor type changes the displacement based mass flow",()=>{
+    var s=new Dictionary<string,double?> { ["LowPressure"]=7,["HighPressure"]=25,["SuctionTemperature"]=15,["DischargeTemperature"]=80,["LiquidTemperature"]=35};
+    var thermo=new Thermo();
+    var scroll=thermo.Calculate("R410A",s,2,new(){Manufacturer="Test",Model="Scroll",Type="scroll",DisplacementM3h=10},out _);
+    var piston=thermo.Calculate("R410A",s,2,new(){Manufacturer="Test",Model="Manta",Type="reciprocating",DisplacementM3h=10},out _);
+    var unknown=thermo.Calculate("R410A",s,2,new(){Manufacturer="Test",Model="Tuntematon",DisplacementM3h=10},out _);
+    Near(scroll["mass_flow_kg_s"]!.Value/piston["mass_flow_kg_s"]!.Value,1.1266,.001);
+    Assert(scroll["mass_flow_kg_s"]!.Value>piston["mass_flow_kg_s"]!.Value);
+    Assert(piston["mass_flow_kg_s"]!.Value>unknown["mass_flow_kg_s"]!.Value);
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

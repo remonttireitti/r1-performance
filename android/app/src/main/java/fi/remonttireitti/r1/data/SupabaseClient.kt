@@ -576,7 +576,8 @@ class SupabaseClient(
                     method = "GET",
                     path = "/rest/v1/compressor_models" +
                         "?select=id,model,refrigerants,displacement_m3h_50hz,displacement_cm3_rev," +
-                        "rating_evap_c,rating_cond_c,polynomials,compressor_manufacturers(name)" +
+                        "rating_evap_c,rating_cond_c,polynomials,compressor_type," +
+                        "compressor_manufacturers(name)" +
                         "&order=model",
                     headers = authHeaders(accessToken),
                 )
@@ -597,6 +598,7 @@ class SupabaseClient(
                         manufacturer = manufacturer,
                         model = model,
                         refrigerant = refrigerants.firstOrNull() ?: "R410A",
+                        compressorType = obj["compressor_type"]?.jsonPrimitive?.contentOrNull,
                         displacementM3h = obj["displacement_m3h_50hz"]?.jsonPrimitive?.doubleOrNull
                             ?: obj["displacement_cm3_rev"]?.jsonPrimitive?.doubleOrNull
                                 ?.let { it * COMPRESSOR_NOMINAL_RPM_50HZ * 60.0 / 1_000_000.0 },
