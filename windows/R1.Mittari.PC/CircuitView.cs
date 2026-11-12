@@ -124,7 +124,9 @@ public sealed class CircuitView : FrameworkElement {
     private void HydronicBand(DrawingContext dc,List<HydronicCircuit> circuits,double baseY) {
         foreach(var circuit in circuits) {
             dc.DrawRoundedRectangle(Band,null,new(0,baseY+circuit.BandTop,circuit.Width,circuit.BandHeight),10,10);
-            Text(dc,circuit.Title,circuit.TitleX,baseY+circuit.Top,10,Ink,false,true);
+            // Otsikko keskitetään niin, että se ei katkea vasemman reunan
+            // yli (sama sijainti kuin mobilisovelluksessa).
+            Text(dc,circuit.Title,circuit.TitleX+circuit.Title.Length*3.2,baseY+circuit.Top,10,Ink,false,true);
             TextLeft(dc,circuit.Medium,circuit.TitleX+circuit.Title.Length*6.4+10,baseY+circuit.Top,9,Muted);
             var supply=circuit.Symbols.Where(s=>s.Line=="supply").ToList();
             var returned=circuit.Symbols.Where(s=>s.Line=="return").ToList();
