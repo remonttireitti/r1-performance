@@ -431,8 +431,8 @@ object AssessmentEngine {
         }
         return "Lähestymislämpötila on pieni (${deltaText(shown)} K): yhden asteen mittausvirhe " +
             "$impact itse lämpötilaeroon nähden, joten mitattua lämpötehoa ei voi pitää " +
-            "luotettavana. Varmista antureiden eristäminen, asennus pistemittauksena putken " +
-            "sisällä ja painemittauksen tarkkuus."
+            "luotettavana. Varmista antureiden eristäminen, asennus lämpötahnalla ja " +
+            "eristyksellä putken pinnalle sekä painemittauksen tarkkuus."
     }
 
     /**
@@ -449,7 +449,7 @@ object AssessmentEngine {
         val percent = roundPercent(100.0 / shown).coerceIn(1, 9999)
         return "Lämpötilaero on pieni (${deltaText(shown)} K): yhden asteen mittausvirhe muuttaa " +
             "lämpötehoa noin $percent %:lla. Varmista antureiden eristäminen ja asennus " +
-            "pistemittauksena putken sisällä."
+            "lämpötahnalla ja eristyksellä putken pinnalle."
     }
 
     /**

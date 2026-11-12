@@ -143,8 +143,8 @@ class PerformanceAnalysisTest {
         assertEquals(
             "Lähestymislämpötila on pieni (2,0 K): yhden asteen mittausvirhe on noin 50 % " +
                 "itse lämpötilaeroon nähden, joten mitattua lämpötehoa ei voi pitää " +
-                "luotettavana. Varmista antureiden eristäminen, asennus pistemittauksena " +
-                "putken sisällä ja painemittauksen tarkkuus.",
+                "luotettavana. Varmista antureiden eristäminen, asennus lämpötahnalla ja " +
+                "eristyksellä putken pinnalle sekä painemittauksen tarkkuus.",
             warning.explanation,
         )
     }
@@ -167,8 +167,8 @@ class PerformanceAnalysisTest {
         assertEquals(
             "Lähestymislämpötila on pieni (0,16 K): yhden asteen mittausvirhe on noin " +
                 "6-kertainen itse lämpötilaeroon nähden, joten mitattua lämpötehoa ei voi " +
-                "pitää luotettavana. Varmista antureiden eristäminen, asennus pistemittauksena " +
-                "putken sisällä ja painemittauksen tarkkuus.",
+                "pitää luotettavana. Varmista antureiden eristäminen, asennus lämpötahnalla ja " +
+                "eristyksellä putken pinnalle sekä painemittauksen tarkkuus.",
             warning.explanation,
         )
     }
@@ -191,8 +191,8 @@ class PerformanceAnalysisTest {
         assertEquals(AssessmentLevel.Warning, warning.level)
         assertEquals(
             "Lämpötilaero on pieni (0,16 K): yhden asteen mittausvirhe muuttaa lämpötehoa " +
-                "noin 625 %:lla. Varmista antureiden eristäminen ja asennus pistemittauksena " +
-                "putken sisällä.",
+                "noin 625 %:lla. Varmista antureiden eristäminen ja asennus lämpötahnalla ja " +
+                "eristyksellä putken pinnalle.",
             warning.explanation,
         )
     }

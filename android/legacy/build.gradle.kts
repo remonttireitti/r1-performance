@@ -20,8 +20,8 @@ android {
         applicationId = "fi.remonttireitti.r1.legacy"
         minSdk = 19
         targetSdk = 28
-        versionCode = 19
-        versionName = "1.0.19"
+        versionCode = 20
+        versionName = "1.0.20"
 
         buildConfigField("String", "SUPABASE_URL", "\"${project.findProperty("SUPABASE_URL") ?: "https://qvqmemeexberatbqxivw.supabase.co"}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${project.findProperty("SUPABASE_ANON_KEY") ?: "sb_publishable_Ljypp6-QPEgUWYpgeTEt_g_VeMh_HlD"}\"")

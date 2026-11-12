@@ -68,7 +68,7 @@ public sealed class AssessmentEngine {
             : "on noin "+RoundPercent(100.0/shown)+" %";
         return "Lähestymislämpötila on pieni ("+DeltaText(shown)+" K): yhden asteen mittausvirhe "
             +impact+" itse lämpötilaeroon nähden, joten mitattua lämpötehoa ei voi pitää luotettavana. "
-            +"Varmista antureiden eristäminen, asennus pistemittauksena putken sisällä ja painemittauksen tarkkuus.";
+            +"Varmista antureiden eristäminen, asennus lämpötahnalla ja eristyksellä putken pinnalle sekä painemittauksen tarkkuus.";
     }
 
     /// <summary>
@@ -83,7 +83,7 @@ public sealed class AssessmentEngine {
         var percent=Math.Clamp(RoundPercent(100.0/shown),1,9999);
         return "Lämpötilaero on pieni ("+DeltaText(shown)+" K): yhden asteen mittausvirhe muuttaa "
             +"lämpötehoa noin "+percent+" %:lla. Varmista antureiden eristäminen ja asennus "
-            +"pistemittauksena putken sisällä.";
+            +"lämpötahnalla ja eristyksellä putken pinnalle.";
     }
 
     /// <summary>
