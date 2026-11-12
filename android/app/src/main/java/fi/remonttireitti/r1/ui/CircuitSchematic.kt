@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -308,6 +309,7 @@ fun CircuitSchematic(
     modifier: Modifier = Modifier,
     fill: Boolean = false,
     scope: SchematicScope = SchematicScope.All,
+    portrait: Boolean = false,
     showZoomControls: Boolean = false,
     onProbeTap: (ManualSensorKey) -> Unit = {},
     onElectricalTap: () -> Unit = {},
@@ -325,83 +327,91 @@ fun CircuitSchematic(
     }
     val totalWidth = scene.maxX - scene.minX
     val height = scene.height
-    val boxModifier = if (fill) {
-        modifier.fillMaxSize()
-    } else {
-        modifier.fillMaxWidth().aspectRatio(totalWidth.toFloat() / height.toFloat())
+    val sceneAspect = totalWidth.toFloat() / height.toFloat()
+    // Pystytyssä tabletilla piirros täyttää sivun leveyden, jolloin se on
+    // selvästi luettavissa ja sivua vieritetään tarvittaessa. Vaakassa
+    // näkymä mahtuu kokonaan näytölle.
+    val boxModifier = when {
+        portrait -> Modifier.fillMaxWidth().aspectRatio(sceneAspect)
+        fill -> Modifier.fillMaxSize()
+        else -> Modifier.fillMaxWidth().aspectRatio(sceneAspect)
     }
-    Box(modifier = boxModifier) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                // Pan on käytössä vain suurennuksessa: muuten sormenveto jää
-                // vanhempien vierityskestien käyttöön.
-                .then(
-                    if (zoom > MinZoom) {
-                        Modifier.pointerInput(Unit) {
-                            detectDragGestures { _, dragAmount ->
-                                pan += dragAmount
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(modifier = boxModifier) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // Pan on käytössä vain suurennuksessa: muuten sormenveto jää
+                    // vanhempien vierityskestien käyttöön.
+                    .then(
+                        if (zoom > MinZoom) {
+                            Modifier.pointerInput(Unit) {
+                                detectDragGestures { _, dragAmount ->
+                                    pan += dragAmount
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .pointerInput(
+                        scene,
+                        input.probes,
+                        input.electricalMissing,
+                        input.electricalCurrentA,
+                        input.electricalPhaseEstimate,
+                    ) {
+                        detectTapGestures { offset ->
+                            val scale = minOf(size.width / totalWidth.toFloat(), size.height / height.toFloat()) * zoom
+                            if (scale <= 0f) return@detectTapGestures
+                            val dx = (size.width - totalWidth * scale) / 2f + pan.x
+                            val dy = (size.height - height * scale) / 2f + pan.y
+                            val x = (offset.x - dx) / scale + scene.minX
+                            val y = (offset.y - dy) / scale
+                            // Kylmäainepiirin tunnisteet ja sähkölaatikko eivät ole
+                            // lämmitys- eikä kerunäkymässä käytössä.
+                            if (!scene.showRefrigerant) return@detectTapGestures
+                            val hit = input.probes.hitProbe(x, y)
+                            if (hit != null) {
+                                hit.manualKey?.let { currentProbeTap(it) }
+                                return@detectTapGestures
+                            }
+                            // Sähkölaatikon painallus avaa sähkötehon käsinsyötön.
+                            if (input.electricalMissing) {
+                                val (left, top, boxWidth) = electricalRect()
+                                val boxHeight = if (input.electricalCurrentA != null || input.electricalPhaseEstimate) 104.0 else 92.0
+                                val rect = Rect(left.toFloat(), top.toFloat(), (left + boxWidth).toFloat(), (top + boxHeight).toFloat())
+                                if (rect.contains(Offset(x.toFloat(), y.toFloat()))) currentElectricalTap()
                             }
                         }
-                    } else {
-                        Modifier
                     },
-                )
-                .pointerInput(
-                    scene,
-                    input.probes,
-                    input.electricalMissing,
-                    input.electricalCurrentA,
-                    input.electricalPhaseEstimate,
-                ) {
-                    detectTapGestures { offset ->
-                        val scale = minOf(size.width / totalWidth.toFloat(), size.height / height.toFloat()) * zoom
-                        if (scale <= 0f) return@detectTapGestures
-                        val dx = (size.width - totalWidth * scale) / 2f + pan.x
-                        val dy = (size.height - height * scale) / 2f + pan.y
-                        val x = (offset.x - dx) / scale + scene.minX
-                        val y = (offset.y - dy) / scale
-                        // Kylmäainepiirin tunnisteet ja sähkölaatikko eivät ole
-                        // lämmitys- eikä kerunäkymässä käytössä.
-                        if (!scene.showRefrigerant) return@detectTapGestures
-                        val hit = input.probes.hitProbe(x, y)
-                        if (hit != null) {
-                            hit.manualKey?.let { currentProbeTap(it) }
-                            return@detectTapGestures
-                        }
-                        // Sähkölaatikon painallus avaa sähkötehon käsinsyötön.
-                        if (input.electricalMissing) {
-                            val (left, top, boxWidth) = electricalRect()
-                            val boxHeight = if (input.electricalCurrentA != null || input.electricalPhaseEstimate) 104.0 else 92.0
-                            val rect = Rect(left.toFloat(), top.toFloat(), (left + boxWidth).toFloat(), (top + boxHeight).toFloat())
-                            if (rect.contains(Offset(x.toFloat(), y.toFloat()))) currentElectricalTap()
-                        }
-                    }
-                },
-        ) {
-            // Tausta täyttää koko canvasta myös suurennuksessa.
-            drawRect(color = Background)
-            val fit = minOf(size.width / totalWidth.toFloat(), size.height / height.toFloat())
-            if (fit <= 0f) return@Canvas
-            val scale = fit * zoom
-            val dx = (size.width - totalWidth * scale) / 2f + pan.x
-            val dy = (size.height - height * scale) / 2f + pan.y
-            drawContext.canvas.save()
-            drawContext.canvas.translate(dx.toFloat(), dy.toFloat())
-            drawContext.canvas.scale(scale, scale)
-            drawContext.canvas.translate((-scene.minX).toFloat(), 0f)
-            if (scene.showRefrigerant) {
-                drawSchematic(input, scene.anchored)
+            ) {
+                // Tausta täyttää koko canvasta myös suurennuksessa.
+                drawRect(color = Background)
+                val fit = minOf(size.width / totalWidth.toFloat(), size.height / height.toFloat())
+                if (fit <= 0f) return@Canvas
+                val scale = fit * zoom
+                val dx = (size.width - totalWidth * scale) / 2f + pan.x
+                val dy = (size.height - height * scale) / 2f + pan.y
+                drawContext.canvas.save()
+                drawContext.canvas.translate(dx.toFloat(), dy.toFloat())
+                drawContext.canvas.scale(scale, scale)
+                drawContext.canvas.translate((-scene.minX).toFloat(), 0f)
+                if (scene.showRefrigerant) {
+                    drawSchematic(input, scene.anchored)
+                }
+                scene.anchored?.let { drawAnchoredHydronic(it, input) }
+                drawContext.canvas.restore()
             }
-            scene.anchored?.let { drawAnchoredHydronic(it, input) }
-            drawContext.canvas.restore()
         }
+        // Zoomausnapit ovat piirroksen vieressä, jotta ne löytyvät myös
+        // pystytyssä näkymässä, jossa piirros on sivun levyinen.
         if (showZoomControls) {
             Row(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SchematicControl("−") { zoom = (zoom - ZoomStep).coerceAtLeast(MinZoom) }

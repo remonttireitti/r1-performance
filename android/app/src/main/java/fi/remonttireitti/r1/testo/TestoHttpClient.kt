@@ -480,14 +480,22 @@ class TestoHttpClient(
     private fun acquireMulticastLock(): WifiManager.MulticastLock? {
         val wifiManager = context.applicationContext
             .getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        val lock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             wifiManager.createMulticastLock("testo-discovery")
         } else {
             @Suppress("DEPRECATION")
             wifiManager.createMulticastLock("testo-discovery")
-        }.apply {
-            setReferenceCounted(true)
-            acquire()
+        }
+        lock.setReferenceCounted(true)
+        // Lukon hankinta epäonnistuu joillakin laitteilla ilman
+        // CHANGE_WIFI_MULTICAST_STATE-lupaa. Discovery ei toimi silloin,
+        // mutta sovellus ei saa kaatua: anturit voidaan silti osoittaa
+        // käsin Testo Smartin osoitteella.
+        return try {
+            lock.acquire()
+            lock
+        } catch (e: SecurityException) {
+            null
         }
     }
 

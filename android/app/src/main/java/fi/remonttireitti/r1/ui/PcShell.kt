@@ -34,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -432,6 +435,7 @@ fun SettingsTabStrip(selected: SettingsTab, onSelect: (SettingsTab) -> Unit) {
 /** Välilehkipainike. */
 @Composable
 private fun TabButton(label: String, active: Boolean, onClick: () -> Unit) {
+    val underline = if (active) R1Colors.Primary else Color.Transparent
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
@@ -439,18 +443,21 @@ private fun TabButton(label: String, active: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
+        // Alleviiva piirretään tekstin alle: se on yhtä leveä kuin teksti,
+        // jotta välilehdet eivät vie koko rivin leveyttä.
         Text(
             label,
             style = MaterialTheme.typography.labelLarge,
             color = if (active) R1Colors.PrimaryText else R1Colors.TextMuted,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(if (active) R1Colors.Primary else Color.Transparent),
+            modifier = Modifier.drawBehind {
+                val thickness = 2.dp.toPx()
+                drawRect(
+                    color = underline,
+                    topLeft = Offset(0f, size.height - thickness),
+                    size = Size(size.width, thickness),
+                )
+            },
         )
     }
 }
@@ -525,6 +532,7 @@ fun SchematicPanel(
     modifier: Modifier = Modifier,
     scope: SchematicScope = SchematicScope.All,
     fill: Boolean = false,
+    portrait: Boolean = false,
     onProbeTap: (ManualSensorKey) -> Unit = {},
     onElectricalTap: () -> Unit = {},
 ) {
@@ -548,6 +556,7 @@ fun SchematicPanel(
                 input = schematicInput(state),
                 fill = fill,
                 scope = scope,
+                portrait = portrait,
                 showZoomControls = fill,
                 onProbeTap = onProbeTap,
                 onElectricalTap = onElectricalTap,
@@ -624,6 +633,7 @@ fun SchematicScopeStrip(
 /** Piirikohtaisen valikon painike. */
 @Composable
 private fun ScopeButton(label: String, active: Boolean, onClick: () -> Unit) {
+    val underline = if (active) R1Colors.Primary else Color.Transparent
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
@@ -631,18 +641,21 @@ private fun ScopeButton(label: String, active: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
+        // Alleviiva piirretään tekstin alle: se on yhtä leveä kuin teksti,
+        // jotta napit eivät vie koko rivin leveyttä.
         Text(
             label,
             style = MaterialTheme.typography.labelLarge,
             color = if (active) R1Colors.PrimaryText else R1Colors.TextMuted,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(if (active) R1Colors.Primary else Color.Transparent),
+            modifier = Modifier.drawBehind {
+                val thickness = 2.dp.toPx()
+                drawRect(
+                    color = underline,
+                    topLeft = Offset(0f, size.height - thickness),
+                    size = Size(size.width, thickness),
+                )
+            },
         )
     }
 }

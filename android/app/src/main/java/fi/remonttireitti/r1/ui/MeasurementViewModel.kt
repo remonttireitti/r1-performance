@@ -408,25 +408,6 @@ class MeasurementViewModel(
     /** Mittausmoottori (laskenta ja näytteen muodostus). */
     val engine = MeasurementEngine(CopCalculator(properties))
 
-    init {
-        // Piirikaavion mittarit näyttävät kyllästyslämpö paineelle, kuten
-        // PC-sovelluksessa.
-        _state.value = _state.value.copy(
-            saturationAtGauge = { barGauge, high ->
-                runCatching {
-                    properties.saturationTemperature(
-                        _state.value.refrigerant.ifBlank { "R410A" },
-                        barGauge + 1.01325,
-                        bubble = high,
-                    )
-                }.getOrNull()
-            },
-            // Edellisellä käyttökerralla tallentuneet näytteet näytetään
-            // heti: ne lähetetään, kun yhteys palvelimeen palautuu.
-            pendingUpload = offlineQueue.count(),
-        )
-    }
-
     private var syncJob: Job? = null
     private var sensorJob: Job? = null
     private var historyJob: Job? = null
@@ -440,19 +421,6 @@ class MeasurementViewModel(
 
     /** Anturikanavien lukemien ikä ja katkot. */
     private val sensorLinks = SensorLinkTracker()
-
-    init {
-        viewModelScope.launch {
-            properties
-            restoreSession()
-            restoreTestoSource()
-            restoreChannelRoles()
-            observeSources()
-            startStatusLoop()
-            refreshReports()
-            _state.value = _state.value.copy(loading = false)
-        }
-    }
 
     // ---------------------------------------------------------------- sessio
 
@@ -1718,6 +1686,45 @@ class MeasurementViewModel(
         _state.value = _state.value.copy(
             report = _state.value.report.copy(points = _state.value.report.points + point),
         )
+    }
+
+    /**
+     * Sovelluksen aloitus.
+     *
+     * Tämä lohko on tarkoituksella classin lopussa. Kotlin alustaa
+     * propertyt määrittelyjärjestyksessä, ja aloitus toimii
+     * `Dispatchers.Main.immediate`illa eli käynnistyksen yhteydessä
+     * synkronisesti. Jos lohko olisi aiemmassa, `sessionManager` olisi
+     * vielä `null` ja istunnon palautus kaatuisi.
+     */
+    init {
+        // Piirikaavion mittarit näyttävät kyllästyslämpö paineelle, kuten
+        // PC-sovelluksessa.
+        _state.value = _state.value.copy(
+            saturationAtGauge = { barGauge, high ->
+                runCatching {
+                    properties.saturationTemperature(
+                        _state.value.refrigerant.ifBlank { "R410A" },
+                        barGauge + 1.01325,
+                        bubble = high,
+                    )
+                }.getOrNull()
+            },
+            // Edellisellä käyttökerralla tallentuneet näytteet näytetään
+            // heti: ne lähetetään, kun yhteys palvelimeen palautuu.
+            pendingUpload = offlineQueue.count(),
+        )
+
+        viewModelScope.launch {
+            properties
+            restoreSession()
+            restoreTestoSource()
+            restoreChannelRoles()
+            observeSources()
+            startStatusLoop()
+            refreshReports()
+            _state.value = _state.value.copy(loading = false)
+        }
     }
 
     override fun onCleared() {

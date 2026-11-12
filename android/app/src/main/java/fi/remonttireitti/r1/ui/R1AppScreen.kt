@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -130,7 +131,9 @@ fun R1AppScreen(
 
     var tab by rememberSaveable { mutableStateOf(AppTab.Measurement) }
     var settingsTab by rememberSaveable { mutableStateOf(SettingsTab.Connections) }
-    var schematicScope by rememberSaveable { mutableStateOf(SchematicScope.All) }
+    // Kaaviosivun oletusnäkymä on kylmäainepiiri: se on selkein ja täyttää
+    // sivun leveydeltään myös pystytyssä tabletissa.
+    var schematicScope by rememberSaveable { mutableStateOf(SchematicScope.Refrigerant) }
     // Yläreunan rivi ja alapalkki voidaan piilottaa, jotta kaavio saa
     // enemmän tilaa.
     var headerExpanded by rememberSaveable { mutableStateOf(true) }
@@ -403,6 +406,11 @@ private fun SchematicView(
     var manualKey by remember { mutableStateOf<ManualSensorKey?>(null) }
     var manualPowerDialog by remember { mutableStateOf(false) }
 
+    // Tabletilla näyttö voi olla pystyssä. Silloin piirros täyttää sivun
+    // leveyden ja sivua vieritetään, vaakassa näkymä mahtuu kokonaan näytölle.
+    val configuration = LocalConfiguration.current
+    val portrait = configuration.screenHeightDp > configuration.screenWidthDp
+
     // Näytettävät piirit riippuvat laitetyypistä: maalämpöpumpulla on sekä
     // lämmitys- että keruupiiri, ilmalämpöpumpulla vain lämmityspiiri.
     val equipment = state.projects.firstOrNull { it.id == state.projectId }?.equipmentType
@@ -419,15 +427,17 @@ private fun SchematicView(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .then(if (portrait) Modifier.verticalScroll(rememberScrollState()) else Modifier),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         SchematicScopeStrip(selected = shown, scopes = scopes, onSelect = onScopeChange)
         SchematicPanel(
             state = state,
-            modifier = Modifier.fillMaxSize(),
+            modifier = if (portrait) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
             scope = shown,
             fill = true,
+            portrait = portrait,
             onProbeTap = { manualKey = it },
             onElectricalTap = { manualPowerDialog = true },
         )
