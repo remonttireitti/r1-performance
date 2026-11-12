@@ -29,6 +29,31 @@ const val R1_VOLTAGE_SINGLE_PHASE = 230.0
 const val R1_VOLTAGE_THREE_PHASE = 400.0
 
 /**
+ * Kolmivaiheisen pätötehon kerroin.
+ *
+ * Kolmivaiheessa jännite on vaiheiden välinen (400 V), jolloin pätöteho on
+ * P = √3 · U · I · cos φ. Yksivaiheessa riittää P = U · I · cos φ.
+ */
+const val R1_THREE_PHASE_FACTOR = 1.7320508
+
+/**
+ * Kolmivaiheisen syötön vaiheiden lukumäärä.
+ *
+ * Kun jännite on vaihejännite (230 V), kokonaisteho on kolmeen vaiheen summa:
+ * P = 3 · U · I · cos φ. Kun jännite on vaiheiden välinen (400 V), käytetään
+ * kerrointa √3.
+ */
+const val R1_PHASE_COUNT = 3.0
+
+/**
+ * Oletustehokerroin (cos φ), kun tehokerointia ei ole mitattu.
+ *
+ * Kompressorin ja sähkömoottorin tehokerroin on tyypillisesti 0,80–0,90,
+ * joten 1,00 olisi liian optimistinen arvio.
+ */
+const val R1_POWER_FACTOR_DEFAULT = 0.85
+
+/**
  * Muuntaa projektin käsinsyötetyt arvot sovelluksen mittauspisteiksi.
  *
  * Avaimet ovat samat kuin verkkokäyttöliittymässä. Sähköteho on siellä

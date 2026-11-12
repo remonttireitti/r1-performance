@@ -58,6 +58,9 @@ import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProjectRequirements
+import fi.remonttireitti.r1.measurement.R1_POWER_FACTOR_DEFAULT
+import fi.remonttireitti.r1.measurement.R1_PHASE_COUNT
+import fi.remonttireitti.r1.measurement.R1_THREE_PHASE_FACTOR
 import fi.remonttireitti.r1.measurement.R1_VOLTAGE_SINGLE_PHASE
 import fi.remonttireitti.r1.measurement.R1_VOLTAGE_THREE_PHASE
 import fi.remonttireitti.r1.measurement.SensorLinkStatus
@@ -448,15 +451,28 @@ private fun ElectricalManualDialog(
     var voltageText by remember {
         mutableStateOf(voltageV?.let { fiNumber(it, 0) } ?: fiNumber(defaultVoltage, 0))
     }
-    var factorText by remember { mutableStateOf(powerFactor?.let { fiNumber(it, 2) } ?: "1,00") }
+    var factorText by remember {
+        mutableStateOf(powerFactor?.let { fiNumber(it, 2) } ?: fiNumber(R1_POWER_FACTOR_DEFAULT, 2))
+    }
 
     val parsedPower = powerText.trim().replace(',', '.').toDoubleOrNull()
     val parsedCurrent = currentText.trim().replace(',', '.').toDoubleOrNull()
     val parsedVoltage = voltageText.trim().replace(',', '.').toDoubleOrNull()
     val parsedFactor = factorText.trim().replace(',', '.').toDoubleOrNull()
-    // Teho joko annetaan suoraan tai arvioidaan ampeereista.
+    // Teho joko annetaan suoraan tai arvioidaan ampeereista. Kolmivaiheessa
+    // kerroin riippuu jännitteen laadusta: pääjännite (400 V) → √3,
+    // vaihejännite (230 V) → 3 tasapainoista vaihetta.
+    val effectiveVoltage = parsedVoltage ?: defaultVoltage
+    val lineVoltage = effectiveVoltage >= R1_VOLTAGE_THREE_PHASE - 50.0
+    val threePhase = lineVoltage || defaultVoltage >= R1_VOLTAGE_THREE_PHASE - 50.0
+    val multiplier = when {
+        !threePhase -> 1.0
+        lineVoltage -> R1_THREE_PHASE_FACTOR
+        else -> R1_PHASE_COUNT
+    }
     val estimatedKw = parsedPower ?: if (parsedCurrent != null && parsedCurrent > 0.0) {
-        (parsedVoltage ?: defaultVoltage) * parsedCurrent * (parsedFactor ?: 1.0) / 1000.0
+        multiplier * effectiveVoltage * parsedCurrent *
+            (parsedFactor ?: R1_POWER_FACTOR_DEFAULT) / 1000.0
     } else {
         null
     }
@@ -469,7 +485,11 @@ private fun ElectricalManualDialog(
                 Text(
                     "Sähkömittarilta ei tule lukemaa. Syötä sähköteho käsin (kW) " +
                         "tai anna virta, jännite ja tehokerroin: teho lasketaan " +
-                        "P = U × I × cos φ. Käsinarvot koskevat vain tätä " +
+                        "1 vaihe: P = U × I × cos φ. 3 vaihe: pääjännite " +
+                        "(400 V): P = √3 × U × I × cos φ, vaihejännite (230 V): " +
+                        "P = 3 × U × I × cos φ. Oletustehokerroin on " +
+                        "${fiNumber(R1_POWER_FACTOR_DEFAULT, 2)} (kompressorin " +
+                        "tyypillinen arvo). Käsinarvot koskevat vain tätä " +
                         "analyysiä: niitä ei lähetetä pilveen.",
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -508,7 +528,20 @@ private fun ElectricalManualDialog(
                 estimatedKw?.let {
                     Text(
                         "Sähköteho: ${fiNumber(it, 2)} kW" +
-                            if (parsedPower == null) " (arvioitu ampeereista)" else "",
+                            if (parsedPower == null) {
+                                " (arvioitu ampeereista: " +
+                                    when {
+                                        !threePhase -> ""
+                                        lineVoltage -> "√3 × "
+                                        else -> "${fiNumber(R1_PHASE_COUNT, 0)} × "
+                                    } +
+                                    "${fiNumber(effectiveVoltage, 0)} V × " +
+                                    "${fiNumber(parsedCurrent ?: 0.0, 1)} A × cos φ " +
+                                    "${fiNumber(parsedFactor ?: R1_POWER_FACTOR_DEFAULT, 2)}" +
+                                    ")"
+                            } else {
+                                ""
+                            },
                         style = MaterialTheme.typography.bodySmall,
                         color = R1Colors.TextSecondary,
                     )

@@ -102,8 +102,8 @@ class ProjectManualPointsTest {
         engine.setSupplyPhase(SupplyPhase.ThreePhase)
         engine.setProjectValues(projectManualValues(mapOf("electrical_current_a" to 12.0)))
 
-        // 400 V x 12 A = 4,8 kW
-        assertEquals(4.8, engine.effectivePowerKw(engine.state.value)!!, 1e-9)
+        // √3 x 400 V x 12 A x cos φ 0,85 = 7,0668 kW
+        assertEquals(7.0667673, engine.effectivePowerKw(engine.state.value)!!, 1e-6)
     }
 
     @Test
@@ -112,8 +112,8 @@ class ProjectManualPointsTest {
         engine.setSupplyPhase(SupplyPhase.SinglePhase)
         engine.setProjectValues(projectManualValues(mapOf("electrical_current_a" to 12.0)))
 
-        // 230 V x 12 A = 2,76 kW
-        assertEquals(2.76, engine.effectivePowerKw(engine.state.value)!!, 1e-9)
+        // 230 V x 12 A x cos φ 0,85 = 2,346 kW
+        assertEquals(2.346, engine.effectivePowerKw(engine.state.value)!!, 1e-9)
     }
 
     @Test
@@ -124,6 +124,7 @@ class ProjectManualPointsTest {
             projectManualValues(mapOf("electrical_current_a" to 10.0, "electrical_voltage_v" to 380.0)),
         )
 
-        assertEquals(3.8, engine.effectivePowerKw(engine.state.value)!!, 1e-9)
+        // √3 x 380 V x 10 A x cos φ 0,85 = 5,5945 kW
+        assertEquals(5.5945241, engine.effectivePowerKw(engine.state.value)!!, 1e-6)
     }
 }

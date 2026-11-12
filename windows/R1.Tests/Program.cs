@@ -23,6 +23,20 @@ Test("Stale link, dropout only once and reconnect",()=>{var l=new Link();l.Obser
 Test("Invalid packet cannot fabricate zero power",()=>{try{PowerData.Parse("{\"hello\":1}");throw new Exception("accepted unrelated packet");}catch(FormatException){}});
 var power=PowerData.Parse("{\"tp\":3,\"p1\":1,\"p2\":1,\"p3\":1,\"u1\":230}");
 Test("1 phase / 3 phase",()=>{Near(power.EffectiveKw(true),3);Near(power.EffectiveKw(false),1);});
+Test("3 phase line voltage 400 V uses sqrt(3)",()=>{
+    var v=new Dictionary<string,double?> {["ElectricalCurrent"]=6.1,["ElectricalVoltage"]=400};
+    Near(Measurement.TestoPowerKw(v,null,true),3.5922734,.0001);
+    Near(Measurement.TestoPowerKw(v,null,false),2.074,.001);
+});
+Test("3 phase phase voltage 230 V uses the phase count",()=>{
+    var v=new Dictionary<string,double?> {["ElectricalCurrent"]=6.1,["ElectricalVoltage"]=230};
+    Near(Measurement.TestoPowerKw(v,null,true),3.57765,.0001);
+});
+Test("measured phase power is tripled in 3 phase",()=>{
+    var v=new Dictionary<string,double?> {["ElectricalPower"]=1000};
+    Near(Measurement.TestoPowerKw(v,null,true),3);
+    Near(Measurement.TestoPowerKw(v,null,false),1);
+});
 var engine=new Measurement();
 var input=data.Channels.Select(c=>new Input(c,c.DefaultRole,true)).ToArray();
 var partial=engine.Build("PC-TEST",input,power,true,"R410A",new(),time,out var hint);

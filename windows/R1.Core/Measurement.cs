@@ -93,6 +93,12 @@ public sealed record ProbeRoleReport(string model, string serial, string role);
 public record IngestRequest(string hardware_id, string firmware_version, List<Reading> readings, string? project_id = null, List<ProbeRoleReport>? probe_roles = null, bool live_only = false);
 public sealed class Measurement {
     public const string Version="r1-pc/1.0.5";
+    /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
+    public const double R1ThreePhaseFactor=1.7320508;
+    /// Kolmivaiheisen syötön oletusjännite (V, vaiheiden väli).
+    public const double R1VoltageThreePhase=400.0;
+    /// Oletustehokerroin (cos φ), kun tehokerointia ei ole mitattu.
+    public const double R1PowerFactorDefault=0.85;
     public static readonly Dictionary<string,string> Fields=new() {
         ["LowPressure"]="p_low_barg",["HighPressure"]="p_high_barg",["SuctionTemperature"]="t_suction_c",["DischargeTemperature"]="t_discharge_c",["LiquidTemperature"]="t_liquid_c",["CoilTemperature"]="t_coil_c",["EvapCoilTemperature"]="evap_coil_c",["CondCoilTemperature"]="cond_coil_c",
         ["EvapInTemperature"]="evap_in_c",["EvapOutTemperature"]="evap_out_c",["CondInTemperature"]="cond_in_c",["CondOutTemperature"]="cond_out_c",
@@ -154,6 +160,10 @@ public sealed class Measurement {
     /// 3-vaiheessa Testo mittaa vain yhden vaiheen, joten kokonaisteho
     /// arvioidaan kolminkertaisena: vaiheet oletetaan tasapainossa ja
     /// sallittu poikkeama on 5 %.
+    ///
+    /// Jännitteen laatu ratkaisee kertoimen: vaiheiden välinen pääjännite
+    /// (400 V) → P = √3 · U · I · cos φ, vaihejännite (230 V) →
+    /// P = 3 · U · I · cos φ.
     /// </summary>
     public static double? TestoPowerKw(Dictionary<string,double?> values,PowerData? power,bool threePhase) {
         double? phase=values.GetValueOrDefault("ElectricalPower")/1000.0;
@@ -161,8 +171,10 @@ public sealed class Measurement {
             var amps=values.GetValueOrDefault("ElectricalCurrent");
             var volts=values.GetValueOrDefault("ElectricalVoltage")??power?.Values.GetValueOrDefault("u1");
             if(amps==null||volts==null) return null;
-            var factor=values.GetValueOrDefault("ElectricalPowerFactor")??power?.Values.GetValueOrDefault("pf1")??1.0;
-            phase=volts*amps*factor/1000.0;
+            var factor=values.GetValueOrDefault("ElectricalPowerFactor")??power?.Values.GetValueOrDefault("pf1")??R1PowerFactorDefault;
+            var lineVoltage=volts>=R1VoltageThreePhase-50.0;
+            var multiplier=!threePhase?1.0:lineVoltage?R1ThreePhaseFactor:3.0;
+            return multiplier*volts*amps*factor/1000.0;
         }
         return threePhase?phase*3.0:phase;
     }

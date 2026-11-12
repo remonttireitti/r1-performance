@@ -522,11 +522,15 @@ class MeasurementEngine(
     }
 
     /**
-     * Tehon arviointi ampeereista: P = U · I · cos φ.
+     * Tehon arviointi ampeereista.
+     *
+     * Yksivaiheessa: P = U · I · cos φ (230 V).
+     * Kolmivaiheessa jännite on vaiheiden välinen (400 V), jolloin
+     * P = √3 · U · I · cos φ.
      *
      * @param amps sähkövirta (A)
      * @param volts jännite (V); null → vaiheen oletus
-     * @param factor tehokerroin; null → 1
+     * @param factor tehokerroin; null → kompressorin oletus
      * @param phase sähkön syöttövaihe
      * @return sähköteho (kW) tai null
      */
@@ -542,7 +546,17 @@ class MeasurementEngine(
         } else {
             R1_VOLTAGE_SINGLE_PHASE
         }
-        return voltage * amps * (factor ?: 1.0) / 1000.0
+        // Kolmivaiheessa jännitteen laatu ratkaisee kertoimen:
+        //  - vaiheiden välinen pääjännite (400 V): P = √3 · U · I · cos φ
+        //  - vaihejännite (230 V): P = 3 · U · I · cos φ (tasapainoiset vaiheet)
+        val lineVoltage = voltage >= R1_VOLTAGE_THREE_PHASE - 50.0
+        val threePhase = phase.usesThreeMeters || lineVoltage
+        val multiplier = when {
+            !threePhase -> 1.0
+            lineVoltage -> R1_THREE_PHASE_FACTOR
+            else -> R1_PHASE_COUNT
+        }
+        return multiplier * voltage * amps * (factor ?: R1_POWER_FACTOR_DEFAULT) / 1000.0
     }
 
     /**
@@ -585,7 +599,7 @@ class MeasurementEngine(
         sensors.electricalPowerKw?.let { return it }
         val amps = sensors.electricalCurrentA ?: return null
         val volts = sensors.electricalVoltageV ?: current.electrical?.voltageL1 ?: return null
-        val factor = sensors.electricalPowerFactor ?: current.electrical?.powerFactorL1 ?: 1.0
+        val factor = sensors.electricalPowerFactor ?: current.electrical?.powerFactorL1 ?: R1_POWER_FACTOR_DEFAULT
         return volts * amps * factor / 1000.0
     }
 
