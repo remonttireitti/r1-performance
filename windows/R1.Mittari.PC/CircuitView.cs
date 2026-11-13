@@ -322,6 +322,7 @@ public sealed class CircuitView : FrameworkElement {
         var sourceText=source.Meter switch {
             "esp32"=>threePhase?"ESP32-mittari (3 vaihetta)":"ESP32-mittari (1 vaihe)",
             "testo"=>"Testo (1 vaihe)",
+            "shelly_pro_3em"=>"Shelly Pro 3EM (3 vaihetta)",
             "manual"=>"käsinsyötetty arvo",
             _=>"sähkömittaria ei ole yhteydessä"};
         var lines=new List<(string Text,double Size,Brush Brush,bool Mono,bool Bold)>();

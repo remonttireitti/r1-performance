@@ -264,6 +264,49 @@ Test("Projektin sähkömittari määrää tehon lähteen ja arvio-lipun",()=>{
     var manualReading=engine.Build("PC-T",new[]{manualPower},null,false,"R410A",new(),time,out _);
     Near(manualReading.payload["_status_electrical_source"],3);
 });
+Test("Shelly Pro 3EM:n RPC-vastaus lukee vaiheet ja summat",()=>{
+    var body="{\"id\":0,\"a_current\":4.029,\"a_voltage\":236.1,\"a_act_power\":951.2,\"a_pf\":1,\"b_current\":4.027,\"b_voltage\":236.2,\"b_act_power\":951.1,\"b_pf\":1,\"c_current\":3.03,\"c_voltage\":236.4,\"c_act_power\":715.4,\"c_pf\":1,\"n_current\":null,\"total_current\":11.086,\"total_act_power\":2617.7,\"total_aprt_power\":2620.1}";
+    var data=ShellyData.Parse(body);
+    Near(data.TotalPowerW!.Value,2617.7);
+    Near(data.TotalCurrentA!.Value,11.086);
+    Assert(data.Phases.Count==3,"kolme vaihetta");
+    Near(data.Phases[0].VoltageV!.Value,236.1);
+    Near(data.Phases[2].PowerW!.Value,715.4);
+    var power=data.ToPowerData();
+    Near(power.EffectiveKw(true)!.Value,2.6177);
+    Near(power.Values["u1"]!.Value,236.1);
+    Near(power.Values["i3"]!.Value,3.03);
+    // JSON-RPC-kääntö hyväksytään myös.
+    var wrapped=ShellyData.Parse("{\"id\":1,\"result\":"+body+"}");
+    Near(wrapped.TotalPowerW!.Value,2617.7);
+    // Osoite hyväksytään vain lähiverkosta.
+    ShellyClient.ValidateHost("192.168.50.61");
+    var rejected=false;
+    try{ShellyClient.ValidateHost("8.8.8.8");}catch(FormatException){rejected=true;}
+    Assert(rejected,"ulkoverkon osoite pitää hylätä");
+});
+Test("Shelly on sähkön päälähde ja sen vaiheet julkaistaan",()=>{
+    var data=ShellyData.Parse("{\"a_current\":4.029,\"a_voltage\":236.1,\"a_act_power\":951.2,\"a_pf\":1,\"b_current\":4.027,\"b_voltage\":236.2,\"b_act_power\":951.1,\"b_pf\":1,\"c_current\":3.03,\"c_voltage\":236.4,\"c_act_power\":715.4,\"c_pf\":1,\"total_current\":11.086,\"total_act_power\":2617.7}");
+    var reading=engine.Build("PC-S",new Input[0],data.ToPowerData(),true,"R410A",new(),time,out _,electricalMeter:"shelly_pro_3em");
+    Near(reading.payload["electrical_power_w"],2617.7);
+    // Lähdekoodi 4 kertoo, että teho on mitattu Shellylla.
+    Near(reading.payload["_status_electrical_source"],4);
+    Near(reading.payload["electrical_l1_voltage_v"],236.1);
+    Near(reading.payload["electrical_l3_power_w"],715.4);
+    Near(reading.payload["electrical_total_current_a"],11.086);
+    var source=R1ElectricalSource.Resolve("shelly_pro_3em",2617.7,false,null,data.ToPowerData(),true,4);
+    Assert(source.Meter=="shelly_pro_3em","Shelly on lähde");
+    Near(source.CurrentA!.Value,11.086);
+});
+Test("Mittarin nolla ei estä käsinsyötettyä sähkötehoa",()=>{
+    // Laite on pois päältä: mittari lukee 0 A, joten käsinsyötetty teho
+    // täydentää puuttuvan mittauksen.
+    var zero=new Input(new Channel("t","T770","Current","1",Kind.Current,0,"A"),"ElectricalCurrent",true);
+    var manual=new Input(new Channel("MANUAL-ElectricalPower","Kasin","ElectricalPower","1",Kind.Power,5000,"W"),"ElectricalPower",true);
+    var reading=engine.Build("PC-Z",new[]{zero,manual},null,false,"R410A",new(),time,out _,electricalMeter:"testo");
+    Near(reading.payload["electrical_power_w"],5000);
+    Near(reading.payload["_status_electrical_source"],3);
+});
 Test("Sähköasetukset tulevat projektista eikä tuntematta arvoa hyväksytä",()=>{
     using var json=JsonDocument.Parse("{\"id\":\"p\",\"supply_phase\":\"three_phase\",\"electrical_meter\":\"testo\"}");
     var project=ProjectConfiguration.Parse(json.RootElement);
@@ -272,6 +315,10 @@ Test("Sähköasetukset tulevat projektista eikä tuntematta arvoa hyväksytä",(
     using var unknown=JsonDocument.Parse("{\"id\":\"p2\",\"electrical_meter\":\"mystery\"}");
     var other=ProjectConfiguration.Parse(unknown.RootElement);
     Assert(other.ElectricalMeter==null&&other.SupplyPhase==null);
+    using var shelly=JsonDocument.Parse("{\"id\":\"p3\",\"electrical_meter\":\"shelly_pro_3em\",\"electrical_meter_host\":\"192.168.50.61\"}");
+    var shellyProject=ProjectConfiguration.Parse(shelly.RootElement);
+    Assert(shellyProject.ElectricalMeter=="shelly_pro_3em"&&shellyProject.ElectricalMeterHost=="192.168.50.61");
+    Assert(shellyProject.ElectricalMeterLabel.Contains("Shelly"));
 });
 Test("Maalämpöpumpun kaaviossa lämmitys- ja keruupiiri kiinnitetään lämpönvaihtimiin",()=>{
     Assert(HydronicAnchored.Policy("ground_source_hp")==(true,true));

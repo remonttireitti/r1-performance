@@ -27,6 +27,7 @@ public sealed record R1ElectricalSource(
     public string Label=>Meter switch {
         "esp32" => "ESP32-mittari",
         "testo" => "Testo (1 vaihe)",
+        "shelly_pro_3em" => "Shelly Pro 3EM (3 vaihetta)",
         "manual" => "käsinsyötetty arvo",
         _ => "sähkömittaria ei ole yhteydessä" };
 
@@ -59,20 +60,24 @@ public sealed record R1ElectricalSource(
             1 => "esp32",
             2 => "testo",
             3 => "manual",
+            4 => "shelly_pro_3em",
             _ => projectMeter switch {
                 "testo" => "testo",
                 "esp32" => "esp32",
+                "shelly_pro_3em" => "shelly_pro_3em",
                 _ => power!=null?"esp32":clampCurrentA!=null?"testo":powerKw!=null?"manual":"" } };
         // Virta näytetään tehon lähteestä. Kolmivaiheessa ESP32 antaa virran
-        // vaihekohtaisesti, jolloin se näytetään vaiheriveillä.
+        // vaihekohtaisesti, jolloin se näytetään vaiheriveillä. Shelly antaa
+        // myös kokonaisvirran, joka on sama lähde kuin teho.
         var current=meter switch {
             "esp32" => threePhase?null:power?.Values.GetValueOrDefault("i1"),
+            "shelly_pro_3em" => power?.Values.GetValueOrDefault("i_total"),
             "testo" => clampCurrentA,
             _ => null };
-        var other=meter=="esp32"?clampCurrentA:null;
+        var other=meter is "esp32" or "shelly_pro_3em"?clampCurrentA:null;
         string? warning=null;
-        if(meter=="esp32"&&clampCurrentA is {} clamp&&clamp<0.5&&powerKw is > 0.1)
-            warning="Pihtiamperimittari näyttää "+clamp.ToString("0.0",CultureInfo.GetCultureInfo("fi-FI"))+" A vaikka ESP32 mittaa tehoa: tarkista mittarin asennus tai rooli";
+        if((meter=="esp32"||meter=="shelly_pro_3em")&&clampCurrentA is {} clamp&&clamp<0.5&&powerKw is > 0.1)
+            warning="Pihtiamperimittari näyttää "+clamp.ToString("0.0",CultureInfo.GetCultureInfo("fi-FI"))+" A vaikka "+(meter=="shelly_pro_3em"?"Shelly":"ESP32")+" mittaa tehoa: tarkista mittarin asennus tai rooli";
         return new R1ElectricalSource(meter,powerKw,current,other,phaseEstimate,warning);
     }
 }

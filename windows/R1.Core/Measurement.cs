@@ -159,7 +159,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.30";
+    public const string AppVersion="1.0.31";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -262,6 +262,7 @@ public sealed class Measurement {
         // vaiheet erikseen, joten sen tulos on tarkka. Testo mittaa yhden
         // vaiheen, jolloin 3-vaiheinen kokonaisteho on arvio.
         var testoMeter=electricalMeter=="testo";
+        var shellyMeter=electricalMeter=="shelly_pro_3em";
         var esp32Kw=testoMeter?null:power?.EffectiveKw(threePhase);
         var manualKw=manualPower!=null?manualPower/1000.0:(double?)null;
         var testoKw=TestoPowerKw(values,power,threePhase);
@@ -269,7 +270,24 @@ public sealed class Measurement {
         payload["electrical_power_w"]=kw*1000;
         // Sähkön lähde kirjataan mukaan, jotta kaavio ja raportti näyttävät
         // mistä mitattu teho on tullut: 1 = ESP32, 2 = Testo, 3 = käsinsyötetty.
-        payload["_status_electrical_source"]=kw==null?0:esp32Kw!=null?1:manualKw!=null?3:testoKw!=null?2:0;
+        payload["_status_electrical_source"]=kw==null?0:esp32Kw!=null?(shellyMeter?4:1):manualKw!=null?3:testoKw!=null?2:0;
+        // Vaihekohtaiset sähkölukemat julkaistaan, jotta kaavio ja raportti
+        // näyttävät saman vaihejaon kuin mittausasema. Shelly mittaa kaikki
+        // kolme vaihetta, ESP32-mittasalkku lähettää ne samoin.
+        if(power!=null) {
+            for(var phase=1;phase<=3;phase++) {
+                var voltage=power.Values.GetValueOrDefault("u"+phase);
+                var current=power.Values.GetValueOrDefault("i"+phase);
+                var phasePower=power.Values.GetValueOrDefault("p"+phase);
+                var factor=power.Values.GetValueOrDefault("pf"+phase);
+                if(voltage!=null)payload["electrical_l"+phase+"_voltage_v"]=voltage;
+                if(current!=null)payload["electrical_l"+phase+"_current_a"]=current;
+                if(phasePower!=null)payload["electrical_l"+phase+"_power_w"]=phasePower*1000;
+                if(factor!=null)payload["electrical_l"+phase+"_power_factor"]=factor;
+            }
+            var totalCurrent=power.Values.GetValueOrDefault("i_total");
+            if(totalCurrent!=null)payload["electrical_total_current_a"]=totalCurrent;
+        }
         // Testo mittasi yhden vaiheen ja kokonaisteho arvioitiin kolminkertaisena.
         if(threePhase&&kw!=null&&esp32Kw==null&&manualKw==null) payload["_status_electrical_phase_estimate"]=1;
         double? Capacity(string prefix) {
