@@ -322,12 +322,12 @@ Test("Ei mittaria piilottaa sähkökortin ja poistaa mittausavaimet",()=>{
     Near(reading.payload["_status_electrical_connected"],0);
     Assert(!reading.payload.Keys.Any(k=>k.StartsWith("electrical_")),"mittausavaimet puuttuvat");
 });
-Test("Lämmitystila vain ilma-ilmalämpöpumpulla",()=>{
-    using var ilp=JsonDocument.Parse("{\"equipment_type\":\"air_to_air_hp\"}");
-    using var vilp=JsonDocument.Parse("{\"equipment_type\":\"air_to_water_hp\"}");
+Test("Lämmitystila vain ilmalämpöpumpulla",()=>{
+    using var ilp=JsonDocument.Parse("{\"equipment_type\":\"air_to_water_hp\"}");
+    using var split=JsonDocument.Parse("{\"equipment_type\":\"air_to_air_hp\"}");
     using var mlp=JsonDocument.Parse("{\"equipment_type\":\"ground_source_hp\"}");
     Assert(ProjectConfiguration.Parse(ilp.RootElement).AllowsHeatingMode);
-    Assert(!ProjectConfiguration.Parse(vilp.RootElement).AllowsHeatingMode);
+    Assert(!ProjectConfiguration.Parse(split.RootElement).AllowsHeatingMode);
     Assert(!ProjectConfiguration.Parse(mlp.RootElement).AllowsHeatingMode);
 });
 Test("PC kirjoittaa mittarin ja tyhjentää osoitteen nullina",()=>{

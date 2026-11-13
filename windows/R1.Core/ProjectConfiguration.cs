@@ -77,10 +77,10 @@ public sealed class ProjectConfiguration {
     /// mittaamatta ja lämmitystoiminto voidaan mitata.
     public bool IsAirHeatPump=>Equipment is "air_to_water_hp";
     /// <summary>
-    /// Lämmitystilan valinta kuuluu vain ilma–ilmalämpöpumpulle (ILP).
+    /// Lämmitystilan valinta kuuluu vain ilmalämpöpumpulle (ILP, ilma-vesi).
     /// Muilla laitetyypeillä valinta on estetty.
     /// </summary>
-    public bool AllowsHeatingMode=>Equipment=="air_to_air_hp";
+    public bool AllowsHeatingMode=>Equipment=="air_to_water_hp";
     /// <summary>
     /// Onko laite lämpöpumppu.
     ///
