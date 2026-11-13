@@ -35,6 +35,16 @@ Projektin `manual_points`-avaimet ovat samat kuin verkkokäyttöliittymässä, j
 
 Nestevirtaus on kaikilla alustoilla **l/min** (samoin kuin verkkokäyttöliittymässä ja Android-sovelluksessa). Teston tilavirtakanavat raportoivat m³/h, joten kanavan yksikkö normalisoidaan roolin mukaan (×60). Vesipuolen lämpöteho lasketaan näin: l/min / 60 (kg/s) · 4,18 kJ/kgK · ΔT.
 
+## Analyysi lasketaan palvelimella (13.11.2026)
+
+Mittausasema hakee arvion **palvelimelta** (`/functions/v1/r1-monitor-assess`) kymmenen sekunnin välein. Palvelin käyttää samaa analyysikoodia kuin verkkokäyttöliittymä (kompressorikatalogi ja kylmäaineen fyysiset ominaisuudet mukaan lukien), joten kaikkialla näytetään sama havainnon samaan sanamuotoon: **yksi totuus**, ei kolmea eri laskentaa.
+
+Palvelin yhdistää viimeisimmän laitteen lukeman, projektin käsinsyötetyt arvot ja projektin kokoonpanon (laitetyyppi, puolet, kylmäaine, sähkömittaus). Tasoittamaton havainto näkyy verkkokäyttöliittymän raportissa, koska raportti käyttää samoja havaintoja.
+
+Jos palvelinta ei ole tavoitettavissa, mittausasema näyttää oman **pikakartoituksensa** ja merkitsee sen rajauksena ("Analyysi ei ole palvelimelta"). Pikakartoitus ei ole täydellinen analyysi, eikä sitä pidä lukea sellaisena. Mittausaseman omat tarkistukset (anturin epävakaa/katkennut lukema) näytetään aina erikseen, koska ne koskevat mittauspäätettä eivätkä laskentaa.
+
+Haku vaatii kirjautuneen käyttäjän ja rekisteröidyn laitteen: pyyntö lähetetään laitteen avaimella ja käyttäjän tunnuksella, ja palvelin tarkistaa, että laitteella on oikeus kyseiseen projektiin.
+
 ## Arvio ja käsinarvot
 
 Arvio käyttää saatavilla olevia mittauksia: tulistus, alijäähdytys, absoluuttipaineista laskettu painesuhde ja puuttuvien tietojen rajoitukset. EEV/TXV:n tulistusvertailut erotetaan. Nämä ovat **suuntaa antavia tarkistuksia, eivät valmistajan säätö- tai täyttöohjeita**, eivätkä yksin osoita komponenttivikaa tai oikeaa kylmäainetäyttöä.

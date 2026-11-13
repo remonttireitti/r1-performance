@@ -102,6 +102,16 @@ public sealed class Station : Notify, IDisposable {
     /// lähetä sille käskyjä.
     /// </summary>
     private readonly DispatcherTimer projectTimer=new(){Interval=TimeSpan.FromSeconds(5)};
+    /// <summary>
+    /// Analyysin haku palvelimelta.
+    ///
+    /// Analyysi lasketaan palvelimella samalla koodilla kuin
+    /// verkkokäyttöliittymässä (kompressorikatalogi ja kylmäaineen ominaisuudet
+    /// mukaan lukien). Mittausasema näyttää saman havainnon kuin raportti.
+    /// </summary>
+    private readonly DispatcherTimer assessmentTimer=new(){Interval=TimeSpan.FromSeconds(10)};
+    private bool assessing;private DateTimeOffset? lastAssessmentSync;private string assessmentError="";
+    private IReadOnlyList<Assessment> serverAssessments=new List<Assessment>();
     private bool refreshingProject;private DateTimeOffset lastProjectSync;private string projectError="";
     /// <summary>Projektin automaattisen haun tila käyttöliittymää varten.</summary>
     public string ProjectSyncStatus=>projectError!=""?"Projektin päivitys epäonnistui: "+projectError:lastProjectSync==default?"Projektia ei ole vielä päivitetty":$"Projekti päivitetty {lastProjectSync.ToLocalTime():HH:mm:ss} · väli 5 s";
@@ -135,7 +145,25 @@ public sealed class Station : Notify, IDisposable {
     private List<Input> projectInputs=new();
     public string[] ManualRoles=>ActiveManualInputs.Select(m=>m.Role.Id).Concat(projectInputs.Select(i=>i.Role)).Distinct().ToArray();
     public string ManualSummary=>ActiveManualInputs.Any()||ActiveManualCalculated.Any()?$"Analyysissä {ActiveManualInputs.Count()+ActiveManualCalculated.Count()} käsinarvoa":"Käsinarvot";
-    public IReadOnlyList<Assessment> Assessments=>assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements).Concat(DataQualityAssessments).OrderByDescending(a=>a.Level).ToArray();
+    public IReadOnlyList<Assessment> Assessments {
+        get {
+            // Analyysi lasketaan palvelimella samalla koodilla kuin
+            // verkkokäyttöliittymässä. Jos palvelin ei ole tavoitettavissa,
+            // näytetään mittausaseman oma pikakartoitus ja sanotaan se
+            // ääneen, jotta tulosta ei luettaisi täydellisenä analysinä.
+            var analysis=serverAssessments.Count>0
+                ? serverAssessments
+                : assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements);
+            var items=new List<Assessment>(analysis);
+            if(serverAssessments.Count==0)items.Insert(0,new(AssessmentLevel.Limitation,"Analyysi ei ole palvelimelta",(assessmentError!=""?assessmentError:"Palvelinta ei ole tavoitettu")+". Alla on mittausaseman oma pikakartoitus, ei täydellinen analyysi."));
+            items.AddRange(DataQualityAssessments);
+            return items.OrderByDescending(a=>a.Level).ToArray();
+        }
+    }
+    /// <summary>Analyysin lähde ja päivitysaika käyttöliittymää varten.</summary>
+    public string AssessmentSource=>serverAssessments.Count>0
+        ?"Analyysi laskettu palvelimella "+(lastAssessmentSync?.ToLocalTime().ToString("HH:mm:ss")??"")+" · sama moottori kuin bc-smartappissa"
+        :"Analyysi ei ole saatavilla palvelimelta · näytetään mittausaseman pikakartoitus";
     /// <summary>
     /// Mittauspääteen omat tarkistukset mittausdatan luotettavuudesta.
     ///
@@ -310,8 +338,9 @@ public sealed class Station : Notify, IDisposable {
         if(IsPaired) {CloudStatus="Paritettu · automaattinen lähetys";CloudDetail=$"Jonossa {pending.Count} näytettä · mittaus alkaa anturidatasta";}
         timer.Tick+=async(_,_)=>await Tick();
         projectTimer.Tick+=async(_,_)=>await RefreshProject();
+        assessmentTimer.Tick+=async(_,_)=>await RefreshServerAssessment();
     }
-    public void Start() {if(started)return;started=true;timer.Start();projectTimer.Start();_ = PollTesto();_ = ListenPower();if(HasUser&&!diagnostics)_ = RestoreSession();else _ = RefreshOpenMeasurements();}
+    public void Start() {if(started)return;started=true;timer.Start();projectTimer.Start();assessmentTimer.Start();_ = PollTesto();_ = ListenPower();if(HasUser&&!diagnostics)_ = RestoreSession();else _ = RefreshOpenMeasurements();}
     private void Save() {try{Store.SaveSettings(Settings);}catch(Exception e){Message="Asetusten tallennus epäonnistui: "+e.Message;}}
     public void ApplyHost() {activeHost=TestoClient.ValidateHost(Host);lastTesto=null;Save();Message="Testo-osoite vaihdettu: "+activeHost;}
     private async Task PollTesto() {
@@ -664,6 +693,28 @@ public sealed class Station : Notify, IDisposable {
             // Verkkohäiriö ei pysäytä mittausta: vanhat asetukset pysyvät voimassa.
             projectError=e.Message;
         } finally {refreshingProject=false;}
+    }
+
+    /// <summary>
+    /// Hakee mittauksen analyysin palvelimelta.
+    ///
+    /// Analyysi lasketaan verkkokäyttöliittymän laskennalla, jossa on
+    /// kompressorikatalogi ja kylmäaineen fyysiset ominaisuudet. Näin
+    /// mittausasema, tabletti ja raportti näyttävät saman havainnon.
+    /// </summary>
+    private async Task RefreshServerAssessment() {
+        var project=ChosenMeasurement;
+        if(project==null||!HasUser||!IsPaired||diagnostics||assessing)return;
+        assessing=true;
+        try {
+            var token=await AccessToken();
+            var response=await cloud.Request(HttpMethod.Post,"/functions/v1/r1-monitor-assess",new{project_id=project.Id,hardware_id=HardwareId},token:token,deviceKey:secrets.DeviceKey,ct:life.Token);
+            serverAssessments=Assessment.ParseServer(response);lastAssessmentSync=DateTimeOffset.UtcNow;assessmentError="";
+        } catch(Exception e) {
+            // Analyysin puuttuminen ei pysäytä mittausta: mittausasema näyttää
+            // oman pikakartoituksen ja kertoo, ettei täydellistä analyysia ole.
+            assessmentError=e.Message;
+        } finally {assessing=false;Refresh();}
     }
 
     private async Task LoadProjectConfiguration(string id) {

@@ -466,6 +466,20 @@ Test("Ilmapuolinen laite vaatii ilman lämpötilat ja ilmanvirtauksen",()=>{
     Assert(required.Any(x=>x.Key=="evap_air_in_c")&&required.Any(x=>x.Key=="evap_airflow_m3h"),"ilmapuoli");
     Assert(!required.Any(x=>x.Key=="evap_in_c"),"vesipuoli ei kuulu ilmalaitteeseen");
 });
+Test("Palvelimen rakenteinen arvio jäsennetään samoilla tasoilla kuin webissä",()=>{
+    using var json=JsonDocument.Parse("{\"ok\":true,\"assessment\":[{\"level\":\"warning\",\"title\":\"Energiatasapaino ei täsmää\",\"explanation\":\"Kylmäainepuolen ja liuospuolen lämpötehot eroavat 54,0 %.\"},{\"level\":\"limitation\",\"title\":\"Lämpötehoa ei voitu laskea\",\"explanation\":\"Tarvitaan liuoksen virtaama.\"},{\"level\":\"note\",\"title\":\"Mittarinkarkkuus\",\"explanation\":\"Sähkömittarin tarkkuus on rajattu.\"},{\"level\":\"unknown\",\"title\":\"Tuntematon taso\",\"explanation\":\"Lukee oletustasona.\"}]}");
+    var items=Assessment.ParseServer(json.RootElement);
+    Assert(items.Count==4,"havaintojen määrä");
+    Assert(items[0].Level==AssessmentLevel.Warning&&items[0].Title=="Energiatasapaino ei täsmää","hälytys");
+    Assert(items[1].Level==AssessmentLevel.Limitation,"rajaus");
+    Assert(items[2].Level==AssessmentLevel.Note,"tieto");
+    Assert(items[3].Level==AssessmentLevel.Note,"tuntematon taso lukee oletuksena");
+    Assert(items[0].Explanation.Contains("54,0"),"selitys");
+});
+Test("Palvelimen vastauksen puuttuva arvio ei aiheuta virhettä",()=>{
+    using var json=JsonDocument.Parse("{\"ok\":true}");
+    Assert(Assessment.ParseServer(json.RootElement).Count==0,"tyhjä lista");
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

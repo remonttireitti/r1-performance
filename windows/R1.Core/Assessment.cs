@@ -1,9 +1,32 @@
 using System.Globalization;
+using System.Text.Json;
 namespace R1.Core;
 public enum AssessmentLevel { Reference, Note, Limitation, Warning }
 public sealed record Assessment(AssessmentLevel Level,string Title,string Explanation) {
     public string Severity=>Level switch {AssessmentLevel.Warning=>"HUOMIO",AssessmentLevel.Limitation=>"RAJAUS",AssessmentLevel.Note=>"TIETO",_=>"VERTAILU"};
     public string Accent=>Level switch {AssessmentLevel.Warning=>"#D3A176",AssessmentLevel.Limitation=>"#92A4B1",AssessmentLevel.Note=>"#94BEB3",_=>"#7CA99C"};
+    /// <summary>
+    /// Palvelimen laskeman analyysin jäsennys.
+    ///
+    /// Palvelin käyttää samaa analyysikoodia kuin verkkokäyttöliittymä, joten
+    /// mittausasema näyttää täsmälleen saman havainnon kuin raportti. Tämä on
+    /// yksi totuus: analyysi lasketaan yhdessä paikassa.
+    /// </summary>
+    /// <param name="root">palvelimen vastaus</param>
+    public static IReadOnlyList<Assessment> ParseServer(JsonElement root) {
+        var result=new List<Assessment>();
+        if(!root.TryGetProperty("assessment",out var list)||list.ValueKind!=JsonValueKind.Array)return result;
+        foreach(var item in list.EnumerateArray()) {
+            if(item.ValueKind!=JsonValueKind.Object)continue;
+            var title=item.TryGetProperty("title",out var titleValue)?titleValue.ToString():"";
+            var explanation=item.TryGetProperty("explanation",out var explanationValue)?explanationValue.ToString():"";
+            if(title==""&&explanation=="")continue;
+            var level=item.TryGetProperty("level",out var levelValue)?levelValue.ToString():"note";
+            var severity=level switch {"warning"=>AssessmentLevel.Warning,"limitation"=>AssessmentLevel.Limitation,_=>AssessmentLevel.Note};
+            result.Add(new(severity,title,explanation));
+        }
+        return result;
+    }
 }
 // Screening rules, not an OEM charging target or a diagnosis of a failed component.
 public sealed class AssessmentEngine {
