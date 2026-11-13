@@ -159,11 +159,18 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.31";
+    public const string AppVersion="1.0.32";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
+    /// Web käyttää tätä tasapaino-arvioon. PC ei kerro tehoa etukäteen.
     public const double R1ThreePhaseFactor=1.7320508;
+    /// Vaihe on aktiivinen, kun virta ylittää tämän (A). Sama raja kuin webissä.
+    public const double ActivePhaseCurrentA=0.5;
+    /// Vaihe on aktiivinen, kun pätöteho ylittää tämän (W). Sama raja kuin webissä.
+    public const double ActivePhasePowerW=50;
+    /// Huomautus, kun 3-vaiheprojektissa on mitattu vain yksi vaihe.
+    public const string PhaseEstimateNote="Projekti on 3-vaiheinen, mutta mitataan vain yhtä vaihetta. Lähetetty teho on yhden vaiheen watit eikä sitä kerrota. Vaiheet oletetaan tasapainoon, joten kokonaisteho on arvio ja voi olla epätarkka.";
     /// Kolmivaiheisen syötön oletusjännite (V, vaiheiden väli).
     public const double R1VoltageThreePhase=400.0;
     /// Oletustehokerroin (cos φ), kun tehokerointia ei ole mitattu.
@@ -219,33 +226,48 @@ public sealed class Measurement {
         return reports;
     }
     /// <summary>
-    /// Teston mitattu sähköteho (kW).
+    /// Teston mitattu sähköteho (kW), aina yhden vaiheen watteina.
     ///
     /// Ensisijaisesti Teston oma tehokanava. Jos sitä ei ole, teho lasketaan
     /// vaiheen arvoista: P = U · I · cos φ. Jännite ja tehokerroin otetaan
-    /// Testolta, ja jos niitä ei ole, käytetään ESP32-mittasalkun vaihe 1:n
-    /// jännitteitä ja tehokerrointa.
+    /// Testolta, ja jos niitä ei ole, käytetään mittarin vaihe 1:n arvoja.
     ///
-    /// 3-vaiheessa Testo mittaa vain yhden vaiheen, joten kokonaisteho
-    /// arvioidaan kolminkertaisena: vaiheet oletetaan tasapainossa ja
-    /// sallittu poikkeama on 5 %.
-    ///
-    /// Jännitteen laatu ratkaisee kertoimen: vaiheiden välinen pääjännite
-    /// (400 V) → P = √3 · U · I · cos φ, vaihejännite (230 V) →
-    /// P = 3 · U · I · cos φ.
+    /// 3-vaiheprojektissa pihti mittaa vain yhden vaiheen. Tehoa ei kerrota
+    /// eikä muunneta kokonaistehoksi: web olettaa vaiheet tasapainoon.
+    /// Parametri threePhase pidetään kutsujen takia, mutta se ei muuta tulosta.
     /// </summary>
     public static double? TestoPowerKw(Dictionary<string,double?> values,PowerData? power,bool threePhase) {
+        _=threePhase;
         double? phase=values.GetValueOrDefault("ElectricalPower")/1000.0;
-        if(phase==null) {
-            var amps=values.GetValueOrDefault("ElectricalCurrent");
-            var volts=values.GetValueOrDefault("ElectricalVoltage")??power?.Values.GetValueOrDefault("u1");
-            if(amps==null||volts==null) return null;
-            var factor=values.GetValueOrDefault("ElectricalPowerFactor")??power?.Values.GetValueOrDefault("pf1")??R1PowerFactorDefault;
-            var lineVoltage=volts>=R1VoltageThreePhase-50.0;
-            var multiplier=!threePhase?1.0:lineVoltage?R1ThreePhaseFactor:3.0;
-            return multiplier*volts*amps*factor/1000.0;
-        }
-        return threePhase?phase*3.0:phase;
+        if(phase!=null) return phase;
+        var amps=values.GetValueOrDefault("ElectricalCurrent");
+        var volts=values.GetValueOrDefault("ElectricalVoltage")??power?.Values.GetValueOrDefault("u1");
+        if(amps==null||volts==null) return null;
+        var factor=values.GetValueOrDefault("ElectricalPowerFactor")??power?.Values.GetValueOrDefault("pf1")??R1PowerFactorDefault;
+        return volts*amps*factor/1000.0;
+    }
+    /// <summary>Onko vaihe käytössä: virta yli 0,5 A tai pätöteho yli 50 W.</summary>
+    public static bool PhaseActive(double? currentA,double? powerKw) {
+        var watts=(powerKw??0)*1000;
+        return currentA is >ActivePhaseCurrentA or < -ActivePhaseCurrentA || Math.Abs(watts)>ActivePhasePowerW;
+    }
+    /// <summary>Aktiivisten vaiheiden määrä (0–3).</summary>
+    public static int ActivePhaseCount(PowerData? power) {
+        if(power==null) return 0;
+        var count=0;
+        for(var phase=1;phase<=3;phase++) if(PhaseActive(power.Values.GetValueOrDefault("i"+phase),power.Values.GetValueOrDefault("p"+phase))) count++;
+        return count;
+    }
+    /// <summary>
+    /// Piilottaa sähkömittarin tilakortin.
+    ///
+    /// `_status_electrical_enabled` 0 piilottaa kortin. Mittausavaimet
+    /// poistetaan, jotta puuttuva avain ei lukitse webin käsinsyöttöä.
+    /// </summary>
+    public static void HideElectricalCard(Dictionary<string,double?> payload) {
+        payload["_status_electrical_enabled"]=0;
+        payload["_status_electrical_connected"]=0;
+        foreach(var key in payload.Keys.Where(k=>k.StartsWith("electrical_",StringComparison.Ordinal)||k is "_status_electrical_phase_estimate" or "_status_electrical_source").ToList()) payload.Remove(key);
     }
     public Reading Build(string hardwareId, IEnumerable<Input> input, PowerData? power, bool threePhase, string fluid, Compressor compressor, DateTimeOffset now, out string hint, bool highPressureMeasured=true, bool heatingMode=false, string? electricalMeter=null) {
         var list=input.ToList();var values=new Dictionary<string,double?>();
@@ -258,23 +280,40 @@ public sealed class Measurement {
         // Käsisyötetty sähköteho on jo kokonaisteho: sitä ei kerrota kolmella.
         // Käsinarvo tulee joko käyttäjältä sovelluksesta tai projektista.
         var manualPower=list.Where(x=>x.Fresh&&x.Role=="ElectricalPower"&&(x.Channel.Serial.StartsWith("MANUAL-",StringComparison.Ordinal)||x.Channel.Serial.StartsWith("PROJEKTI-",StringComparison.Ordinal))).Select(x=>x.Channel.Value).FirstOrDefault();
-        // Sähkömittarin valinta tulee mittausprojektista: ESP32 mittaa kaikki
-        // vaiheet erikseen, joten sen tulos on tarkka. Testo mittaa yhden
-        // vaiheen, jolloin 3-vaiheinen kokonaisteho on arvio.
+        // Sähkömittari tulee projektista ja PC kirjoittaa sen. ESP32 ja Shelly
+        // mittaavat vaiheet erikseen. Testo mittaa yhden vaiheen: 3-vaiheessa
+        // lähetetään vaiheen watit sellaisenaan, web olettaa tasapainon.
         var testoMeter=electricalMeter=="testo";
         var shellyMeter=electricalMeter=="shelly_pro_3em";
-        var esp32Kw=testoMeter?null:power?.EffectiveKw(threePhase);
+        var multiMeter=electricalMeter is "esp32" or "shelly_pro_3em" || (electricalMeter==null && power!=null);
+        var publishPhases=power!=null && !testoMeter && multiMeter;
+        var activePhases=publishPhases?ActivePhaseCount(power):0;
+        int? singlePhase=null;
+        double? meterKw=null;
+        if(publishPhases && power!=null) {
+            if(threePhase && activePhases==1) {
+                for(var phase=1;phase<=3;phase++) if(PhaseActive(power.Values.GetValueOrDefault("i"+phase),power.Values.GetValueOrDefault("p"+phase))) {singlePhase=phase;meterKw=power.Values.GetValueOrDefault("p"+phase);break;}
+            } else if(!threePhase) meterKw=power.Values.GetValueOrDefault("p1")??power.EffectiveKw(false);
+            else meterKw=power.EffectiveKw(true);
+        }
         var manualKw=manualPower!=null?manualPower/1000.0:(double?)null;
-        var testoKw=TestoPowerKw(values,power,threePhase);
-        var kw=esp32Kw??manualKw??testoKw;
+        // Käsinteho ei ole pihtimittarin lukema. Se täydentää vain puuttuvan
+        // tai nollassa olevan mittauksen, eikä siitä tule Testo-lähdettä.
+        var testoValues=values;
+        if(manualPower!=null&&values.GetValueOrDefault("ElectricalPower")==manualPower){testoValues=new Dictionary<string,double?>(values);testoValues["ElectricalPower"]=null;}
+        var testoKw=electricalMeter is null or "testo"?TestoPowerKw(testoValues,power,threePhase):null;
+        var meterReading=meterKw??testoKw;
+        // Mittarin nollalukema ei estä paikallista käsinarvoa analyysissä.
+        // Lähetettävä näyte ei sisällä käsinarvoa, joten mittarin 0 jää payloadiin
+        // ja lukitsee käsinsyötön webissä. Puuttuva teho ei lukitse.
+        var kw=meterReading is >0 ? meterReading : manualKw??meterReading;
+        var usedManual=manualKw!=null && meterReading is not >0;
         payload["electrical_power_w"]=kw*1000;
-        // Sähkön lähde kirjataan mukaan, jotta kaavio ja raportti näyttävät
-        // mistä mitattu teho on tullut: 1 = ESP32, 2 = Testo, 3 = käsinsyötetty.
-        payload["_status_electrical_source"]=kw==null?0:esp32Kw!=null?(shellyMeter?4:1):manualKw!=null?3:testoKw!=null?2:0;
-        // Vaihekohtaiset sähkölukemat julkaistaan, jotta kaavio ja raportti
-        // näyttävät saman vaihejaon kuin mittausasema. Shelly mittaa kaikki
-        // kolme vaihetta, ESP32-mittasalkku lähettää ne samoin.
-        if(power!=null) {
+        // Sähkön lähde: 1 = ESP32, 2 = Testo, 3 = käsinsyötetty, 4 = Shelly.
+        payload["_status_electrical_source"]=kw==null?0:meterKw!=null&&!usedManual?(shellyMeter?4:1):usedManual?3:testoKw!=null?2:0;
+        // Vaihekohtaiset sähkölukemat. Shelly: a→L1, b→L2, c→L3.
+        // Yhdestä vaiheesta ei lähetetä kokonaisvirtaa.
+        if(publishPhases && power!=null) {
             for(var phase=1;phase<=3;phase++) {
                 var voltage=power.Values.GetValueOrDefault("u"+phase);
                 var current=power.Values.GetValueOrDefault("i"+phase);
@@ -285,11 +324,16 @@ public sealed class Measurement {
                 if(phasePower!=null)payload["electrical_l"+phase+"_power_w"]=phasePower*1000;
                 if(factor!=null)payload["electrical_l"+phase+"_power_factor"]=factor;
             }
-            var totalCurrent=power.Values.GetValueOrDefault("i_total");
-            if(totalCurrent!=null)payload["electrical_total_current_a"]=totalCurrent;
+            if(singlePhase is {} only) {
+                var amps=power.Values.GetValueOrDefault("i"+only);
+                if(amps!=null)payload["electrical_current_a"]=amps;
+            } else {
+                var totalCurrent=power.Values.GetValueOrDefault("i_total");
+                if(totalCurrent!=null)payload["electrical_total_current_a"]=totalCurrent;
+            }
         }
-        // Testo mittasi yhden vaiheen ja kokonaisteho arvioitiin kolminkertaisena.
-        if(threePhase&&kw!=null&&esp32Kw==null&&manualKw==null) payload["_status_electrical_phase_estimate"]=1;
+        var singleClamp=threePhase && !usedManual && (singlePhase!=null || (testoMeter && (testoKw!=null || values.ContainsKey("ElectricalCurrent") || values.ContainsKey("ElectricalPower"))));
+        if(singleClamp) payload["_status_electrical_phase_estimate"]=1;
         double? Capacity(string prefix) {
             var water=values.GetValueOrDefault(prefix=="Evap" ? "WaterFlow" : "CondWaterFlow");
             var tin=values.GetValueOrDefault(prefix+"InTemperature");var tout=values.GetValueOrDefault(prefix+"OutTemperature");

@@ -115,11 +115,34 @@ public sealed class ShellyClient : IDisposable {
         if(!System.Text.RegularExpressions.Regex.IsMatch(host,@"^[a-z0-9][a-z0-9\-\.]{0,63}$")) throw new FormatException("Anna Shellyn IP-osoite tai verkkonimi, esimerkiksi 192.168.50.61.");
         return host;
     }
+    /// <summary>Shelly Pro 3EM Gen2 -tilakysely.</summary>
+    public static string StatusUrl(string host)=>$"http://{ValidateHost(host)}/rpc/EM.GetStatus?id=0";
     /// <summary>Hakee mittarin hetkelliset lukemat.</summary>
     public async Task<ShellyData> Read(string host,CancellationToken token=default) {
-        var address=ValidateHost(host);
-        var bytes=await http.GetByteArrayAsync($"http://{address}/rpc/EM.GetStatus?id=0",token);
+        var bytes=await http.GetByteArrayAsync(StatusUrl(host),token);
         return ShellyData.Parse(Encoding.UTF8.GetString(bytes));
+    }
+    /// <summary>
+    /// Etsii Shelly Pro 3EM -mittarit valitusta yksityisestä /24-verkosta.
+    ///
+    /// Haku kysyy jokaiselta osoitteelta EM.GetStatus-rajapintaa. Vain laite,
+    /// joka vastaa kelvollisella mittausobjektilla, hyväksytään.
+    /// </summary>
+    public async Task<string[]> Scan(string subnet,CancellationToken token,IProgress<int>? progress=null) {
+        var prefix=ValidateHost(subnet.Trim().TrimEnd('.')+".1");
+        prefix=string.Join('.',prefix.Split('.')[..3]);
+        var found=new System.Collections.Concurrent.ConcurrentBag<string>();
+        using var scanHttp=new HttpClient(new HttpClientHandler{UseProxy=false}){Timeout=TimeSpan.FromMilliseconds(700)};
+        await Parallel.ForEachAsync(Enumerable.Range(1,254),new ParallelOptions{MaxDegreeOfParallelism=24,CancellationToken=token},async(i,ct)=>{
+            var target=prefix+"."+i;
+            try {
+                var bytes=await scanHttp.GetByteArrayAsync(StatusUrl(target),ct);
+                var data=ShellyData.Parse(Encoding.UTF8.GetString(bytes));
+                if(data.Phases.Count==3) found.Add(target);
+            } catch(Exception e) when(e is HttpRequestException or OperationCanceledException or JsonException or FormatException or System.Net.Sockets.SocketException) {}
+            progress?.Report(i);
+        });
+        return found.OrderBy(x=>x,StringComparer.Ordinal).ToArray();
     }
     public void Dispose()=>http.Dispose();
 }

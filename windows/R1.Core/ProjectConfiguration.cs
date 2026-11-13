@@ -37,10 +37,10 @@ public sealed class ProjectConfiguration {
     /// Projektin sähkömittari: "esp32", "testo" tai "shelly_pro_3em"
     /// (null, jos ei ole asetettu).
     ///
-    /// Valinta tehdään verkkokäyttöliittymässä mittausprojektin asetuksena ja
-    /// mittausasema seuraa sitä. ESP32 mittaa kaikki kolme vaihetta erikseen,
-    /// Testo mittaa yhden vaiheen, jolloin 3-vaiheinen kokonaisteho on arvio.
-    /// Shelly Pro 3EM mittaa kaikki kolme vaihetta erikseen.
+    /// Valinta tehdään PC-sovelluksessa, koska web ei ole lähiverkossa.
+    /// PC kirjoittaa kentät electrical_meter ja electrical_meter_host.
+    /// Syöttövaihe (supply_phase) tulee webistä ja PC vain lukee sen.
+    /// ESP32 ja Shelly mittaavat vaiheet erikseen. Testo mittaa yhden vaiheen.
     /// </summary>
     public string? ElectricalMeter {get;init;}
     /// <summary>
@@ -50,6 +50,10 @@ public sealed class ProjectConfiguration {
     /// mittausasema ei voi lukea Shellyn lukemia.
     /// </summary>
     public string? ElectricalMeterHost {get;init;}
+    /// <summary>PC:n mittarivalinnat. null = ei mittaria.</summary>
+    public static readonly (string? Code,string Label)[] ElectricalMeterChoices=new (string?,string)[]{(null,"Ei mittaria"),("esp32","ESP32-mittasalkku"),("testo","Testo (1 vaihe)"),("shelly_pro_3em","Shelly Pro 3EM")};
+    public static string? ElectricalMeterCode(string? label){foreach(var choice in ElectricalMeterChoices)if(choice.Label==label)return choice.Code;return null;}
+    public static string ElectricalMeterChoiceLabel(string? code){foreach(var choice in ElectricalMeterChoices)if(choice.Code==code)return choice.Label;return "Ei mittaria";}
     /// <summary>Sähkömittarin kuvaus käyttöliittymää varten.</summary>
     public string ElectricalMeterLabel=>ElectricalMeter switch {
         "esp32"=>"ESP32-mittasalkku (mittaa kaikki kolme vaihetta)",
@@ -72,6 +76,11 @@ public sealed class ProjectConfiguration {
     /// Onko laite ilmalämpöpumppu (ILP), jossa korkeapaine jää usein
     /// mittaamatta ja lämmitystoiminto voidaan mitata.
     public bool IsAirHeatPump=>Equipment is "air_to_water_hp";
+    /// <summary>
+    /// Lämmitystilan valinta kuuluu vain ilma–ilmalämpöpumpulle (ILP).
+    /// Muilla laitetyypeillä valinta on estetty.
+    /// </summary>
+    public bool AllowsHeatingMode=>Equipment=="air_to_air_hp";
     /// <summary>
     /// Onko laite lämpöpumppu.
     ///
