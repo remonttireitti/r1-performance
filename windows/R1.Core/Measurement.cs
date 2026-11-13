@@ -159,7 +159,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.29";
+    public const string AppVersion="1.0.30";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -267,6 +267,9 @@ public sealed class Measurement {
         var testoKw=TestoPowerKw(values,power,threePhase);
         var kw=esp32Kw??manualKw??testoKw;
         payload["electrical_power_w"]=kw*1000;
+        // Sähkön lähde kirjataan mukaan, jotta kaavio ja raportti näyttävät
+        // mistä mitattu teho on tullut: 1 = ESP32, 2 = Testo, 3 = käsinsyötetty.
+        payload["_status_electrical_source"]=kw==null?0:esp32Kw!=null?1:manualKw!=null?3:testoKw!=null?2:0;
         // Testo mittasi yhden vaiheen ja kokonaisteho arvioitiin kolminkertaisena.
         if(threePhase&&kw!=null&&esp32Kw==null&&manualKw==null) payload["_status_electrical_phase_estimate"]=1;
         double? Capacity(string prefix) {

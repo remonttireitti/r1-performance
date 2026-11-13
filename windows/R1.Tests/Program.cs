@@ -152,6 +152,26 @@ Test("Assessment ranges distinguish EEV and TXV without diagnosing a failed valv
 Test("Missing measurements and stopped-compressor pressure ratio limit diagnosis",()=>{var reading=new Reading("t","t",new(){["p_low_barg"]=4.41,["p_high_barg"]=4.41},new());var rules=new AssessmentEngine().Evaluate(reading,"R32","txv",new(),Array.Empty<string>());Assert(rules.Any(a=>a.Title=="Arvio on osittainen"));Assert(rules.Any(a=>a.Title.StartsWith("Painesuhde")&&a.Level==AssessmentLevel.Warning));});
 Test("Malformed circuit nodes are ignored and required loop nodes restored",()=>{using var json=JsonDocument.Parse("{\"nodes\":[null,1,{\"kind\":\"receiver\",\"leg\":\"liquid\",\"order\":\"10\"}]}");var nodes=CircuitDocument.Parse(json.RootElement);Assert(nodes.Count==5&&nodes.Single(n=>n.Kind=="receiver").Order==10);});
 Test("Equipment relevance hides liquid-only points for an ILP, electrical points stay in",()=>{using var json=JsonDocument.Parse("{\"equipment_type\":\"air_to_air_hp\"}");var p=ProjectConfiguration.Parse(json.RootElement);Assert(!p.IsRelevantRole("WaterFlow")&&p.IsRelevantRole("ElectricalPower")&&p.IsRelevantRole("CondAirInTemperature"));});
+Test("Sähkölaatikon lähteet: teho ja virta samasta mittarista",()=>{
+    var esp32=PowerData.Parse("{\"tp\":4.23,\"u1\":231,\"i1\":18.2,\"pf1\":0.94}");
+    // ESP32 mittaa tehon, Teston pihtiamperimittari näyttää 0,0 A.
+    var source=R1ElectricalSource.Resolve("esp32",4230,false,0.0,esp32,true);
+    Assert(source.Meter=="esp32","lähte on ESP32");
+    Near(source.PowerKw,4.23);
+    Assert(source.CurrentA==null,"kolmivaiheessa virta näytetään vaiheriveillä");
+    Near(source.OtherCurrentA,0.0);
+    Assert(source.Warning!=null&&source.Warning.Contains("Pihtiamperimittari"),"ristiriidasta varoitetaan");
+    // Testo on lähde: virta on samasta mittarista kuin teho.
+    var testo=R1ElectricalSource.Resolve("testo",2500,true,11.2,null,false);
+    Assert(testo.Meter=="testo","lähde on Testo");
+    Near(testo.CurrentA,11.2);
+    Assert(testo.OtherCurrentA==null,"toista mittaria ei ole");
+    Assert(testo.Estimated,"arvio on merkitty");
+    Assert(testo.Warning==null,"ei ristiriitaa");
+    // Ilman mittaria lukema on käsinsyötetty.
+    var manual=R1ElectricalSource.Resolve(null,3000,false,null,null,false);
+    Assert(manual.Meter=="manual"&&manual.CurrentA==null&&manual.Warning==null);
+});
 Test("Testo current alone marks the electrical meter as connected",()=>{var clamp=new Channel("t","T770","ClampCurrentAC","1",Kind.Current,12.3,"A");var reading=engine.Build("PC-T",new[]{new Input(clamp,"ElectricalCurrent",true)},null,false,"R410A",new(),time,out _);Assert(reading.payload["_status_electrical_connected"]==1);Assert(reading.payload["electrical_power_w"]==null);var none=engine.Build("PC-T",new[]{new Input(new Channel("t","T115i","Temperature","1",Kind.Temperature,1,"C"),"SuctionTemperature",true)},null,false,"R410A",new(),time,out _);Assert(none.payload["_status_electrical_connected"]==0);});
 Test("High pressure choice: air heat pumps default to not measured, the project setting decides",()=>{using var unset=JsonDocument.Parse("{\"equipment_type\":\"air_to_water_hp\"}");Assert(!ProjectConfiguration.Parse(unset.RootElement).MeasuresHighPressure);using var yes=JsonDocument.Parse("{\"equipment_type\":\"air_to_water_hp\",\"high_pressure_measured\":true}");Assert(ProjectConfiguration.Parse(yes.RootElement).MeasuresHighPressure);using var no=JsonDocument.Parse("{\"equipment_type\":\"water_to_water_hp\",\"high_pressure_measured\":false}");Assert(!ProjectConfiguration.Parse(no.RootElement).MeasuresHighPressure);});
 Test("Without high pressure the COP comes from the measured heat output, not from the refrigerant",()=>{var inputs=new[]{new Input(new Channel("e","T115i","Temperature","1",Kind.Temperature,20,"°C"),"EvapAirInTemperature",true),new Input(new Channel("e2","T115i","Temperature","2",Kind.Temperature,10,"°C"),"EvapAirOutTemperature",true),new Input(new Channel("f","T405i","VolumeFlow","1",Kind.VolumeFlow,600,"m³/h"),"AirVolumeFlow",true),new Input(new Channel("p","PZEM","Power","1",Kind.Power,2000,"W"),"ElectricalPower",true)};var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,highPressureMeasured:false);Assert(reading.calculated["cop"]!=null,"COP mitataan lämpötehosta");Assert(reading.calculated["superheat_c"]==null,"kylmäaineen tilaa ei lasketa");});
@@ -237,6 +257,12 @@ Test("Projektin sähkömittari määrää tehon lähteen ja arvio-lipun",()=>{
     var single=engine.Build("PC-T",new[]{testo},pzem,false,"R410A",new(),time,out _,electricalMeter:"testo");
     Near(single.payload["electrical_power_w"],2500);
     Assert(!single.payload.ContainsKey("_status_electrical_phase_estimate"),"1-vaiheessa ei arviota");
+    // Sähkön lähde kirjataan mukaan, jotta kaavio näyttää mistä teho on tullut.
+    Near(withTesto.payload["_status_electrical_source"],2);
+    Near(withEsp32.payload["_status_electrical_source"],1);
+    var manualPower=new Input(new Channel("MANUAL-ElectricalPower","Kasin","ElectricalPower","1",Kind.Power,5000,"W"),"ElectricalPower",true);
+    var manualReading=engine.Build("PC-T",new[]{manualPower},null,false,"R410A",new(),time,out _);
+    Near(manualReading.payload["_status_electrical_source"],3);
 });
 Test("Sähköasetukset tulevat projektista eikä tuntematta arvoa hyväksytä",()=>{
     using var json=JsonDocument.Parse("{\"id\":\"p\",\"supply_phase\":\"three_phase\",\"electrical_meter\":\"testo\"}");

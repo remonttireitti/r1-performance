@@ -41,6 +41,9 @@ public sealed class CircuitView : FrameworkElement {
     public Dictionary<string,double?>? LiveRoles {get=>(Dictionary<string,double?>?)GetValue(LiveRolesProperty);set=>SetValue(LiveRolesProperty,value);}
     public PowerData? Power {get=>(PowerData?)GetValue(PowerProperty);set=>SetValue(PowerProperty,value);}
     public int? SupplyPhase {get=>(int?)GetValue(SupplyPhaseProperty);set=>SetValue(SupplyPhaseProperty,value);}
+    /// <summary>Onko tallennusjakso käynnissä: lukemat tallentuvat pilveen.</summary>
+    public static readonly DependencyProperty RecordingActiveProperty=DependencyProperty.Register(nameof(RecordingActive),typeof(bool),typeof(CircuitView),new FrameworkPropertyMetadata(false,FrameworkPropertyMetadataOptions.AffectsRender));
+    public bool RecordingActive {get=>(bool)GetValue(RecordingActiveProperty);set=>SetValue(RecordingActiveProperty,value);}
     private double? Role(string role)=>LiveRoles?.GetValueOrDefault(role);
     public static readonly DependencyProperty ManualRolesProperty=DependencyProperty.Register(nameof(ManualRoles),typeof(string[]),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
     public string[]? ManualRoles {get=>(string[]?)GetValue(ManualRolesProperty);set=>SetValue(ManualRolesProperty,value);}
@@ -54,7 +57,7 @@ public sealed class CircuitView : FrameworkElement {
     /// mittausaseman tummaan käyttöliittymään ja lukemat erottuvat myös
     /// kirkkaassa valossa kenttäkäytössä.
     /// </summary>
-    private static readonly Brush Ink=B("#FFFFFF"),Background=B("#12151C"),Surface=B("#1C212B"),Readout=B("#0F172A"),Muted=B("#A0AAB8"),Line=B("#475569"),LineSoft=B("#334155"),Low=B("#38BDF8"),High=B("#F97316"),Liquid=B("#E0B252"),Secondary=B("#2DD4BF"),Supply=B("#EF4444"),Return=B("#38BDF8"),Faint=B("#64748B");
+    private static readonly Brush Ink=B("#FFFFFF"),Background=B("#12151C"),Surface=B("#1C212B"),Readout=B("#0F172A"),Muted=B("#A0AAB8"),Line=B("#475569"),LineSoft=B("#334155"),Low=B("#38BDF8"),High=B("#F97316"),Liquid=B("#E0B252"),Secondary=B("#2DD4BF"),Supply=B("#EF4444"),Return=B("#38BDF8"),Faint=B("#64748B"),Recording=B("#34D399");
     private static readonly Pen Outline=new(B("#64748B"),1.15);
     private readonly Thermo thermo=new();
     private sealed record Box(double W,double H,double InX,double InY,double OutX,double OutY);
@@ -147,6 +150,13 @@ public sealed class CircuitView : FrameworkElement {
         Side(dc,80,"Evap",Project?.EvapSide??"air",anchoredHydronic?.Collection==true,evapX-111);
         Side(dc,condX+218,"Cond",Project?.CondSide??"water",anchoredHydronic?.Heating==true,condX+247);
         Electrical(dc,center);
+        // Tallennuksen tila näkyy kaaviossa. Lukemat tallentuvat pilveen vain
+        // tallennusjakson aikana, muuten ne näkyvät vain livenä. Merkki on
+        // kaavion vasemmassa yläkulmassa, joka on näkyvissä myös vieritetyssä
+        // näkymässä.
+        var badgeLabel=RecordingActive?"TALLENNUS ●":"EI TALLENNETA";
+        dc.DrawRectangle(Surface,new Pen(Line,.8),new(scene.MinX+28,8,144,26));
+        TextAt(dc,badgeLabel,scene.MinX+100,21,11,RecordingActive?Recording:Faint,"middle",true);
         // Lämmitystoiminnossa siseyksikkö on lauhdutin ja ulkoyksikkö
         // höyrystin: hyödyllinen lämpöteho mitataan siseyksikön puolelta.
         if(HeatingMode){Text(dc,"LÄMMITYSTOIMINTO",width/2,42,11,High,false,true);Text(dc,"Lämpöteho mitataan lauhduttimen puolelta",width/2,58,9.5,Muted);}
@@ -293,31 +303,52 @@ public sealed class CircuitView : FrameworkElement {
     private double? BoxValue(string key)=>BoxRoles.TryGetValue(key,out var role)?Role(role):null;
     /// <summary>Onko arvo syötetty käsin.</summary>
     private bool IsManualBox(string key)=>BoxRoles.TryGetValue(key,out var role)&&ManualRoles?.Contains(role)==true;
+    /// <summary>
+    /// Sähkömittauksen alue piirikaavion alla.
+    ///
+    /// Teho ja virta näytetään samasta lähteestä: ESP32-mittasalkusta tai
+    /// Teston pihtiamperimittarista. Toisen mittarin lukema näytetään erillisenä
+    /// ja merkitään, jotta laatikko ei näytä ristiriitaa kuten "4,23 kW" ja
+    /// "0,0 A" samasta kohtaa.
+    /// </summary>
     private void Electrical(DrawingContext dc,double cx) {
-        var current=V("electrical_current_a");
-        var estimate=V("_status_electrical_phase_estimate")!=null;
-        var hasPhases=Power!=null;
         var threePhase=SupplyPhase==3;
-        // Kolme vaihetta tarvitsee kolme riviä, joten laatikko on korkeampi.
-        var height=(estimate||current!=null||(hasPhases&&threePhase))?92.0:76.0;
-        dc.DrawRectangle(Surface,new Pen(Line,.8),new(cx-126,378,252,height));
-        Text(dc,"SÄHKÖ",cx,387,11,Muted,false,true);
-        // Mittarin valinta tulee projektista: Testo mittaa yhden vaiheen, jolloin
-        // kokonaisteho on laskettu arviona ja se näytetään lukemasta. ESP32:n
-        // oma mittaus on tarkka ja näytetään suoraan.
-        var testoMeter=Project?.ElectricalMeter=="testo";
-        var kw=Power==null||testoMeter?V("electrical_power_w")/1000:SupplyPhase==null?null:Power.EffectiveKw(threePhase);
+        var estimate=V("_status_electrical_phase_estimate")!=null;
+        var measured=V("electrical_power_w");
+        if(measured==null&&Reading==null&&Power!=null&&Project?.ElectricalMeter!="testo")measured=Power.EffectiveKw(threePhase)*1000;
+        // Yksi lähde: teho ja virta näytetään samasta mittarista.
+        var source=R1ElectricalSource.Resolve(Project?.ElectricalMeter,measured,estimate,V("electrical_current_a"),Power,threePhase,(int?)V("_status_electrical_source"));
+        var kw=source.PowerKw;
+        var sourceText=source.Meter switch {
+            "esp32"=>threePhase?"ESP32-mittari (3 vaihetta)":"ESP32-mittari (1 vaihe)",
+            "testo"=>"Testo (1 vaihe)",
+            "manual"=>"käsinsyötetty arvo",
+            _=>"sähkömittaria ei ole yhteydessä"};
+        var lines=new List<(string Text,double Size,Brush Brush,bool Mono,bool Bold)>();
+        lines.Add(("SÄHKÖ",11,Muted,false,true));
+        lines.Add((kw==null?"ei mitattu":(source.Estimated?"≈ ":"")+F(kw,2)+" kW",13,kw==null?Muted:Ink,true,true));
+        lines.Add((sourceText,9.5,Muted,false,false));
+        if(source.CurrentA is {} current)lines.Add(("I "+F(current,1)+" A",12,Ink,true,true));
+        if(Power!=null)for(var i=1;i<=(threePhase?3:1);i++) {
+            var voltage=Power.Values.GetValueOrDefault("u"+i);var amps=Power.Values.GetValueOrDefault("i"+i);var pf=Power.Values.GetValueOrDefault("pf"+i);
+            var line=voltage==null&&amps==null&&pf==null?"ei mitattu":F(voltage)+" V   "+F(amps,2)+" A   PF "+F(pf,2);
+            lines.Add(("L"+i+"   "+line,11,voltage==null&&amps==null?Muted:Ink,true,true));
+        }
+        // Toisen mittarin virta näytetään erillään, jottei laatikko näytä
+        // kahta eri mittarin lukua ikään kuin ne olisivat samasta.
+        if(source.OtherCurrentA is {} other)lines.Add(("I "+F(other,1)+" A (Testo)",12,Faint,true,true));
+        if(source.Estimated)lines.Add(("arvio: 3 × vaiheen teho (vaiheet oletettu tasapainossa, ±5 %)",10,Muted,false,false));
         var energy=Power?.Values.GetValueOrDefault("e")/1000;
-        Text(dc,(kw==null?"ei mitattu":F(kw,2)+" kW")+"   ·   "+(energy==null?"ei mitattu":F(energy,2)+" kWh"),cx,402,13,kw==null?Muted:Ink,true);
-        var y=416.0;
-        if(current!=null){Text(dc,"I "+F(current,1)+" A",cx,y,12,Ink,true);y+=13;}
-        if(hasPhases)for(var i=1;i<=(threePhase?3:1);i++){var voltage=Power?.Values.GetValueOrDefault("u"+i);var amps=Power?.Values.GetValueOrDefault("i"+i);var pf=Power?.Values.GetValueOrDefault("pf"+i);var line=voltage==null&&amps==null&&pf==null?"ei mitattu":F(voltage)+" V   "+F(amps,2)+" A   PF "+F(pf,2);Text(dc,"L"+i+"   "+line,cx,y,11,voltage==null&&amps==null?Muted:Ink,true);y+=13;}
-        if(estimate)Text(dc,"arvio: 3 × vaiheen teho (vaiheet oletettu tasapainossa, ±5 %)",cx,y,10,Muted);
-        // Sähkömittari näytetään aina: jos mittaria ei ole, arvon voi syöttää
-        // käsin (MITTAUS → Käsinarvot). Ilman sähkötehoa COP:ia ei lasketa.
+        if(energy!=null&&energy>0)lines.Add((F(energy,2)+" kWh",11,Muted,true,false));
+        if(source.Warning!=null)lines.Add((source.Warning,9.5,High,false,false));
         var note=Project?.ElectricalEnabled==false?"ei kuulu kokoonpanoon · syötä käsin":kw==null?"ei mitattu · syötä käsin":"";
-        if(note!="")Text(dc,note,cx,378+height-8,9.5,Muted);
-    }    private void Gauge(DrawingContext dc,double cx,double cy,string caption,double? value,bool high) {
+        if(note!="")lines.Add((note,9.5,Muted,false,false));
+        var height=14+lines.Sum(l=>l.Size+3.5)+10;
+        dc.DrawRectangle(Surface,new Pen(Line,.8),new(cx-126,378,252,height));
+        var y=378+16.0;
+        foreach(var line in lines){Text(dc,line.Text,cx,y,line.Size,line.Brush,line.Mono,line.Bold);y+=line.Size+3.5;}
+    }
+    private void Gauge(DrawingContext dc,double cx,double cy,string caption,double? value,bool high) {
         var accent=high?High:Low;var (min,max,step)=thermo.PressureScale(Fluid,high,value);
         const double r=68;Text(dc,caption,cx,cy-r-24,11,Muted,false,true);
         void Arc(double radius,Brush b){var g=new StreamGeometry();using(var c=g.Open()){c.BeginFigure(Polar(cx,cy,radius,0),false,false);c.ArcTo(Polar(cx,cy,radius,1),new(radius,radius),0,true,SweepDirection.Clockwise,true,false);}dc.DrawGeometry(null,new Pen(b,1),g);}

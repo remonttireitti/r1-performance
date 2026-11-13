@@ -16,8 +16,27 @@ public sealed class Station : Notify, IDisposable {
     private Secrets secrets; private readonly IProbeRoleStore roleStore;
     private readonly IOpenMeasurementProvider measurementProvider; private readonly IMeasurementSelectionStore measurementSelection;
     public ObservableCollection<OpenMeasurement> OpenMeasurements {get;}=new(); private OpenMeasurement? chosenMeasurement;
-    public OpenMeasurement? ChosenMeasurement {get=>chosenMeasurement;set{if(!Set(ref chosenMeasurement,value))return;if(value!=null){SelectedProjectConfiguration=null;measurementSelection.ProjectId=value.Id;_ = LoadProjectConfiguration(value.Id);_ = RefreshRecordingState();}else{SelectedProjectConfiguration=null;RecordingActive=false;recordingSessionId=null;Refresh();}}}
+    public OpenMeasurement? ChosenMeasurement {get=>chosenMeasurement;set{
+        // Projektin vaihto on estetty tallennuksen aikana, jotta lukemat eivät
+        // siirry toiseen projektiin kesken tallennusjaksoa.
+        if(recordingActive){Message="Lopeta tallennus ennen projektin vaihtamista.";Refresh();return;}
+        if(!Set(ref chosenMeasurement,value))return;
+        if(value!=null){SelectedProjectConfiguration=null;measurementSelection.ProjectId=value.Id;_ = LoadProjectConfiguration(value.Id);_ = RefreshRecordingState();}
+        else{SelectedProjectConfiguration=null;RecordingActive=false;recordingSessionId=null;cloudSessionOpen=false;Refresh();}
+    }}
+    /// <summary>
+    /// Voiiko mittausprojektiin vaihtaa.
+    ///
+    /// Vaihto on mahdollista vain, kun tallennus ei ole käynnissä.
+    /// </summary>
+    public bool CanChangeProject=>!recordingActive;
     public string OpenMeasurementStatus {get;private set;}="Ladataan tallennetun käyttäjän avoimet mittaukset…";
+    /// <summary>
+    /// Projektivalitsimen ohje.
+    ///
+    /// Projektin vaihto on mahdollista vain, kun tallennus ei ole käynnissä.
+    /// </summary>
+    public string ProjectSelectionHint=>OpenMeasurementStatus+(recordingActive?" · Tallennus on käynnissä: lopeta tallennus ennen projektin vaihtamista.":"");
     public ProjectConfiguration? SelectedProjectConfiguration {get;private set;}
     public bool HasProject=>ChosenMeasurement!=null;
     private bool ProjectReady=>!HasProject || SelectedProjectConfiguration?.Id==ChosenMeasurement?.Id;
@@ -91,24 +110,36 @@ public sealed class Station : Notify, IDisposable {
     /// Tallennusjakso: lukemat tallentuvat vain jakson aikana.
     private bool recordingActive;
     private string? recordingSessionId;
+    /// Onko pilvessä tälle projektille auki oleva tallennusjakso.
+    private bool cloudSessionOpen;
     /// Onko tallennus käynnissä.
     public bool RecordingActive{get=>recordingActive;private set=>Set(ref recordingActive,value);}
     /// Tallennuksen tila käyttöliittymää varten.
-    public string RecordingStatus=>recordingActive?"Tallennus ●":"Tallennus ○";
+    public string RecordingStatus=>recordingActive?"Tallennus käynnissä":"Tallennus ei käynnissä";
+    /// Tallennuspainikkeen teksti kertoo, mitä painike tekee.
+    public string RecordingButtonLabel=>recordingActive?"Lopeta tallennus":"Aloita tallennus";
     public string RecordingDetail=>recordingActive
         ?"Lukemat tallentuvat tähän projektiin. Lopeta tallennus, kun mittaus on riittävä."
-        :"Ennen tallennuksen aloittamista mittaus näkyy vain livenä eikä lukemia tallenneta.";
+        :cloudSessionOpen
+            ?"Pilvessä on tälle projektille auki oleva tallennusjakso, mutta PC ei lähetä lukemia tallennettavaksi. Aloita tallennus painikkeella."
+            :"Ennen tallennuksen aloittamista mittaus näkyy vain livenä eikä lukemia tallenneta.";
     /// Voiko tallennuksen aloittaa.
     public bool CanStartRecording=>HasProject&&HasUser&&!recordingActive;
     /// Aloittaa tallennusjakson ja lähettää sen pilveen.
+    ///
+    /// Pilvessä jo oleva auki oleva jakso jatketaan, joten uutta jaksoa ei
+    /// avata turhaan. Käynnistys ei aloita tallennusta: tallennus alkaa vain
+    /// tästä painikkeesta.
     public async Task StartRecording() {
         var project=ChosenMeasurement;
         if(project==null){Message="Valitse projekti ennen tallennuksen aloittamista.";Refresh();return;}
+        if(recordingActive)return;
         try {
             var token=await AccessToken();
-            await cloud.Request(HttpMethod.Post,"/rest/v1/r1_recording_sessions",new {project_id=project.Id,device_id=secrets.DeviceId,started_at=DateTimeOffset.UtcNow.ToString("O")},token,ct:life.Token);
+            if(await OpenSessionId(project.Id,token)==null)
+                await cloud.Request(HttpMethod.Post,"/rest/v1/r1_recording_sessions",new {project_id=project.Id,device_id=secrets.DeviceId,started_at=DateTimeOffset.UtcNow.ToString("O")},token,ct:life.Token);
             recordingSessionId=await OpenSessionId(project.Id,token);
-            RecordingActive=true;
+            RecordingActive=true;cloudSessionOpen=true;
             Message="Tallennus aloitettu. Lukemat tallentuvat, kunnes lopetat tallennuksen.";
         } catch(Exception e){RecordingActive=false;Message="Tallennuksen aloitus epäonnistui: "+e.Message;}
         Refresh();
@@ -118,9 +149,9 @@ public sealed class Station : Notify, IDisposable {
         var sessionId=recordingSessionId;
         try {
             var token=await AccessToken();
-            if(sessionId!="")await cloud.Request(HttpMethod.Patch,$"/rest/v1/r1_recording_sessions?id=eq.{sessionId}",new {ended_at=DateTimeOffset.UtcNow.ToString("O")},token,ct:life.Token);
-            RecordingActive=false;recordingSessionId=null;
-            Message="Tallennus lopetettu.";
+            if(!string.IsNullOrEmpty(sessionId))await cloud.Request(HttpMethod.Patch,$"/rest/v1/r1_recording_sessions?id=eq.{sessionId}",new {ended_at=DateTimeOffset.UtcNow.ToString("O")},token,ct:life.Token);
+            RecordingActive=false;recordingSessionId=null;cloudSessionOpen=false;
+            Message="Tallennus lopetettu. Lukemia ei tallenneta enempää.";
         } catch(Exception e){Message="Tallennuksen lopetus epäonnistui: "+e.Message;}
         Refresh();
     }
@@ -131,13 +162,17 @@ public sealed class Station : Notify, IDisposable {
         return rows[0].GetProperty("id").GetString();
     }
     /// Päivittää tallennuksen tilan valitulle projektille.
+    ///
+    /// Käynnistys ei aloita tallennusta: pilvessä oleva auki oleva jakso vain
+    /// kirjataan ylös, ja tallennus alkaa käyttäjän painikkeesta.
     public async Task RefreshRecordingState() {
         var project=ChosenMeasurement;
-        if(project==null||!HasUser){RecordingActive=false;Refresh();return;}
+        if(project==null||!HasUser){RecordingActive=false;cloudSessionOpen=false;Refresh();return;}
         try {
             var token=await AccessToken();
             recordingSessionId=await OpenSessionId(project.Id,token);
-            RecordingActive=recordingSessionId!=null;
+            cloudSessionOpen=recordingSessionId!=null;
+            if(recordingActive&&recordingSessionId==null){RecordingActive=false;Message="Tallennusjakso sulkeutui pilvessä. Tallennus lopetettu.";}
         } catch(Exception e){sessionError=e.Message;}
         Refresh();
     }
@@ -276,7 +311,7 @@ public sealed class Station : Notify, IDisposable {
         Changed();Changed(nameof(IntervalError));Changed(nameof(TimingSummary));Changed(nameof(CadenceDescription));
     }}
     public string IntervalError=>intervalInput.Error;
-    public string TimingSummary=>$"{Settings.SampleIntervalSeconds.ToString("0.##",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))} s · lähetyserä 10 s · "+(paused ? "tauolla" : "jatkuva mittaus");
+    public string TimingSummary=>$"{Settings.SampleIntervalSeconds.ToString("0.##",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))} s · lähetyserä 10 s · "+(paused ? "tauolla" : "jatkuva mittaus")+" · "+(recordingActive?"tallennus käynnissä":"ei tallenneta");
     public bool HasUser=>!secrets.UserRemoved && !string.IsNullOrWhiteSpace(secrets.UserId);
     public string SessionSummary=>HasUser ? $"Kirjautunut · {(string.IsNullOrWhiteSpace(secrets.Email) ? "tallennettu käyttäjä" : secrets.Email)}" : secrets.UserRemoved ? "Käyttäjä poistettu tältä PC:ltä" : "Käyttäjää ei ole tallennettu";
     public string SessionDetail=>sessionError!="" ? sessionError : HasUser ? "Istunto palautuu ja uusiutuu automaattisesti. Salasanaa ei tallenneta." : "Kirjaudu kerran omalla bc-smartapp-tunnuksellasi.";
@@ -346,8 +381,14 @@ public sealed class Station : Notify, IDisposable {
     /// kysyisi mittauksen pysäyttämistä, kun mittaus ei ole alkanut.
     /// </summary>
     public bool Running=>started && !paused && !diagnostics;
-    public string PauseLabel=>paused ? "Jatka mittausta" : "Tauota mittaus";
-    public string MeasurementStatus=>diagnostics ? "Diagnostiikka · ei tallennusta" : paused ? "Mittaus tauolla" : !ProjectReady ? "Odotetaan projektin asetuksia" : !HasFreshSource ? "Odotetaan anturidataa" : "Mittaus käynnissä · "+(secrets.UserRemoved ? "pilvilähetys uloskirjauduttu" : !IsPaired ? "paritus puuttuu" : lastSuccessfulUpload is {} sent ? $"lähetetty {(int)(DateTimeOffset.UtcNow-sent).TotalSeconds} s sitten" : "automaattinen lähetys");
+    /// <summary>
+    /// Näytteidenoton tilan painike.
+    ///
+    /// Tämä ei ole tallennuspainike: se keskeyttää näytteiden oton ja
+    /// pilvilähetyksen. Pilveen tallentaminen ohjataan tallennuspainikkeella.
+    /// </summary>
+    public string PauseLabel=>paused ? "Jatka näytteidenotto" : "Tauota näytteidenotto";
+    public string MeasurementStatus=>diagnostics ? "Diagnostiikka · ei tallennusta" : paused ? "Mittaus tauolla" : !ProjectReady ? "Odotetaan projektin asetuksia" : !HasFreshSource ? "Odotetaan anturidataa" : "Mittaus käynnissä · "+(recordingActive?"tallennus käynnissä":cloudSessionOpen?"ei tallenneta (jakso auki pilvessä)":"ei tallenneta")+" · "+(secrets.UserRemoved ? "pilvilähetys uloskirjauduttu" : !IsPaired ? "paritus puuttuu" : lastSuccessfulUpload is {} sent ? $"lähetetty {(int)(DateTimeOffset.UtcNow-sent).TotalSeconds} s sitten" : "automaattinen lähetys");
     /// <summary>
     /// Kertoo, jakaako PC tietoja juuri nyt.
     ///
@@ -527,7 +568,7 @@ public sealed class Station : Notify, IDisposable {
             return await cloud.Ingest(HardwareId,secrets.DeviceKey,readings,life.Token,projectId,probeRoles,liveOnly,fresh);
         }
     }
-    public void TogglePause() {paused=!paused;if(!paused)sampleCadence.Reset();Message=paused ? "Mittaus ja lähetys tauolla. Anturien live-näkymä jatkuu." : "Mittaus ja lähetys jatkuvat automaattisesti.";Refresh();}
+    public void TogglePause() {paused=!paused;if(!paused)sampleCadence.Reset();Message=paused ? (recordingActive?"Näytteidenotto on tauolla. Tallennusjakso on edelleen auki, mutta lukemia ei lähetä, ennen kuin jatkat.":"Näytteidenotto on tauolla. Anturien live-näkymä jatkuu.") : "Näytteidenotto jatkuu.";Refresh();}
     private void WriteIngestDiagnostics(bool success,string? error=null) {
         try {
             Store.WriteIngestDiagnostics(new {hardware_id=HardwareId,firmware_version=Measurement.Version,application_started_at=startedAt.ToString("O"),observed_at=DateTimeOffset.UtcNow.ToString("O"),automatic=true,paused,refrigerant=EffectiveFluid,project_selected=HasProject,project_ready=ProjectReady,has_saved_user=HasUser,pairing_unchanged=PairingUnchanged,sample_interval_seconds=Settings.SampleIntervalSeconds,upload_interval_seconds=UploadIntervalSeconds,testo_poll_seconds=1,captured_samples_this_run=capturedSamples,recent_sample_timestamps=recentSamples.ToArray(),success,http_status=cloud.LastIngestResponse?.Status,response_body=cloud.LastIngestResponse?.Body,error,successful_uploads_this_run=successfulUploads,accepted_samples_this_run=acceptedSamples,pending_samples=pending.Count});
@@ -589,7 +630,7 @@ public sealed class Station : Notify, IDisposable {
     /// käynnissä eikä sitä tarvitse tauottaa.
     /// </summary>
     public async Task Login(string email,string password,bool allowWhilePaired=false) {
-        if(sending || (IsPaired && !paused && !allowWhilePaired))throw new InvalidOperationException("Tauota mittaus Yhteydet-välilehdellä ennen parituksen muuttamista.");
+        if(sending || (IsPaired && !paused && !allowWhilePaired))throw new InvalidOperationException("Tauota näytteidenotto Yhteydet-välilehdellä ennen parituksen muuttamista.");
         authenticating=true;Refresh();
         try {
             JsonElement auth;
@@ -620,7 +661,7 @@ public sealed class Station : Notify, IDisposable {
         secrets.DeviceKey=key;Store.SaveSecrets(secrets);CloudStatus="Avain tallennettu · ei vielä testattu";CloudDetail="Automaattinen lähetys alkaa anturidatasta. PC:n laitetunnuksen on vastattava rekisteriä.";lastUpload=null;Refresh();
     }
     public async Task RePair() {
-        if(sending || (IsPaired && !paused))throw new InvalidOperationException("Tauota mittaus Yhteydet-välilehdellä ennen parituksen muuttamista.");
+        if(sending || (IsPaired && !paused))throw new InvalidOperationException("Tauota näytteidenotto Yhteydet-välilehdellä ennen parituksen muuttamista.");
         var token=await AccessToken();
         var reg=await cloud.Request(HttpMethod.Post,"/rest/v1/rpc/r1_register_device",new {p_hardware_id=HardwareId,p_name="R1 Mittari PC · "+Environment.MachineName,p_firmware_version=Measurement.Version},token:token,ct:life.Token);
         var key=reg.GetProperty("device_key").GetString()!;

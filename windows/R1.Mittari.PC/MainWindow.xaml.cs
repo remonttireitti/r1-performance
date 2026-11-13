@@ -119,6 +119,8 @@ public partial class MainWindow : Window {
         view.SetBinding(CircuitView.PowerProperty, new System.Windows.Data.Binding("LivePower"));
         view.SetBinding(CircuitView.SupplyPhaseProperty, new System.Windows.Data.Binding("SupplyPhase"));
         view.SetBinding(CircuitView.ManualRolesProperty, new System.Windows.Data.Binding("ManualRoles"));
+        view.SetBinding(CircuitView.HeatingModeProperty, new System.Windows.Data.Binding("HeatingMode"));
+        view.SetBinding(CircuitView.RecordingActiveProperty, new System.Windows.Data.Binding("RecordingActive"));
         var viewbox = new Grid { Children = { view } };
         var hint = new TextBlock {
             Text = "ESC tai F11 sulkee · kaksoisnapsautus sulkee",
