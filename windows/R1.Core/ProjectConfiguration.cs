@@ -51,14 +51,14 @@ public sealed class ProjectConfiguration {
     /// </summary>
     public string? ElectricalMeterHost {get;init;}
     /// <summary>PC:n mittarivalinnat. null = ei mittaria.</summary>
-    public static readonly (string? Code,string Label)[] ElectricalMeterChoices=new (string?,string)[]{(null,"Ei mittaria"),("esp32","ESP32-mittasalkku"),("testo","Testo (1 vaihe)"),("shelly_pro_3em","Shelly Pro 3EM")};
+    public static readonly (string? Code,string Label)[] ElectricalMeterChoices=new (string?,string)[]{(null,"Ei mittaria"),("esp32","ESP32-mittasalkku"),("testo","Testo (1 vaihe)"),("shelly_pro_3em","Shelly EM3 / Pro 3EM")};
     public static string? ElectricalMeterCode(string? label){foreach(var choice in ElectricalMeterChoices)if(choice.Label==label)return choice.Code;return null;}
     public static string ElectricalMeterChoiceLabel(string? code){foreach(var choice in ElectricalMeterChoices)if(choice.Code==code)return choice.Label;return "Ei mittaria";}
     /// <summary>Sähkömittarin kuvaus käyttöliittymää varten.</summary>
     public string ElectricalMeterLabel=>ElectricalMeter switch {
         "esp32"=>"ESP32-mittasalkku (mittaa kaikki kolme vaihetta)",
         "testo"=>"Teston pihtiamperimittari (mittaa yhden vaiheen)",
-        "shelly_pro_3em"=>"Shelly Pro 3EM (mittaa kaikki kolme vaihetta)",
+        "shelly_pro_3em"=>"Shelly EM3 / Pro 3EM (mittaa kaikki kolme vaihetta)",
         _=>"mittaria ei ole asetettu"
     };
     /// Mitataanko kylmäaineen korkeapaine. null = ei asetettu.

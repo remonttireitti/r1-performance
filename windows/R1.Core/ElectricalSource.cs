@@ -27,7 +27,7 @@ public sealed record R1ElectricalSource(
     public string Label=>Meter switch {
         "esp32" => "ESP32-mittari",
         "testo" => "Testo (1 vaihe)",
-        "shelly_pro_3em" => "Shelly Pro 3EM (3 vaihetta)",
+        "shelly_pro_3em" => "Shelly EM3 / Pro 3EM (3 vaihetta)",
         "manual" => "käsinsyötetty arvo",
         _ => "sähkömittaria ei ole yhteydessä" };
 

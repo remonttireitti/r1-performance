@@ -201,6 +201,16 @@ if(args.Contains("--scan")) {
     var i=Array.IndexOf(args,"--scan");var prefix=args.Length>i+1 ? args[i+1] : "192.168.50";
     try{using var client=new TestoClient();using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(40));var hosts=await client.Scan(prefix,timeout.Token);Console.WriteLine("SCAN "+prefix+".0/24 -> "+string.Join(", ",hosts));Test("LAN scan validates Testo endpoint",()=>Assert(hosts.Length>0));}catch(Exception e){Test("LAN scan",()=>throw new Exception(e.Message));}
 }
+if(args.Contains("--shelly")) {
+    var i=Array.IndexOf(args,"--shelly");var host=args.Length>i+1 ? args[i+1] : "192.168.50.120";
+    try{using var client=new ShellyClient();var shellyData=await client.Read(host);Console.WriteLine($"SHELLY {host}: {shellyData.TotalPowerW} W / {shellyData.TotalCurrentA} A / {shellyData.TotalApparentPowerVa} VA");foreach(var shellyPhase in shellyData.Phases)Console.WriteLine($"SHELLY {shellyPhase.Name}: {shellyPhase.VoltageV} V {shellyPhase.CurrentA} A {shellyPhase.PowerW} W cos {shellyPhase.PowerFactor}");Test("Live Shelly read returns three phases",()=>Assert(shellyData.Phases.Count==3));}
+    catch(Exception e){Test("Live Shelly",()=>throw new Exception(e.Message));}
+}
+if(args.Contains("--shelly-scan")) {
+    var i=Array.IndexOf(args,"--shelly-scan");var prefix=args.Length>i+1 ? args[i+1] : "192.168.50";
+    try{using var client=new ShellyClient();using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(60));var hosts=await client.Scan(prefix,timeout.Token);Console.WriteLine("SHELLY SCAN "+prefix+".0/24 -> "+string.Join(", ",hosts));Test("LAN scan finds the Shelly meter",()=>Assert(hosts.Length>0));}
+    catch(Exception e){Test("LAN scan",()=>throw new Exception(e.Message));}
+}
 if(args.Contains("--timing")) {
     using var client=new TestoClient();var host="192.168.50.61";var start=System.Diagnostics.Stopwatch.StartNew();
     Console.WriteLine("TESTO TIMING: one HTTP poll per 0.5 s, 20 observations; no source timestamp available.");
@@ -282,6 +292,28 @@ Test("Shelly Pro 3EM:n RPC-vastaus lukee vaiheet ja summat",()=>{
     try{ShellyClient.ValidateHost("8.8.8.8");}catch(FormatException){rejected=true;}
     Assert(rejected,"ulkoverkon osoite pitää hylätä");
 });
+Test("Shelly EM3 (Gen1) lukee vaiheet /status-taulukosta",()=>{
+    // Gen1 (Shelly EM3) ei tunnista RPC-rajapintaa: vaiheet ovat
+    // "emeters"-taulukossa ja kokonaisteho "total_power"-kentässä.
+    var body="{\"wifi_sta\":{\"connected\":true,\"ip\":\"192.168.50.120\"},\"relays\":[{\"ison\":false}],\"emeters\":[{\"power\":261.62,\"pf\":0.73,\"current\":1.52,\"voltage\":234.04,\"is_valid\":true},{\"power\":5232.74,\"pf\":1.00,\"current\":23.56,\"voltage\":220.51,\"is_valid\":true},{\"power\":852.78,\"pf\":0.86,\"current\":4.24,\"voltage\":231.47,\"is_valid\":true}],\"total_power\":6347.14,\"emeter_n\":{\"current\":0.00}}";
+    var data=ShellyData.Parse(body);
+    Assert(data.Phases.Count==3,"kolme vaihetta");
+    Near(data.Phases[0].VoltageV!.Value,234.04);
+    Near(data.Phases[0].CurrentA!.Value,1.52);
+    Near(data.Phases[0].PowerW!.Value,261.62);
+    Near(data.Phases[1].PowerW!.Value,5232.74);
+    Near(data.Phases[2].PowerFactor!.Value,0.86);
+    Near(data.TotalPowerW!.Value,6347.14);
+    // Kokonaisvirta summataan vaiheista, koska Gen1 ei ilmoita sitä.
+    Near(data.TotalCurrentA!.Value,29.32);
+    var power=data.ToPowerData();
+    Near(power.Values["tp"]!.Value,6.34714);
+    Near(power.Values["i_total"]!.Value,29.32);
+    // Mitattu vaihe (is_valid = false) jätetään pois.
+    var invalid=ShellyData.Parse("{\"emeters\":[{\"power\":0,\"pf\":0,\"current\":0,\"voltage\":230,\"is_valid\":false},{\"power\":100,\"pf\":1,\"current\":1,\"voltage\":230,\"is_valid\":true},{\"power\":0,\"pf\":0,\"current\":0,\"voltage\":230,\"is_valid\":false}],\"total_power\":100}");
+    Assert(invalid.Phases[0].PowerW==null,"virheellinen vaihe jää pois");
+    Near(invalid.TotalPowerW!.Value,100);
+});
 Test("Shelly on sähkön päälähde ja sen vaiheet julkaistaan",()=>{
     var data=ShellyData.Parse("{\"a_current\":4.029,\"a_voltage\":236.1,\"a_act_power\":951.2,\"a_pf\":1,\"b_current\":4.027,\"b_voltage\":236.2,\"b_act_power\":951.1,\"b_pf\":1,\"c_current\":3.03,\"c_voltage\":236.4,\"c_act_power\":715.4,\"c_pf\":1,\"total_current\":11.086,\"total_act_power\":2617.7}");
     var reading=engine.Build("PC-S",new Input[0],data.ToPowerData(),true,"R410A",new(),time,out _,electricalMeter:"shelly_pro_3em");
@@ -331,7 +363,7 @@ Test("Lämmitystila vain ilmalämpöpumpulla (ILP)",()=>{
     Assert(!ProjectConfiguration.Parse(mlp.RootElement).AllowsHeatingMode);
 });
 Test("PC kirjoittaa mittarin ja tyhjentää osoitteen nullina",()=>{
-    Assert(ProjectConfiguration.ElectricalMeterCode("Shelly Pro 3EM")=="shelly_pro_3em");
+    Assert(ProjectConfiguration.ElectricalMeterCode("Shelly EM3 / Pro 3EM")=="shelly_pro_3em");
     Assert(ProjectConfiguration.ElectricalMeterCode("Ei mittaria")==null);
     Assert(ShellyClient.StatusUrl("192.168.50.61")=="http://192.168.50.61/rpc/EM.GetStatus?id=0");
     using var cloud=new Cloud(new StubHandler(req=>{
