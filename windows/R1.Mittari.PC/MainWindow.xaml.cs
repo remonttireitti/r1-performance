@@ -13,6 +13,7 @@ namespace R1.PC;
 public partial class MainWindow : Window {
     private readonly Station station;
     private Window? schematicWindow;
+    private CircuitView? schematicView;
     private bool smoke;
     public MainWindow() {
         InitializeComponent();
@@ -53,6 +54,13 @@ public partial class MainWindow : Window {
                     OpenSchematicFullscreen();
                     await Task.Delay(1200);
                     if(schematicWindow is {} full && full.Content is FrameworkElement fullContent)CaptureVisual(fullContent,folder,"r1pc-schematic-fullscreen.png");
+                    // Sähkön vaihetiedot avattuna: laatikko avautuu kaavion alle
+                    // eikä peitä piiriä.
+                    if(schematicView!=null) {
+                        schematicView.ElectricalExpanded=true;
+                        await Task.Delay(700);
+                        if(schematicWindow is {} open && open.Content is FrameworkElement openContent)CaptureVisual(openContent,folder,"r1pc-schematic-electrical-open.png");
+                    }
                     schematicWindow?.Close();
                     var report=new {hardware_id=station.HardwareId,station.TestoStatus,station.TestoDetail,station.PowerStatus,station.PowerDetail,station.CloudStatus,upload_attempted=false,saved_user_restored=station.HasUser,paired_key_unchanged=station.PairingUnchanged,open_projects=station.OpenMeasurements.Count,station.OpenMeasurementStatus,interval_seconds=station.Settings.SampleIntervalSeconds,refrigerant=station.EffectiveFluid,assessment=station.Assessments.Select(a=>new{a.Severity,a.Title,a.Explanation}),channels=station.Rows.Select(r=>new {r.Channel.Serial,r.Channel.Model,r.Channel.Name,r.Channel.Value,r.Channel.Unit,r.Role,r.Stability}),station.Hint,verification,schematic=new{view_width=SchematicView.ActualWidth,view_height=SchematicView.ActualHeight,view_height_set=double.IsNaN(SchematicView.Height)?-1:SchematicView.Height,scroll_extent=SchematicScroll.ScrollableHeight,scroll_offset=SchematicScroll.VerticalOffset,viewport=SchematicScroll.ViewportWidth,panel=SchematicScroll.ActualWidth}};
                     File.WriteAllText(Path.Combine(folder,"live-window-check.json"),JsonSerializer.Serialize(report,new JsonSerializerOptions {WriteIndented=true}));                }catch(Exception e){File.WriteAllText(Path.Combine(folder,"window-error.txt"),e.ToString());}
@@ -112,6 +120,7 @@ public partial class MainWindow : Window {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
         };
+        schematicView=view;
         view.SetBinding(CircuitView.ReadingProperty, new System.Windows.Data.Binding("DisplayReading"));
         view.SetBinding(CircuitView.ProjectProperty, new System.Windows.Data.Binding("SelectedProjectConfiguration"));
         view.SetBinding(CircuitView.FluidProperty, new System.Windows.Data.Binding("EffectiveFluid"));

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using R1.Core;
 namespace R1.PC;
@@ -60,11 +61,23 @@ public sealed class CircuitView : FrameworkElement {
     private static readonly Brush Ink=B("#FFFFFF"),Background=B("#12151C"),Surface=B("#1C212B"),Readout=B("#0F172A"),Muted=B("#A0AAB8"),Line=B("#475569"),LineSoft=B("#334155"),Low=B("#38BDF8"),High=B("#F97316"),Liquid=B("#E0B252"),Secondary=B("#2DD4BF"),Supply=B("#EF4444"),Return=B("#38BDF8"),Faint=B("#64748B"),Recording=B("#34D399");
     private static readonly Pen Outline=new(B("#64748B"),1.15);
     private readonly Thermo thermo=new();
+    /// <summary>Onko sähkön vaihetiedot avattu.</summary>
+    private bool electricalExpanded;
+    /// <summary>Yhteenveton ja avatun laatikon paikka kaavion koordinaateissa (napsautus).</summary>
+    private Rect stripRect,panelRect;
+    /// <summary>Viimeisimmän piirroksen muunnokset, joilla napsautus muunnetaan kaavion koordinaateiksi.</summary>
+    private double renderScale,renderTx,renderTy;
+    /// <summary>
+    /// Onko sähkön vaihetiedot avattu. Käytetään myös automaattisessa kuvatestissä.
+    /// </summary>
+    public bool ElectricalExpanded {get=>electricalExpanded;set=>SetElectricalExpanded(value);}
     private sealed record Box(double W,double H,double InX,double InY,double OutX,double OutY);
     private static readonly Dictionary<string,Box> Boxes=new(){["compressor"]=new(72,72,0,36,72,36),["evaporator"]=new(136,156,68,156,136,78),["condenser"]=new(136,156,0,78,68,156),["expansion_valve"]=new(68,52,0,26,68,26),["solenoid"]=new(64,58,0,40,64,40),["receiver"]=new(52,86,0,43,52,43),["filter_drier"]=new(74,40,0,20,74,20),["suction_filter"]=new(68,36,0,18,68,18)};
     private sealed record Placed(CircuitNode Node,double X,double Y);
     /// <summary>Kaavion mitat ja lämmityspiiri yhdessä paikassa.</summary>
-    private sealed record Scene(List<CircuitNode> Document,double EvapX,double CompX,double CondX,double Width,double PipeY,double BottomY,HydronicDrawing? Anchored,double ContentHeight,double MinX,double MaxX);
+    private sealed record Scene(List<CircuitNode> Document,double EvapX,double CompX,double CondX,double Width,double PipeY,double BottomY,HydronicDrawing? Anchored,double ContentHeight,double MinX,double MaxX,double BaseHeight);
+    /// <summary>Sähkömittauksen sisältö: kokonaisteho ja vaihekohtaiset tiedot.</summary>
+    private sealed record ElectricalContent(double? Kw,string Source,List<(string Text,double Size,Brush Brush,bool Mono,bool Bold)> Lines,double Height);
     private static Point Polar(double x,double y,double radius,double ratio){var a=(225-270*ratio)*Math.PI/180;return new(x+radius*Math.Cos(a),y-radius*Math.Sin(a));}
     private static string F(double? value,int digits=1)=>value is {} n && double.IsFinite(n)?n.ToString("F"+digits,CultureInfo.GetCultureInfo("fi-FI")):"—";
     private double? V(string key)=>Reading?.payload.GetValueOrDefault(key);
@@ -113,9 +126,13 @@ public sealed class CircuitView : FrameworkElement {
                 new HydronicPoint(condX+136+34,348),new HydronicPoint(condX+136+34,292),condX+136,
                 "VESI",Project?.EvapSide=="brine"?"KERUULIUOS":"VESI"));
         }
-        var contentHeight=anchored==null?590:Math.Max(590,anchored.MaxY+92);
+        var baseHeight=anchored==null?590:Math.Max(590,anchored.MaxY+92);
+        // Sähkön vaihetiedot avataan tarvittaessaan. Avattu laatikko piirretään
+        // kaavion alle varattuun tilaan, joten se ei peitä piiriä.
+        var contentHeight=baseHeight;
+        if(electricalExpanded)contentHeight=baseHeight+ReadElectrical().Height+26+40;
         var minX=Math.Min(0,anchored?.MinX??0);var maxX=Math.Max(width,anchored?.MaxX??0);
-        return new Scene(document,evapX,compX,condX,width,pipeY,bottomY,anchored,contentHeight,minX,maxX);
+        return new Scene(document,evapX,compX,condX,width,pipeY,bottomY,anchored,contentHeight,minX,maxX,baseHeight);
     }
     protected override void OnRender(DrawingContext dc) {
         base.OnRender(dc);var scene=BuildScene();var document=scene.Document;
@@ -124,7 +141,10 @@ public sealed class CircuitView : FrameworkElement {
         var evapX=scene.EvapX;var compX=scene.CompX;var condX=scene.CondX;var pipeY=scene.PipeY;var bottomY=scene.BottomY;var width=scene.Width;
         var totalWidth=scene.MaxX-scene.MinX;
         var scale=FillView?Math.Min(ActualWidth/totalWidth,ActualHeight/scene.ContentHeight):ActualWidth/totalWidth;if(!double.IsFinite(scale)||scale<=0)return;
-        dc.DrawRectangle(Background,null,new Rect(0,0,ActualWidth,ActualHeight));dc.PushTransform(new TranslateTransform((ActualWidth-totalWidth*scale)/2-scene.MinX*scale,(ActualHeight-scene.ContentHeight*scale)/2));dc.PushTransform(new ScaleTransform(scale,scale));
+        // Muunnosta säilytetään, jotta napsautus osuu oikeaan kohtaan.
+        var tx=(ActualWidth-totalWidth*scale)/2-scene.MinX*scale;var ty=(ActualHeight-scene.ContentHeight*scale)/2;
+        renderScale=scale;renderTx=tx;renderTy=ty;
+        dc.DrawRectangle(Background,null,new Rect(0,0,ActualWidth,ActualHeight));dc.PushTransform(new TranslateTransform(tx,ty));dc.PushTransform(new ScaleTransform(scale,scale));
         var placed=new List<Placed>{new(evap,evapX,240),new(comp,compX,282),new(cond,condX,240)};
         void Place(List<CircuitNode> ns,double x0,double x1,double y){if(ns.Count==0)return;var step=(x1-x0)/ns.Count;for(var i=0;i<ns.Count;i++){var box=Boxes[ns[i].Kind];placed.Add(new(ns[i],x0+step*(i+.5)-box.W/2,y-box.InY));}}
         Place(suction,320,compX-16,pipeY);Place(liquid.AsEnumerable().Reverse().ToList(),264,condX+40,bottomY);
@@ -149,7 +169,7 @@ public sealed class CircuitView : FrameworkElement {
         var anchoredHydronic=scene.Anchored;
         Side(dc,80,"Evap",Project?.EvapSide??"air",anchoredHydronic?.Collection==true,evapX-111);
         Side(dc,condX+218,"Cond",Project?.CondSide??"water",anchoredHydronic?.Heating==true,condX+247);
-        Electrical(dc,center);
+        Electrical(dc,center,scene);
         // Tallennuksen tila näkyy kaaviossa. Lukemat tallentuvat pilveen vain
         // tallennusjakson aikana, muuten ne näkyvät vain livenä. Merkki on
         // kaavion vasemmassa yläkulmassa, joka on näkyvissä myös vieritetyssä
@@ -304,14 +324,14 @@ public sealed class CircuitView : FrameworkElement {
     /// <summary>Onko arvo syötetty käsin.</summary>
     private bool IsManualBox(string key)=>BoxRoles.TryGetValue(key,out var role)&&ManualRoles?.Contains(role)==true;
     /// <summary>
-    /// Sähkömittauksen alue piirikaavion alla.
+    /// Sähkömittauksen sisältö: kokonaisteho ja vaihekohtaiset tiedot.
     ///
     /// Teho ja virta näytetään samasta lähteestä: ESP32-mittasalkusta tai
     /// Teston pihtiamperimittarista. Toisen mittarin lukema näytetään erillisenä
     /// ja merkitään, jotta laatikko ei näytä ristiriitaa kuten "4,23 kW" ja
     /// "0,0 A" samasta kohtaa.
     /// </summary>
-    private void Electrical(DrawingContext dc,double cx) {
+    private ElectricalContent ReadElectrical() {
         var threePhase=SupplyPhase==3;
         var estimate=V("_status_electrical_phase_estimate")!=null;
         var measured=V("electrical_power_w");
@@ -345,9 +365,69 @@ public sealed class CircuitView : FrameworkElement {
         var note=Project?.ElectricalEnabled==false?"ei kuulu kokoonpanoon · syötä käsin":kw==null?"ei mitattu · syötä käsin":"";
         if(note!="")lines.Add((note,9.5,Muted,false,false));
         var height=14+lines.Sum(l=>l.Size+3.5)+10;
-        dc.DrawRectangle(Surface,new Pen(Line,.8),new(cx-126,378,252,height));
-        var y=378+16.0;
-        foreach(var line in lines){Text(dc,line.Text,cx,y,line.Size,line.Brush,line.Mono,line.Bold);y+=line.Size+3.5;}
+        return new(kw,sourceText,lines,height);
+    }
+    /// <summary>
+    /// Sähkön yhteenveto ja avattava vaihetietojen laatikko.
+    ///
+    /// Yhteenveto (kW) on aina näkyvissä, mutta se on matala ja sijoitettu
+    /// kompressorin alle, jossa piirissä on tyhjää tilaa: se ei peitä
+    /// paisuntaventtiiliä eikä muuta piirin osaa. Vaihekohtaiset tiedot
+    /// (jännite, virta, tehokerroin) avataan napsauttamalla yhteenvetoa, ja
+    /// avattu laatikko piirretään kaavion alle varattuun tilaan, joten se ei
+    /// peitä piiriä edes avattuna.
+    /// </summary>
+    private void Electrical(DrawingContext dc,double cx,Scene scene) {
+        var data=ReadElectrical();
+        var value=data.Kw==null?"ei mitattu":F(data.Kw,2)+" kW";
+        var hint=electricalExpanded?"sulje ▾":"avaa ▸";
+        const double top=378,height=26;
+        var width=Math.Max(252,Measure("SÄHKÖ",11,true)+Measure(value,13,true)+Measure(data.Source,9.5)+Measure(hint,9.5)+72);
+        dc.DrawRectangle(Surface,new Pen(Line,.8),new(cx-width/2,top,width,height));
+        var x=cx-width/2+12;
+        x=TextFlow(dc,"SÄHKÖ",x,top+height/2,11,Muted,false,true);
+        x=TextFlow(dc,value,x+10,top+height/2,13,data.Kw==null?Muted:Ink,true,true);
+        x=TextFlow(dc,data.Source,x+12,top+height/2,9.5,Muted,false,false);
+        TextAt(dc,hint,cx+width/2-12,top+height/2,9.5,electricalExpanded?High:Muted,"end");
+        stripRect=new Rect(cx-width/2,top,width,height);
+        if(!electricalExpanded)return;
+        // Avattu laatikko piirretään kaavion alle varattuun tilaan.
+        var panelTop=scene.BaseHeight+14;
+        var panelWidth=Math.Max(252,data.Lines.Max(l=>Measure(l.Text,l.Size,l.Mono,l.Bold))+28);
+        dc.DrawRectangle(Surface,new Pen(Line,.8),new(cx-panelWidth/2,panelTop,panelWidth,data.Height));
+        var y=panelTop+16.0;
+        foreach(var line in data.Lines){Text(dc,line.Text,cx,y,line.Size,line.Brush,line.Mono,line.Bold);y+=line.Size+3.5;}
+        panelRect=new Rect(cx-panelWidth/2,panelTop,panelWidth,data.Height);
+    }
+    /// <summary>Tekstin leveys nykyisellä fontilla.</summary>
+    private static double Measure(string text,double size,bool mono=false,bool bold=false)=>Format(text,size,Ink,mono,bold).Width;
+    /// <summary>Teksti vasemman reunan mukaan, palauttaa uuden x-sijainnin.</summary>
+    private static double TextFlow(DrawingContext dc,string text,double x,double y,double size,Brush brush,bool mono=false,bool bold=false){var f=Format(text,size,brush,mono,bold);dc.DrawText(f,new(x,y-f.Height/2));return x+f.Width;}
+    /// <summary>
+    /// Sähkölaatikon avaaminen ja sulkeminen napsautuksella.
+    ///
+    /// Kaavio piirretään muunnoksella, joten napsautuksen kohta muunnetaan
+    /// takaisin kaavion koordinaateiksi.
+    /// </summary>
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) {
+        base.OnMouseLeftButtonDown(e);
+        if(renderScale<=0)return;
+        var p=e.GetPosition(this);
+        var sx=(p.X-renderTx)/renderScale;var sy=(p.Y-renderTy)/renderScale;
+        if(stripRect.Contains(sx,sy)){SetElectricalExpanded(!electricalExpanded);e.Handled=true;return;}
+        if(electricalExpanded&&panelRect.Contains(sx,sy)){SetElectricalExpanded(false);e.Handled=true;}
+    }
+    protected override void OnMouseMove(MouseEventArgs e) {
+        base.OnMouseMove(e);
+        if(renderScale<=0)return;
+        var p=e.GetPosition(this);
+        var sx=(p.X-renderTx)/renderScale;var sy=(p.Y-renderTy)/renderScale;
+        Cursor=stripRect.Contains(sx,sy)||(electricalExpanded&&panelRect.Contains(sx,sy))?Cursors.Hand:Cursors.Arrow;
+    }
+    /// <summary>Avaa tai sulkee sähkön vaihetiedot ja laskee kaavion korkeuden uudelleen.</summary>
+    private void SetElectricalExpanded(bool value) {
+        if(electricalExpanded==value)return;
+        electricalExpanded=value;UpdateContentHeight();InvalidateVisual();
     }
     private void Gauge(DrawingContext dc,double cx,double cy,string caption,double? value,bool high) {
         var accent=high?High:Low;var (min,max,step)=thermo.PressureScale(Fluid,high,value);
