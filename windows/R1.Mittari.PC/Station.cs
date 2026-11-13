@@ -744,7 +744,10 @@ public sealed class Station : Notify, IDisposable {
         if(!HasUser){OpenMeasurementStatus="Kirjaudu kerran Asetukset → Käyttäjä, jotta omat mittaukset löytyvät.";Refresh();return;}
         try {
             var userId=secrets.UserId;var selected=measurementSelection.ProjectId;var choices=await measurementProvider.ListAsync(HardwareId,life.Token);if(!HasUser||secrets.UserId!=userId)return;OpenMeasurements.Clear();foreach(var choice in choices)OpenMeasurements.Add(choice);
-            chosenMeasurement=choices.FirstOrDefault(p=>p.Id==selected);if(chosenMeasurement!=null)await LoadProjectConfiguration(chosenMeasurement.Id);
+            // Tallennuksen aikana projektia ei vaihdeta, joten mittauslista
+            // voidaan päivittää turvallisesti ilman että valinta katoaa.
+            if(!recordingActive)chosenMeasurement=choices.FirstOrDefault(p=>p.Id==selected);
+            if(chosenMeasurement!=null)await LoadProjectConfiguration(chosenMeasurement.Id);
             OpenMeasurementStatus=choices.Count==0 ? "Ei avoimia mittauksia. Luo mittaus bc-smartappissa." : "Valitse mittaus. Asetukset luetaan projektista, niitä ei muuteta PC:llä.";Refresh();
         }catch(Exception e){OpenMeasurementStatus="Mittauslistan haku: "+e.Message;Refresh();}
     }
