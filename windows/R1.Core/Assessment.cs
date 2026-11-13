@@ -15,10 +15,15 @@ public sealed class AssessmentEngine {
         var values=new List<double>();foreach(var evap in new[]{0,3,5,7})foreach(var cond in new[]{35,40,45,50,55})if(Pressure(evap,false) is {} low&&Pressure(cond,true) is {} high&&low>0)values.Add(high/low);
         return ranges[fluid]=values.Count>0?(values.Min(),values.Max()):null;
     }
-    public IReadOnlyList<Assessment> Evaluate(Reading? reading,string fluid,string expansion,Compressor compressor,IReadOnlyCollection<string> manualRoles,bool electricalEnabled=true,bool heatingMode=false) {
+    public IReadOnlyList<Assessment> Evaluate(Reading? reading,string fluid,string expansion,Compressor compressor,IReadOnlyCollection<string> manualRoles,bool electricalEnabled=true,bool heatingMode=false,IReadOnlyCollection<(string Key,string Label)>? requiredMeasurements=null) {
         var result=new List<Assessment>();if(reading==null)return new[]{new Assessment(AssessmentLevel.Limitation,"Odotetaan mittausarvoja","Arvio muodostetaan käytettävissä olevista anturi- ja käsinarvoista.")};
         var p=reading.payload;var c=reading.calculated;
-        var required=new[]{("p_low_barg","imupaine"),("p_high_barg","korkeapaine"),("t_suction_c","imukaasu"),("t_discharge_c","kuumakaasu"),("t_liquid_c","nestelinja")};var missing=required.Where(x=>p.GetValueOrDefault(x.Item1)==null).Select(x=>x.Item2).ToArray();
+        // Puuttuvat mittauspisteet luetellaan suoraan: analyysi on osittainen,
+        // jos jokin näistä puuttuu. Oletuslista on kylmäainepuolen viisi lukemaa;
+        // mittausasema antaa oman kokoonpanon mukaisen listan, johon kuuluvat
+        // myös liuospuolen lämpötilat ja virtaama.
+        var required=requiredMeasurements?.ToArray()??new[]{("p_low_barg","imupaine"),("p_high_barg","korkeapaine"),("t_suction_c","imukaasu"),("t_discharge_c","kuumakaasu"),("t_liquid_c","nestelinja")};
+        var missing=required.Where(x=>p.GetValueOrDefault(x.Key)==null).Select(x=>x.Label).ToArray();
         if(missing.Length>0)result.Add(new(AssessmentLevel.Limitation,"Arvio on osittainen","Puuttuu: "+string.Join(", ",missing)+". Puuttuvaa lukemaa ei korvata nollalla eikä sen perusteella tehdä vikapäätelmää."));
         if(p.GetValueOrDefault("p_low_barg")!=null&&c.GetValueOrDefault("evap_saturation_c")==null||p.GetValueOrDefault("p_high_barg")!=null&&c.GetValueOrDefault("cond_saturation_c")==null)result.Add(new(AssessmentLevel.Warning,"Kyllästyslämpöä ei voida laskea","Paine on kylmäaineen taulukkoalueen ulkopuolella tai kylmäaine puuttuu. Tarkista valinta ja bar(g)/bar(a); arvoa ei ekstrapoloida."));
         if(manualRoles.Count>0)result.Add(new(AssessmentLevel.Note,$"Analyysissä {manualRoles.Count} käsinarvoa","Käsinarvot täydentävät vain puuttuvia anturiarvoja. Ne ovat tämän käynnistyskerran analyysiarvoja, eivät todiste anturiyhteydestä eikä niitä lähetetä anturidatana."));

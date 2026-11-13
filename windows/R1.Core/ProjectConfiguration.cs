@@ -68,6 +68,34 @@ public sealed class ProjectConfiguration {
     public HydronicOptions Hydronic {get;init;}=HydronicOptions.Default;
     public JsonElement Circuit {get;init;}
     public List<CircuitNode> Nodes=>CircuitDocument.Parse(Circuit);
+    /// <summary>
+    /// Mittauspisteet, joita täydellinen analyysi tarvitsee tässä kokoonpanossa.
+    ///
+    /// Lista on sama kuin verkkokäyttöliittymän analyysin vaatimukset: kylmäaine-
+    /// puolen viisi lukemaa sekä höyrystimen ja lauhduttimen lämpötilat ja
+    /// virtaama. Puuttuvia arvoja ei korvata, mutta ne on sanottava ääneen, jotta
+    /// arviosta tiedetään, mikä osa analyysista jäi tekemättä.
+    /// </summary>
+    public IReadOnlyList<(string Key,string Label)> RequiredMeasurements {
+        get {
+            var list=new List<(string,string)> {
+                ("p_low_barg","imupaine"),
+                ("t_suction_c","imukaasu"),
+                ("t_discharge_c","kuumakaasu"),
+                ("t_liquid_c","nestelinja"),
+            };
+            if(MeasuresHighPressure)list.Add(("p_high_barg","korkeapaine"));
+            var evapAir=EquipmentSides.IsAir(EvapSide);
+            list.Add((evapAir?"evap_air_in_c":"evap_in_c",evapAir?"höyrystimen ilma sisään":"höyrystimen neste sisään"));
+            list.Add((evapAir?"evap_air_out_c":"evap_out_c",evapAir?"höyrystimen ilma ulos":"höyrystimen neste ulos"));
+            list.Add((evapAir?"evap_airflow_m3h":"evap_flow",evapAir?"höyrystimen ilmanvirtaus":"höyrystimen nestevirtaus"));
+            var condAir=EquipmentSides.IsAir(CondSide);
+            list.Add((condAir?"cond_air_in_c":"cond_in_c",condAir?"lauhduttimen ilma sisään":"lauhduttimen neste sisään"));
+            list.Add((condAir?"cond_air_out_c":"cond_out_c",condAir?"lauhduttimen ilma ulos":"lauhduttimen neste ulos"));
+            list.Add((condAir?"cond_airflow_m3h":"cond_flow",condAir?"lauhduttimen ilmanvirtaus":"lauhduttimen nestevirtaus"));
+            return list;
+        }
+    }
     public bool IsRelevantRole(string role) {
         var evapAir=EquipmentSides.IsAir(EvapSide);var condAir=EquipmentSides.IsAir(CondSide);
         if(role=="ElectricalPower"&&!ElectricalEnabled)return false;

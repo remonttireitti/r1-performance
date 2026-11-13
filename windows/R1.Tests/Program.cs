@@ -445,6 +445,27 @@ Test("Lämmitys- ja keruupiirin pisteet kuuluvat vain oikeaan piiriin",()=>{
     Assert(!q.IsRelevantRole("HeatFlow"),"ILP:llä ei ole keruupiiriä");
     Assert(!q.IsRelevantRole("DhwSupplyTemperature"),"ilman käyttövesivaraajaa");
 });
+Test("Arvio luettelee myös puuttuvat liuospuolen arvot",()=>{
+    using var json=JsonDocument.Parse("{\"equipment_type\":\"ground_source_hp\"}");
+    var project=ProjectConfiguration.Parse(json.RootElement);
+    var required=project.RequiredMeasurements;
+    Assert(required.Any(x=>x.Key=="evap_in_c")&&required.Any(x=>x.Key=="evap_flow"),"höyrystimen lämpötilat ja virtaama");
+    Assert(required.Any(x=>x.Key=="cond_in_c")&&required.Any(x=>x.Key=="cond_flow"),"lauhduttimen lämpötilat ja virtaama");
+    var reading=new Reading("t","t",new(){["p_low_barg"]=3.2,["p_high_barg"]=25.0,["t_suction_c"]=10.0,["t_discharge_c"]=60.0,["t_liquid_c"]=30.0},new());
+    var rules=new AssessmentEngine().Evaluate(reading,"R410A","txv",new(),Array.Empty<string>(),requiredMeasurements:required);
+    var partial=rules.FirstOrDefault(a=>a.Title=="Arvio on osittainen");
+    Assert(partial!=null,"osittainen arvio");
+    Assert(partial!.Explanation.Contains("höyrystimen neste sisään"),"liuoksen lämpötila mainitaan");
+    Assert(partial.Explanation.Contains("höyrystimen nestevirtaus"),"virtaama mainitaan");
+    Assert(!partial.Explanation.Contains("imupaine"),"mitattu arvo ei ole puuttuvien listassa");
+});
+Test("Ilmapuolinen laite vaatii ilman lämpötilat ja ilmanvirtauksen",()=>{
+    using var json=JsonDocument.Parse("{\"equipment_type\":\"air_to_air_hp\"}");
+    var project=ProjectConfiguration.Parse(json.RootElement);
+    var required=project.RequiredMeasurements;
+    Assert(required.Any(x=>x.Key=="evap_air_in_c")&&required.Any(x=>x.Key=="evap_airflow_m3h"),"ilmapuoli");
+    Assert(!required.Any(x=>x.Key=="evap_in_c"),"vesipuoli ei kuulu ilmalaitteeseen");
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

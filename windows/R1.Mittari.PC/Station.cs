@@ -135,7 +135,24 @@ public sealed class Station : Notify, IDisposable {
     private List<Input> projectInputs=new();
     public string[] ManualRoles=>ActiveManualInputs.Select(m=>m.Role.Id).Concat(projectInputs.Select(i=>i.Role)).Distinct().ToArray();
     public string ManualSummary=>ActiveManualInputs.Any()||ActiveManualCalculated.Any()?$"Analyysissä {ActiveManualInputs.Count()+ActiveManualCalculated.Count()} käsinarvoa":"Käsinarvot";
-    public IReadOnlyList<Assessment> Assessments=>assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode);
+    public IReadOnlyList<Assessment> Assessments=>assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements).Concat(DataQualityAssessments).OrderByDescending(a=>a.Level).ToArray();
+    /// <summary>
+    /// Mittauspääteen omat tarkistukset mittausdatan luotettavuudesta.
+    ///
+    /// Nämä koskevat yhteyttä ja anturin vakautta, eivät kylmäainepiirin tilaa.
+    /// Kylmäainepiirin analyysi tehdään verkkokäyttöliittymässä, jossa on
+    /// kompressorikatalogi ja kylmäaineen fyysiset ominaisuudet.
+    /// </summary>
+    private IReadOnlyList<Assessment> DataQualityAssessments {
+        get {
+            var now=DateTimeOffset.UtcNow;var result=new List<Assessment>();
+            var unstable=Rows.Where(r=>r.Role!="None"&&r.Channel.Value!=null&&r.Link.Stability(now)=="epävakaa").ToArray();
+            if(unstable.Length>0)result.Add(new(AssessmentLevel.Warning,"Anturin lukema on epävakaa",string.Join(", ",unstable.Select(r=>r.Source+" ("+r.Name+")"))+": yhteys katkeilee. Tarkista asennus, paritus ja johto ennen kuin luotat lukemaan."));
+            var broken=Rows.Where(r=>r.Role!="None"&&r.Channel.Value!=null&&!r.Link.Fresh(now)).ToArray();
+            if(broken.Length>0)result.Add(new(AssessmentLevel.Limitation,"Anturilukema on katkennut",string.Join(", ",broken.Select(r=>r.Source+" ("+r.Name+")"))+": lukema on vanhentunut, joten sitä ei käytetä laskennassa. Tarkista yhteys ja anturin virransyöttö."));
+            return result;
+        }
+    }
     /// <summary>Sovelluksen versio näytettäväksi.</summary>
     public string AppVersion=>Measurement.AppVersion;
     /// <summary>Otsikon versiolinja: yksi totuus versionumerosta.</summary>
