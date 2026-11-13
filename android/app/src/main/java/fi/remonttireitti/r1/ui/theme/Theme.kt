@@ -2,108 +2,146 @@ package fi.remonttireitti.r1.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 /**
- * Sovelluksen värit.
+ * Sovelluksen värit ja typografia.
  *
- * Värit ovat samat kuin R1 Mittari PC -sovelluksessa, jotta tabletti ja
- * mittausasema näyttävät samalta:
+ * Ulkoasu on sama kuin bc-smartappin verkkokäyttöliittymässä: vaalea tausta,
+ * valkoiset kortit ohuilla ääriviivoilla, turkoosi tehosväri ja tiivis,
+ * pieni kirjasain. Näin tabletti, mittausasema ja verkko näyttävät samalta.
  *
- *   --bg-page: #10161B   --bg-surface: #191F25   --border: #343D46
- *   --text: #E5EBEF      --muted: #9BAAB6        --accent: #176D83
+ * Verkkokäyttöliittymän arvot (bc-smartapp: src/index.css):
+ *   sivu       #f4f8fa       kortti        #ffffff -> #f7fbfc
+ *   viiva      #dce7eb       teksti        #102f40
+ *   himmeä     #627b88      tehosväri     #176d83
+ *   kicker     #347c90      ongelma       #f97316
  */
 object R1Colors {
-    /** Ikkunan tausta. */
-    val BgPage = Color(0xFF10161B)
+    /** Sovelluksen tausta. */
+    val BgPage = Color(0xFFF4F8FA)
 
-    /** Paneelien tausta. */
-    val BgSurface = Color(0xFF191F25)
+    /** Korttien tausta. */
+    val BgSurface = Color(0xFFFFFFFF)
 
-    /** Upotettu alue (kortit, syöttökentät). */
-    val BgMuted = Color(0xFF141A20)
+    /** Pehmeä upotus (korttien sisäiset alueet). */
+    val BgMuted = Color(0xFFF7FBFC)
 
-    /** Hieman vaaleampi pinta. */
-    val BgSubtle = Color(0xFF1E262E)
+    /** Hieman tummempi pinta (pillerit, tunnisteet). */
+    val BgSubtle = Color(0xFFEDF3F5)
 
-    /** Syvimmät upotukset. */
-    val BgInset = Color(0xFF0C1014)
+    /** Syvin upotus (kentät, taustapaneelit). */
+    val BgInset = Color(0xFFF1F6F8)
 
-    val Border = Color(0xFF343D46)
-    val BorderStrong = Color(0xFF48545D)
+    /** Korttien ääriviiva. */
+    val Border = Color(0xFFDCE7EB)
 
-    val Text = Color(0xFFE5EBEF)
-    val TextSecondary = Color(0xFFCFD8DE)
-    val TextMuted = Color(0xFF9BAAB6)
-    val TextSubtle = Color(0xFF8DA0AD)
+    /** Korostettu ääriviiva. */
+    val BorderStrong = Color(0xFFC6D7DD)
 
-    /** Tehosväri: sama turkoosi kuin PC-sovelluksessa. */
+    /** Pääteksti. */
+    val Text = Color(0xFF102F40)
+
+    /** Korostettu otsikko. */
+    val TextSecondary = Color(0xFF173247)
+
+    /** Toissijainen teksti. */
+    val TextMuted = Color(0xFF627B88)
+
+    /** Hiljaisin teksti. */
+    val TextSubtle = Color(0xFF8AA0AB)
+
+    /** Tehosväri: turkoosi. */
     val Primary = Color(0xFF176D83)
-    val PrimaryHover = Color(0xFF1E8499)
-    val PrimaryText = Color(0xFF65B8AA)
 
-    val Success = Color(0xFF65B8AA)
-    val Warning = Color(0xFFD3A176)
-    val Danger = Color(0xFFD65B55)
+    /** Tehosväri hiirellä. */
+    val PrimaryHover = Color(0xFF105A70)
+
+    /** Tehosväriin liittyvä teksti. */
+    val PrimaryText = Color(0xFF14657A)
+
+    /** Onnistuminen ja livenäyttö. */
+    val Success = Color(0xFF15966B)
+
+    /** Varoitus. */
+    val Warning = Color(0xFFF97316)
+
+    /** Virhe. */
+    val Danger = Color(0xFFE05A4C)
+
+    /** Rajoitus ja varoitus taustana. */
+    val Limitation = Color(0xFFD9A441)
 
     /** Tilojen taustavärit ("pillerit"). */
-    val OkBg = Color(0xFF17302B)
-    val WarnBg = Color(0xFF33291C)
-    val BadBg = Color(0xFF3A2220)
+    val OkBg = Color(0xFFE7F5EF)
+    val WarnBg = Color(0xFFFFF3E8)
+    val BadBg = Color(0xFFFDECEA)
 
-    /** Yläreunan tumma alue. */
-    val Header = Color(0xFF0B0F13)
-    val HeaderSub = Color(0xFF8DA0AD)
-    val HeaderText = Color(0xFFE5EBEF)
-    val HeaderTextSoft = Color(0xFFCFD8DE)
-    val HeaderSurface = Color(0xFF191F25)
+    /** Yläreunan alue. */
+    val Header = Color(0xFFFFFFFF)
+    val HeaderSub = Color(0xFF627B88)
+    val HeaderText = Color(0xFF102F40)
+    val HeaderTextSoft = Color(0xFF173247)
+    val HeaderSurface = Color(0xFFF7FBFC)
+
+    /** Brändimerkki: vaalea vinogradientti turkoosilla reunuksilla. */
+    val BrandGradient = Brush.linearGradient(listOf(Color(0xFFF1FBFD), Color(0xFFE4F2F6)))
+    val BrandBorder = Color(0xFFD1E8EE)
+    val BrandInk = Color(0xFF14657A)
+
+    /** Korttien hienovarainen varjo. */
+    val CardShadow = Color(0x0F133849)
 
     /**
-     * Piirikaavion värit (tumma SCADA-teema).
+     * Piirikaavion värit.
      *
-     * Kaavio piirtyy sovelluksen tumman käyttöliittymän päälle, joten tausta
-     * on syvä tummanharmaa, pääteksti valkoinen ja putkistot teemavärillä.
+     * Kaavio jää tabletilla pois, mutta log p-h -piirros ja mittauskortit
+     * käyttävät samoja tehosävyjä kuin verkko.
      */
-    val Paper = Color(0xFF12151C)
-    val PaperBorder = Color(0xFF48545D)
-    val Ink = Color(0xFFFFFFFF)
-    val InkMuted = Color(0xFFA0AAB8)
-    val InkLine = Color(0xFF475569)
+    val Paper = Color(0xFFFBFDFE)
+    val PaperBorder = Color(0xFFDCE7EB)
+    val Ink = Color(0xFF102F40)
+    val InkMuted = Color(0xFF627B88)
+    val InkLine = Color(0xFFC9D8DE)
 
-    /** Kylmäpiirin värit (kaavion osalta). */
-    val Suction = Color(0xFF38BDF8)
-    val Discharge = Color(0xFFF97316)
-    val Liquid = Color(0xFFE0B252)
-    val Neutral = Color(0xFF64748B)
+    /** Kylmäpiirin värit. */
+    val Suction = Color(0xFF1689C3)
+    val Discharge = Color(0xFFE35C42)
+    val Liquid = Color(0xFFC0872A)
+    val Neutral = Color(0xFF94A3B8)
 }
 
 private val R1Typography = Typography(
     headlineSmall = TextStyle(
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
         fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.02f).em,
         color = R1Colors.Text,
     ),
     titleLarge = TextStyle(
-        fontSize = 19.sp,
-        lineHeight = 25.sp,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
         fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.01f).em,
         color = R1Colors.Text,
     ),
     titleMedium = TextStyle(
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
         fontWeight = FontWeight.SemiBold,
         color = R1Colors.Text,
     ),
     titleSmall = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp,
         fontWeight = FontWeight.Medium,
         color = R1Colors.TextSecondary,
     ),
@@ -119,7 +157,7 @@ private val R1Typography = Typography(
     ),
     bodySmall = TextStyle(
         fontSize = 12.5.sp,
-        lineHeight = 17.sp,
+        lineHeight = 18.sp,
         color = R1Colors.TextMuted,
     ),
     labelLarge = TextStyle(
@@ -128,17 +166,18 @@ private val R1Typography = Typography(
         fontWeight = FontWeight.Medium,
     ),
     labelSmall = TextStyle(
-        fontSize = 11.5.sp,
+        fontSize = 11.sp,
         lineHeight = 15.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.09f.em,
         color = R1Colors.TextMuted,
     ),
 )
 
-private val R1ColorScheme = darkColorScheme(
+private val R1ColorScheme = lightColorScheme(
     primary = R1Colors.Primary,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFF13414F),
+    primaryContainer = R1Colors.BgSubtle,
     onPrimaryContainer = R1Colors.PrimaryText,
     secondary = R1Colors.TextSecondary,
     onSecondary = Color.White,
@@ -157,8 +196,8 @@ private val R1ColorScheme = darkColorScheme(
 /**
  * Sovelluksen teema.
  *
- * Värit ja typografia ovat samat kuin R1 Mittari PC -sovelluksessa, jotta
- * tabletti ja mittausasema näyttävät samalta.
+ * Värit ja typografia ovat samat kuin bc-smartappin verkkokäyttöliittymässä,
+ * jotta tabletti näyttää samalta kuin verkko ja mittausasema.
  */
 @Composable
 fun R1Theme(content: @Composable () -> Unit) {

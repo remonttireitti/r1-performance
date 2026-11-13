@@ -140,23 +140,14 @@ fun R1AppScreen(
 
     var tab by rememberSaveable { mutableStateOf(AppTab.Live) }
     var settingsTab by rememberSaveable { mutableStateOf(SettingsTab.Measurement) }
-    // Yläreunan rivi ja alapalkki voidaan piilottaa, jotta mittauspisteet
-    // saavat enemmän tilaa.
-    var headerExpanded by rememberSaveable { mutableStateOf(true) }
-    var statusExpanded by rememberSaveable { mutableStateOf(true) }
 
     Column(modifier = Modifier.fillMaxSize().background(R1Colors.BgPage)) {
-        PcHeader(
+        WebTopBar(
             state = state,
             onSelectProject = onSelectProject,
             onToggleRecording = { if (state.recordingActive) onStopRecording() else onStartRecording() },
             onHeatingModeChange = onHeatingModeChange,
-            expanded = headerExpanded,
-            onToggleExpanded = { headerExpanded = !headerExpanded },
-            statusExpanded = statusExpanded,
-            onToggleStatus = { statusExpanded = !statusExpanded },
         )
-        PcTabStrip(selected = tab, onSelect = { tab = it })
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
@@ -179,6 +170,7 @@ fun R1AppScreen(
                 }
                 // Mittarit ja anturit: sähkömittari, Testo ja anturien roolit.
                 AppTab.Meters -> ScrollablePage {
+                    ProjectPointsPanel(state = state)
                     MeasurementActions(
                         state = state,
                         onStart = onStartMeasurement,
@@ -235,9 +227,8 @@ fun R1AppScreen(
             }
         }
 
-        if (statusExpanded) {
-            PcStatusBar(state = state)
-        }
+        WebStatusStrip(state = state)
+        WebBottomNav(selected = tab, onSelect = { tab = it })
     }
 }
 

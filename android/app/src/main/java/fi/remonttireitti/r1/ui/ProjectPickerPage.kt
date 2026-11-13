@@ -11,31 +11,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.ui.theme.R1Colors
 
 /**
- * Projektin valinta ensimmäisellä käyttökerralla.
+ * Mittausprojektin valinta.
  *
- * Sovellus toimii projektin ympärillä: mittauspisteet, anturit ja tallennus
- * liittyvät aina yhteen mittausprojektiin. Siksi ensimmäisen kirjautumisen
- * jälkeen valitaan projekti, ja vasta sitten pääsee itse sovellukseen.
- *
- * Valinta muistetaan, joten seuraavalla käynnistyksellä sovellus aukeaa
- * suoraan valittuun projektiin. Projektin voi vaihtaa yläreunan valikosta.
+ * Sovellus avautuu kirjautumisen jälkeen tähän, ja valinta muistetaan, joten
+ * seuraavalla käynnistyksellä sovellus aukeaa suoraan valittuun projektiin.
+ * Projektin voi vaihtaa yläreunan valikosta.
  *
  * @param state sovelluksen tila
  * @param onSelectProject projektin valinta
@@ -53,35 +47,51 @@ fun ProjectPickerPage(
             .padding(horizontal = 18.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("R1 Mittari", style = MaterialTheme.typography.headlineSmall, color = R1Colors.PrimaryText)
-        Text(
-            "Valitse mittausprojekti",
-            style = MaterialTheme.typography.titleMedium,
-            color = R1Colors.Text,
-        )
-        Text(
-            "Sovellus näyttää projektin mittauspisteet ja tallentaa mittauksen " +
-                "siihen. Projektit luodaan bc-smartappin verkkosivustolla.",
-            style = MaterialTheme.typography.bodySmall,
-            color = R1Colors.TextMuted,
-        )
-
-        if (state.loading) {
-            Text("Haetaan projekteja…", style = MaterialTheme.typography.bodySmall, color = R1Colors.TextSubtle)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            WebBrandMark(size = 40)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                WebKicker("BestCool · kylmäpiirin analysoija")
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    "R1 Mittari",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = R1Colors.Text,
+                )
+            }
         }
 
-        state.projectError?.let { message ->
-            Text(message, style = MaterialTheme.typography.bodySmall, color = R1Colors.Danger)
-        }
+        WebCard {
+            WebSectionHead(
+                kicker = "Mittausprojekti",
+                title = "Valitse mittausprojekti",
+                subtitle = "Sovellus näyttää projektin mittauspisteet ja tallentaa mittauksen siihen. " +
+                    "Projektit luodaan bc-smartappin verkkosivustolla.",
+            )
 
-        if (!state.loading && state.projects.isEmpty()) {
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = R1Colors.BgSurface),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Ei mittausprojekteja", style = MaterialTheme.typography.titleSmall, color = R1Colors.Text)
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (state.loading) {
+                Text(
+                    "Haetaan projekteja…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = R1Colors.TextSubtle,
+                )
+            }
+
+            state.projectError?.let { message ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(message, style = MaterialTheme.typography.bodySmall, color = R1Colors.Danger)
+            }
+
+            if (!state.loading && state.projects.isEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                WebCard(padding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
+                    Text(
+                        "Ei mittausprojekteja",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = R1Colors.Text,
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         "Luo mittausprojekti bc-smartappissa ja valitse se sitten tästä.",
@@ -90,42 +100,44 @@ fun ProjectPickerPage(
                     )
                 }
             }
-        }
 
-        state.projects.forEach { project ->
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = R1Colors.BgSurface),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSelectProject(project.id) },
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(project.name, style = MaterialTheme.typography.titleSmall, color = R1Colors.Text)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+            state.projects.forEach { project ->
+                Spacer(modifier = Modifier.height(10.dp))
+                val details = listOfNotNull(
+                    project.siteLabel?.takeIf { it.isNotBlank() },
+                    project.equipmentType.takeIf { it.isNotBlank() },
+                    project.refrigerant.takeIf { it.isNotBlank() },
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(WebCardShape)
+                        .background(R1Colors.BgMuted)
+                        .clickable { onSelectProject(project.id) }
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            listOfNotNull(
-                                project.siteLabel?.takeIf { it.isNotBlank() },
-                                project.equipmentType.takeIf { it.isNotBlank() },
-                                project.refrigerant.takeIf { it.isNotBlank() },
-                            ).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = R1Colors.TextMuted,
-                            modifier = Modifier.weight(1f),
+                            project.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = R1Colors.Text,
                         )
-                        Text(
-                            "VALITSE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = R1Colors.PrimaryText,
-                            fontFamily = FontFamily.Monospace,
-                        )
+                        if (details.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                details.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = R1Colors.TextMuted,
+                            )
+                        }
                     }
+                    WebPill("VALITSE", WebTone.Accent)
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Text(
                 state.hardwareId,

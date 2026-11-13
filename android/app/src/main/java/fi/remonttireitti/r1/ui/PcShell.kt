@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.window.Dialog
 import fi.remonttireitti.r1.data.R1Project
 import fi.remonttireitti.r1.data.supportsHeatingMode
@@ -104,155 +106,6 @@ enum class SettingsTab(val label: String) {
 }
 
 /**
- * Yläreuna: logo, nimet, mittausprojekti ja tilanapit.
- *
- * Näyttää saman rakenteen kuin PC-sovelluksen yläreuna: vasemmalla logo ja
- * sovelluksen nimi, keskellä mittausprojekti, oikealla tallennus-, Testo-,
- * sähkö- ja pilvitilan napit.
- *
- * @param state sovelluksen tila
- * @param onSelectProject mittausprojektin valinta
- * @param onToggleRecording tallennuksen aloitus tai lopetus
- * @param onHeatingModeChange lämmitystoiminnon valinta
- */
-@Composable
-fun PcHeader(
-    state: AppState,
-    onSelectProject: (String?) -> Unit = {},
-    onToggleRecording: () -> Unit = {},
-    onHeatingModeChange: (Boolean) -> Unit = {},
-    expanded: Boolean = true,
-    onToggleExpanded: () -> Unit = {},
-    statusExpanded: Boolean = true,
-    onToggleStatus: () -> Unit = {},
-) {
-    val version = rememberAppVersion()
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(R1Colors.Header)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(R1Colors.Primary),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    "R1",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(
-                    "R1 MITTARI",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = R1Colors.HeaderText,
-                )
-                Text(
-                    "MITTAUSASEMA / $version",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = R1Colors.HeaderSub,
-                )
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            // Yläreunan rivi (projekti ja tilapainikkeet) voidaan piilottaa,
-            // jotta kaavio saa enemmän tilaa.
-            HeaderToggle(
-                label = if (expanded) "VALIKKO ▲" else "VALIKKO ▼",
-                onClick = onToggleExpanded,
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            HeaderToggle(
-                label = if (statusExpanded) "TILA ▲" else "TILA ▼",
-                onClick = onToggleStatus,
-            )
-        }
-
-        if (expanded) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Mittausprojekti: sama valinta kuin PC-sovelluksen yläreunassa.
-                ProjectSelector(
-                    projects = state.projects,
-                    selectedId = state.projectId,
-                    onSelect = onSelectProject,
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-
-                // Tallennuksen tila: painallus aloittaa tai lopettaa tallennuksen.
-                HeaderChip(
-                    label = "Tallennus",
-                    detail = if (state.recordingActive) "käynnissä" else "ei käynnissä",
-                    ok = state.recordingActive,
-                    onClick = onToggleRecording,
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // Lämmitystoiminto vain ilmalämpöpumpuissa, kuten PC-sovelluksessa.
-                if (state.projects.firstOrNull { it.id == state.projectId }?.supportsHeatingMode() == true) {
-                    HeaderChip(
-                        label = "Toiminto",
-                        detail = if (state.heatingMode) "lämmitys" else "jäähdytys",
-                        ok = state.heatingMode,
-                        onClick = { onHeatingModeChange(!state.heatingMode) },
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
-
-                HeaderChip(
-                    label = "Testo",
-                    detail = state.testoStatusText,
-                    ok = state.testoConnected,
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                HeaderChip(
-                    label = "Sähkö",
-                    detail = if (state.powerConnected) "kytketty" else "ei yhteyttä",
-                    ok = state.powerConnected,
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                HeaderChip(
-                    label = "Pilvi",
-                    detail = if (state.cloudConnected) "yhteydessä" else "ei yhteyttä",
-                    ok = state.cloudConnected,
-                )
-            }
-        }
-    }
-}
-
-/**
- * Yläreunan piilotuspainike.
- *
- * @param label painikkeen teksti
- * @param onClick painallus
- */
-@Composable
-private fun HeaderToggle(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        style = MaterialTheme.typography.labelSmall,
-        color = R1Colors.HeaderText,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(R1Colors.HeaderSurface)
-            .border(1.dp, R1Colors.Border, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-    )
-}
-
-/**
  * Sovelluksen asennettu versio.
  *
  * Näytetään otsikossa, jotta käyttäjä näkee mikä versio on asennettu.
@@ -280,125 +133,6 @@ fun rememberAppVersion(): String {
     }
 }
 
-/** Yläreunan tilanappi (Testo, sähkö, pilvi, tallennus). */
-@Composable
-private fun HeaderChip(
-    label: String,
-    detail: String,
-    ok: Boolean,
-    onClick: (() -> Unit)? = null,
-) {
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(R1Colors.HeaderSurface)
-            .border(1.dp, R1Colors.Border, RoundedCornerShape(8.dp))
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (ok) R1Colors.PrimaryText else R1Colors.HeaderSub,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            detail,
-            style = MaterialTheme.typography.labelSmall,
-            color = R1Colors.HeaderSub,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/**
- * Mittausprojektin valinta yläreunassa.
- *
- * Sama paikka kuin PC-sovelluksessa: valinta on aina näkyvissä, eikä mittaus
- * mene väärään projektiin.
- *
- * @param projects käyttäjän mittausprojektit
- * @param selectedId valittu projekti
- * @param onSelect valinnan vaihto
- */
-@Composable
-private fun ProjectSelector(
-    projects: List<R1Project>,
-    selectedId: String?,
-    onSelect: (String?) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    val selected = projects.firstOrNull { it.id == selectedId }
-    Box {
-        Column(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(R1Colors.HeaderSurface)
-                .border(1.dp, R1Colors.Border, RoundedCornerShape(8.dp))
-                .clickable { open = true }
-                .padding(horizontal = 12.dp, vertical = 5.dp),
-        ) {
-            Text(
-                "MITTAUS / PROJEKTI",
-                style = MaterialTheme.typography.labelSmall,
-                color = R1Colors.HeaderSub,
-            )
-            Text(
-                selected?.name ?: "Ei mittausprojektia",
-                style = MaterialTheme.typography.labelLarge,
-                color = R1Colors.HeaderText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (projects.isEmpty()) {
-                DropdownMenuItem(
-                    text = { Text("Ei avoimia mittausprojekteja") },
-                    onClick = { open = false },
-                )
-            }
-            projects.forEach { project ->
-                DropdownMenuItem(
-                    text = { Text(project.name) },
-                    onClick = {
-                        onSelect(project.id)
-                        open = false
-                    },
-                )
-            }
-        }
-    }
-}
-
-/**
- * Päänäkymän välilehdet.
- *
- * @param selected valittu välilehti
- * @param onSelect välilehden vaihto
- */
-@Composable
-fun PcTabStrip(selected: AppTab, onSelect: (AppTab) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(R1Colors.BgSurface)
-            // Pystysuunnassa välilehdet eivät mahdu leveydelle, joten rivi
-            // vieritetään tarvittaessa.
-            .horizontalScroll(rememberScrollState()),
-    ) {
-        AppTab.entries.forEach { entry ->
-            TabButton(
-                label = entry.label,
-                active = entry == selected,
-                onClick = { onSelect(entry) },
-            )
-        }
-    }
-}
-
 /**
  * Asetusten alinäkymien valikko.
  *
@@ -410,17 +144,25 @@ fun SettingsTabStrip(selected: SettingsTab, onSelect: (SettingsTab) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(R1Colors.BgSurface)
-            .border(1.dp, R1Colors.Border, RoundedCornerShape(10.dp))
+            .clip(CircleShape)
+            .background(R1Colors.BgSubtle)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         SettingsTab.entries.forEach { entry ->
-            TabButton(
-                label = entry.label,
-                active = entry == selected,
-                onClick = { onSelect(entry) },
+            val active = entry == selected
+            Text(
+                entry.label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    letterSpacing = 0.05.em,
+                ),
+                color = if (active) R1Colors.PrimaryText else R1Colors.TextMuted,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (active) R1Colors.BgSurface else Color.Transparent)
+                    .clickable { onSelect(entry) }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
             )
         }
     }
@@ -452,59 +194,6 @@ private fun TabButton(label: String, active: Boolean, onClick: () -> Unit) {
                     size = Size(size.width, thickness),
                 )
             },
-        )
-    }
-}
-
-/**
- * Alareuna: mittauksen tila ja kello.
- *
- * @param state sovelluksen tila
- */
-@Composable
-fun PcStatusBar(state: AppState) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(R1Colors.BgSurface)
-            .border(1.dp, R1Colors.Border, RoundedCornerShape(0.dp))
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            if (state.measuring) "Mittaus käynnissä" else "Ei mittausta",
-            style = MaterialTheme.typography.bodySmall,
-            color = if (state.measuring) R1Colors.PrimaryText else R1Colors.TextMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        // Kertoo, jakaako laite tietoja juuri nyt.
-        val sharing = state.shareStatusText.startsWith("Jakaa")
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(end = 14.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (sharing) R1Colors.Success else R1Colors.Border),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                state.shareStatusText,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (sharing) R1Colors.Success else R1Colors.TextMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Text(
-            state.clockText,
-            style = MaterialTheme.typography.labelSmall,
-            color = R1Colors.HeaderSub,
-            fontFamily = FontFamily.Monospace,
         )
     }
 }
@@ -548,63 +237,46 @@ fun ResultsPanel(state: AppState, modifier: Modifier = Modifier) {
         "Kylmäainemäärä" to chargeText(state),
     )
 
-    Card(
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = R1Colors.BgSurface),
-        border = BorderStroke(1.dp, R1Colors.Border),
-        modifier = modifier,
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                "LASKENTATULOKSET",
-                style = MaterialTheme.typography.labelLarge,
-                color = R1Colors.Text,
-            )
-            val methods = listOfNotNull(
-                state.evapCapacityMethod?.let { "Höyrystin: $it" },
-                state.condCapacityMethod?.let { "Lauhdutin: $it" },
-            )
-            if (methods.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
+    WebCard(modifier = modifier) {
+        WebSectionHead(
+            kicker = "Laskenta",
+            title = "Laskentatulokset",
+            subtitle = state.evapCapacityMethod?.let { "Höyrystin: $it" }?.plus(
+                state.condCapacityMethod?.let { " · Lauhdutin: $it" } ?: "",
+            ),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        rows.forEach { (label, value) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    methods.joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = R1Colors.TextSubtle,
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            rows.forEach { (label, value) ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = R1Colors.TextMuted,
-                        modifier = Modifier.weight(1.5f),
-                    )
-                    Text(
-                        value,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = R1Colors.Text,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.weight(1f),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                    )
-                }
-            }
-            // Antureiden luotettavuus: Testo-lämpötiloilla tulos on yli 80 %.
-            if (ReliabilityNotice.testoTemperatureConnected(state.channelRoles, state.sensors)) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    ReliabilityNotice.TESTO,
+                    label,
                     style = MaterialTheme.typography.bodySmall,
                     color = R1Colors.TextMuted,
+                    modifier = Modifier.weight(1.5f),
+                )
+                Text(
+                    value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = R1Colors.Text,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.weight(1f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 )
             }
+        }
+        // Antureiden luotettavuus: Testo-lämpötiloilla tulos on yli 80 %.
+        if (ReliabilityNotice.testoTemperatureConnected(state.channelRoles, state.sensors)) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                ReliabilityNotice.TESTO,
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.TextMuted,
+            )
         }
     }
 }
@@ -653,59 +325,56 @@ fun DiagnosticsPanel(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "ARVIO / DIAGNOOSI",
-                style = MaterialTheme.typography.labelLarge,
-                color = R1Colors.Text,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                "Suuntaa antava · ei valmistajan säätö- tai täyttöohje",
-                style = MaterialTheme.typography.labelSmall,
-                color = R1Colors.HeaderSub,
-            )
-        }
+        WebSectionHead(
+            kicker = "Arvio",
+            title = "Arvio ja diagnoosi",
+            subtitle = "Suuntaa antava · ei valmistajan säätö- tai täyttöohje",
+        )
         if (source.isNotBlank()) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 source,
                 style = MaterialTheme.typography.labelSmall,
-                color = R1Colors.HeaderSub,
+                color = R1Colors.TextMuted,
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         assessments.forEach { assessment ->
-            Card(
-                shape = RoundedCornerShape(8.dp),
-                colors = CardDefaults.cardColors(containerColor = R1Colors.BgSurface),
-                border = BorderStroke(3.dp, parseHex(assessment.accent)),
+            val accent = parseHex(assessment.accent)
+            // Havainto näytetään verkkosivun tapaan: kortti, jonka vasemmalla
+            // reunalla on havainnon tason väri.
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+                    .padding(bottom = 8.dp)
+                    .clip(WebCardShape)
+                    .background(R1Colors.BgSurface)
+                    .border(1.dp, R1Colors.Border, WebCardShape),
             ) {
-                Column(modifier = Modifier.padding(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .width(5.dp)
+                        .height(112.dp)
+                        .background(accent),
+                )
+                Column(modifier = Modifier.padding(12.dp)) {
                     Text(
                         assessment.severity,
                         style = MaterialTheme.typography.labelSmall,
-                        color = parseHex(assessment.accent),
+                        color = accent,
                     )
                     if (assessment.problemKind.isNotBlank()) {
                         Text(
                             assessment.problemKind,
                             style = MaterialTheme.typography.labelSmall,
-                            color = R1Colors.HeaderSub,
+                            color = R1Colors.TextMuted,
                         )
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         assessment.title,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         color = R1Colors.Text,
-                        fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
