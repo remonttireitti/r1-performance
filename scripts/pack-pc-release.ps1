@@ -5,15 +5,21 @@
 # käynnistyy suoraan.
 #
 # Käyttö:
-#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\pack-pc-release.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\pack-pc-release.ps1 1.0.35
 #
-# Zip syntyy release-kansioon, joka on versionhallinnan ulkopuolella.
+# Zip syntyy release-kansioon, joka on versionhallinnan ulkopuolella. Sama
+# zip-tiedostoa ei ylikirjoiteta, joten vanha julkaisu säilyy ennallaan.
+
+param([string]$Version = '1.0.35')
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $src = 'C:\Users\Administrator\projects\r1-performance\windows\dist'
-$zip = 'C:\Users\Administrator\projects\r1-performance\release\R1-Mittari-PC-1.0.34-portable.zip'
+$zip = "C:\Users\Administrator\projects\r1-performance\release\R1-Mittari-PC-$Version-portable.zip"
+if (Test-Path -LiteralPath $zip) {
+    throw "Zip on jo olemassa: $zip"
+}
 $files = Get-ChildItem -LiteralPath $src -File | Sort-Object Name
 $archive = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)
 foreach ($file in $files) {
