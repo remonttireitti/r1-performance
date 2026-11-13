@@ -86,7 +86,7 @@ public sealed class Thermo {
         }
         if(value>max)max=Nice(value.Value*1.12);if(value<min)min=Math.Floor(value.Value)-1;var rough=Math.Max(max-min,1)/8;var mag=Math.Pow(10,Math.Floor(Math.Log10(rough)));var norm=rough/mag;return(min,max,(norm<=1?1:norm<=2?2:norm<=5?5:10)*mag);
     }    public string[] Fluids => tables.RootElement.GetProperty("fluids").EnumerateObject().Select(x=>x.Name).ToArray();
-    public Dictionary<string,double?> Calculate(string fluid, Dictionary<string,double?> s, double? powerKw, Compressor compressor, out string reason, bool highPressureMeasured=true, double? directCapacityKw=null) {
+    public Dictionary<string,double?> Calculate(string fluid, Dictionary<string,double?> s, double? powerKw, Compressor compressor, out string reason, bool highPressureMeasured=true, double? directCapacityKw=null, double? heatingCapacityKw=null) {
         var result=new Dictionary<string,double?>();
         foreach(var k in new[]{"cooling_capacity_kw","cop","mass_flow_kg_s","superheat_c","subcooling_c","evap_saturation_c","cond_saturation_c"}) result[k]=null;
         reason="";
@@ -133,7 +133,12 @@ public sealed class Thermo {
         if(mass==null) {reason+="Kompressorin pyyhkäisytilavuus tai EN12900-kertoimet puuttuvat.";return result;}
         var h1=Table("hSuperKjKg","hVapKjKg"); var h4=t.GetProperty("hLiqKjKg")[pi].GetDouble();
         var cooling=mass*(h1-h4);result["mass_flow_kg_s"]=mass;result["cooling_capacity_kw"]=cooling;
-        result["cop"]=powerKw is >0 ? cooling/powerKw : null;
+        // Lämpöpumpussa COP lasketaan hyödyllisestä tehosta: lämmitystilassa
+        // lämpötehosta (lauhduttimen puolelta mitattuna) ja jäähdytystilassa
+        // jäähdytystehosta. Sama sääntö kuin verkkokäyttöliittymässä.
+        var useful=heatingCapacityKw is >0 ? heatingCapacityKw.Value : cooling;
+        result["cop"]=powerKw is >0 ? useful/powerKw : null;
+        if(heatingCapacityKw is >0) reason+="COP on laskettu lämpötehosta (lämmitystoiminto). ";
         if(powerKw is not >0) reason+="COP puuttuu: sähköteho puuttuu tai on nolla.";
         return result;
     }
@@ -154,7 +159,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.28";
+    public const string AppVersion="1.0.29";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -292,6 +297,10 @@ public sealed class Measurement {
         // joten se otetaan itseisarvona.
         var directCapacity=heatingMode?Math.Abs(payload["cond_air_capacity_kw"]??0):Math.Abs(payload["evap_air_capacity_kw"]??0);
         double? measuredCapacity=directCapacity==0?null:directCapacity;
+        // Lämmitystilassa hyödyllinen teho on lauhduttimen puolen lämpöteho.
+        // Se välitetään laskentaan, jotta COP lasketaan lämmitystehosta eikä
+        // höyrystimen puolesta (sama sääntö kuin verkkokäyttöliittymässä).
+        double? heatingCapacity=heatingMode&&measuredCapacity is >0?measuredCapacity:null;
         foreach(var k in new[]{"refrigerant_kg","scale_kg","refrigerant_added_kg","refrigerant_recovered_kg"}) payload[k]=null;
         var groups=new Dictionary<string,string[]> {
             ["pressure"]=new[]{"LowPressure","HighPressure"},["refrigerant_temp"]=new[]{"SuctionTemperature","DischargeTemperature","LiquidTemperature","CoilTemperature"},
@@ -303,7 +312,7 @@ public sealed class Measurement {
         // mutta mittari on silti yhdistetty.
         var electricalConnected=power!=null || list.Any(i => i.Fresh && i.Channel.Value!=null && !i.Channel.Serial.StartsWith("MANUAL-",StringComparison.Ordinal) && (i.Role=="ElectricalPower"||i.Role=="ElectricalCurrent"||i.Role=="ElectricalVoltage"||i.Role=="ElectricalPowerFactor"));
         payload["_status_electrical_enabled"]=1;payload["_status_electrical_connected"]=electricalConnected ? 1 : 0;
-        var calculated=thermo.Calculate(fluid,values,kw,compressor,out var reason,highPressureMeasured,measuredCapacity);
+        var calculated=thermo.Calculate(fluid,values,kw,compressor,out var reason,highPressureMeasured,measuredCapacity,heatingCapacity);
         var missing=new[]{"LowPressure","HighPressure","SuctionTemperature","DischargeTemperature","LiquidTemperature"}.Where(k=>values.GetValueOrDefault(k)==null).Select(k=>Roles.Find(k).Label).ToArray();
         hint=(missing.Length>0 ? "Osittainen näyte tallennetaan. Puuttuu: "+string.Join(", ",missing)+". " : "Kylmäpiirin anturit käytettävissä. ")+reason;
         Sanitize(payload);Sanitize(calculated);

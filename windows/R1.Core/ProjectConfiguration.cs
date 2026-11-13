@@ -62,6 +62,14 @@ public sealed class ProjectConfiguration {
     /// Onko laite ilmalämpöpumppu (ILP), jossa korkeapaine jää usein
     /// mittaamatta ja lämmitystoiminto voidaan mitata.
     public bool IsAirHeatPump=>Equipment is "air_to_water_hp";
+    /// <summary>
+    /// Onko laite lämpöpumppu.
+    ///
+    /// Lämpöpumpussa COP lasketaan hyödyllisestä tehosta: lämmitystilassa
+    /// lämpötehosta ja jäähdytystilassa jäähdytystehosta.
+    /// </summary>
+    public bool IsHeatPump=>Equipment is "air_to_water_hp" or "water_to_air_hp" or "ground_source_hp"
+        or "exhaust_air_hp" or "air_to_air_hp" or "water_to_water_hp";
     /// Mitataanko korkeapaine tässä mittauksessa.
     public bool MeasuresHighPressure=>HighPressureMeasured ?? !IsAirHeatPump;
     /// <summary>

@@ -213,7 +213,7 @@ public sealed class Station : Notify, IDisposable {
             // ääneen, jotta tulosta ei luettaisi täydellisenä analysinä.
             var analysis=serverAssessments.Count>0
                 ? serverAssessments
-                : assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements,SelectedProjectConfiguration?.EvapSide??"",SelectedProjectConfiguration?.CondSide??"");
+                : assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements,SelectedProjectConfiguration?.EvapSide??"",SelectedProjectConfiguration?.CondSide??"",SelectedProjectConfiguration?.IsHeatPump??false);
             var items=new List<Assessment>(analysis);
             if(serverAssessments.Count==0)items.Insert(0,new(AssessmentLevel.Limitation,"Analyysi ei ole palvelimelta",(assessmentError!=""?assessmentError:"Palvelinta ei ole tavoitettu")+". Alla on mittausaseman oma pikakartoitus, ei täydellinen analyysi."));
             items.AddRange(DataQualityAssessments);
