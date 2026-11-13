@@ -15,6 +15,9 @@ package fi.remonttireitti.r1.measurement
  * @param heatingKw lauhdutuspuolen lämpöteho (kW)
  * @param electricalKw sähköteho (kW) - COP-laskennan lähtöarvo
  * @param electricalW sähköteho (W) - sama luku kuin verkko-UI:ssa
+ * @param electricalCurrentA sähkövirta (A)
+ * @param electricalVoltageV sähköjännite (V)
+ * @param electricalPowerFactor tehokerroin
  * @param pLowBarG matalapaine (bar(g))
  * @param pHighBarG korkeapaine (bar(g))
  * @param tSuctionC imuputken mitattu lämpötila (°C)
@@ -28,6 +31,8 @@ package fi.remonttireitti.r1.measurement
  * @param evapOutC imupuolen neste ulos (°C)
  * @param evapAirInC imupuolen ilma sisään (°C)
  * @param evapAirOutC imupuolen ilma ulos (°C)
+ * @param evapAirHumidityInPct imapuolen ilma sisään (kosteus, %)
+ * @param evapAirHumidityOutPct imapuolen ilma ulos (kosteus, %)
  * @param condInC lauhdutuspuolen neste sisään (°C)
  * @param condOutC lauhdutuspuolen neste ulos (°C)
  * @param condAirInC lauhdutuspuolen ilma sisään (°C)
@@ -41,6 +46,12 @@ data class HistoryPoint(
     val heatingKw: Double? = null,
     val electricalKw: Double? = null,
     val electricalW: Double? = null,
+    /** Sähkövirta (A). */
+    val electricalCurrentA: Double? = null,
+    /** Sähköjännite (V). */
+    val electricalVoltageV: Double? = null,
+    /** Tehokerroin. */
+    val electricalPowerFactor: Double? = null,
     val pLowBarG: Double? = null,
     val pHighBarG: Double? = null,
     val tSuctionC: Double? = null,
@@ -54,6 +65,10 @@ data class HistoryPoint(
     val evapOutC: Double? = null,
     val evapAirInC: Double? = null,
     val evapAirOutC: Double? = null,
+    /** Höyrystinpuolen ilman sisään tulo kosteus (%). */
+    val evapAirHumidityInPct: Double? = null,
+    /** Höyrystinpuolen ilman ulos tulo kosteus (%). */
+    val evapAirHumidityOutPct: Double? = null,
     val condInC: Double? = null,
     val condOutC: Double? = null,
     val condAirInC: Double? = null,
@@ -71,6 +86,9 @@ data class HistoryPoint(
             heatingKw == other.heatingKw &&
             electricalKw == other.electricalKw &&
             electricalW == other.electricalW &&
+            electricalCurrentA == other.electricalCurrentA &&
+            electricalVoltageV == other.electricalVoltageV &&
+            electricalPowerFactor == other.electricalPowerFactor &&
             pLowBarG == other.pLowBarG &&
             pHighBarG == other.pHighBarG &&
             tSuctionC == other.tSuctionC &&
@@ -84,6 +102,8 @@ data class HistoryPoint(
             evapOutC == other.evapOutC &&
             evapAirInC == other.evapAirInC &&
             evapAirOutC == other.evapAirOutC &&
+            evapAirHumidityInPct == other.evapAirHumidityInPct &&
+            evapAirHumidityOutPct == other.evapAirHumidityOutPct &&
             condInC == other.condInC &&
             condOutC == other.condOutC &&
             condAirInC == other.condAirInC &&
@@ -182,6 +202,12 @@ enum class TrendMetric(
     /** Imupuolen ilma ulos. */
     EvapAirOutC("evap_air_out_c", "Imupuolen ilma ulos", "°C", TrendSection.EVAP),
 
+    /** Imapuolen ilman sisaan tulo kosteus. */
+    EvapAirHumidityInPct("evap_air_humidity_in_pct", "Imupuolen ilma sisään (kosteus)", "%", TrendSection.EVAP),
+
+    /** Imapuolen ilman ulos tulo kosteus. */
+    EvapAirHumidityOutPct("evap_air_humidity_out_pct", "Imupuolen ilma ulos (kosteus)", "%", TrendSection.EVAP),
+
     /** Imupuolen kennon lämpötila. */
     EvapCoilC("evap_coil_c", "Imupuolen kennon lämpötila", "°C", TrendSection.EVAP),
 
@@ -202,6 +228,15 @@ enum class TrendMetric(
 
     /** Sähköteho watteina. */
     ElectricalPowerW("electrical_power_w", "Sähköteho", "W", TrendSection.ELECTRICAL),
+
+    /** Sahkovirta. */
+    ElectricalCurrentA("electrical_current_a", "Sähkövirta (AC)", "A", TrendSection.ELECTRICAL),
+
+    /** Sahkojannite. */
+    ElectricalVoltageV("electrical_voltage_v", "Sähköjännite", "V", TrendSection.ELECTRICAL),
+
+    /** Tehokerroin. */
+    ElectricalPowerFactor("electrical_power_factor", "Tehokerroin", "", TrendSection.ELECTRICAL),
 
     /** Jäähdytysteho. */
     CoolingCapacityKw("cooling_capacity_kw", "Jäähdytysteho", "kW", TrendSection.CALCULATED),
@@ -230,6 +265,8 @@ enum class TrendMetric(
         EvapOutC -> point.evapOutC
         EvapAirInC -> point.evapAirInC
         EvapAirOutC -> point.evapAirOutC
+        EvapAirHumidityInPct -> point.evapAirHumidityInPct
+        EvapAirHumidityOutPct -> point.evapAirHumidityOutPct
         EvapCoilC -> point.evapCoilC
         CondInC -> point.condInC
         CondOutC -> point.condOutC
@@ -237,6 +274,9 @@ enum class TrendMetric(
         CondAirOutC -> point.condAirOutC
         CondCoilC -> point.condCoilC
         ElectricalPowerW -> point.electricalW
+        ElectricalCurrentA -> point.electricalCurrentA
+        ElectricalVoltageV -> point.electricalVoltageV
+        ElectricalPowerFactor -> point.electricalPowerFactor
         CoolingCapacityKw -> point.coolingKw
         HeatingCapacityKw -> point.heatingKw
         Cop -> point.cop
