@@ -563,7 +563,17 @@ public sealed class Station : Notify, IDisposable {
             }
         }catch(OperationCanceledException){}catch(ObjectDisposedException){}catch(Exception e){powerError="UDP-kuuntelu epäonnistui: "+e.Message;}
     }
+    /// <summary>
+    /// Mittauskierros: uudet lukemat, analyysi, tallennus ja lähetys.
+    ///
+    /// Yksittäinen virhe ei saa kaatautta sovellusta. Poikkeus näytetään
+    /// käyttöliittymässä ja seuraava kierros jatkuu normaalisti.
+    /// </summary>
     private async Task Tick() {
+        try {await TickCore();}
+        catch(Exception e) {Message="Mittaus päivittyi virheeseen: "+e.Message;try{Refresh();}catch{}}
+    }
+    private async Task TickCore() {
         var now=DateTimeOffset.UtcNow;
         if(!diagnostics && !refreshingSession && HasUser && (lastSessionCheck==null || now-lastSessionCheck>TimeSpan.FromMinutes(1)))_ = RestoreSession();
         foreach(var r in Rows){r.Link.Expire(now);r.Refresh();}

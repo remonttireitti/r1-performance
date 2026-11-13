@@ -38,10 +38,11 @@ var input=data.Channels.Select(c=>new Input(c,c.DefaultRole,true)).ToArray();
 var partial=engine.Build("PC-TEST",input,power,true,"R410A",new(),time,out var hint);
 Test("Partial sample is retained with explicit nulls",()=>{Near(partial.payload["p_high_barg"],0);Assert(partial.payload["t_suction_c"]==null);Assert(hint.Contains("Osittainen"));Assert(partial.calculated["cop"]==null);});
 Test("Stale readings excluded from payload",()=>{var r=engine.Build("PC-T",input.Select(i=>i with {Fresh=false}),null,true,"R410A",new(),time,out _);Assert(r.payload["p_high_barg"]==null);Near(r.payload["_status_pressure_connected"],0);});
-Test("Payload W conversion and key limit",()=>{Near(partial.payload["electrical_power_w"],3000);Assert(partial.payload.Count<=64);Assert(partial.payload.All(x=>x.Value==null || double.IsFinite(x.Value.Value)));});
+Test("Payload W conversion and key limit",()=>{Near(partial.payload["electrical_power_w"],3000);Assert(partial.payload.Count<=Measurement.MaxPayloadFields);Assert(partial.payload.All(x=>x.Value==null || double.IsFinite(x.Value.Value)));});
 Test("Exact ingest request shape and timestamp",()=>{var req=new IngestRequest("PC-TEST",Measurement.Version,new(){partial});using var json=JsonDocument.Parse(JsonSerializer.Serialize(req));Assert(json.RootElement.GetProperty("hardware_id").GetString()=="PC-TEST");var reading=json.RootElement.GetProperty("readings")[0];Assert(reading.GetProperty("payload").GetProperty("t_suction_c").ValueKind==JsonValueKind.Null);Assert(reading.GetProperty("sample_id").GetString()!.Length<=100);Assert(DateTimeOffset.Parse(reading.GetProperty("recorded_at").GetString()!)==time);});
 Test("Finite and maximum-value filter",()=>{var v=new Dictionary<string,double?> { ["nan"]=double.NaN,["inf"]=double.PositiveInfinity,["huge"]=1000001,["zero"]=0};Measurement.Sanitize(v);Assert(v["nan"]==null && v["inf"]==null && v["huge"]==null);Near(v["zero"],0);});
-Test("64 field hard limit",()=>{try{Measurement.Sanitize(Enumerable.Range(0,65).ToDictionary(n=>n.ToString(),n=>(double?)n));throw new Exception("missing limit");}catch(InvalidOperationException){}});
+Test("Kenttäraja estää liian suuren mittauspaketin",()=>{try{Measurement.Sanitize(Enumerable.Range(0,Measurement.MaxPayloadFields+1).ToDictionary(n=>n.ToString(),n=>(double?)n));throw new Exception("missing limit");}catch(InvalidOperationException){}// Raja on riittävän suuri Shellyn kolmelle vaiheelle.
+Assert(Measurement.MaxPayloadFields>=128,"raja on vähintään 128 kenttää");});
 Test("Private LAN scan scope",()=>{Assert(TestoClient.ValidateHost("172.20.10.1")=="172.20.10.1");try{TestoClient.ValidateHost("8.8.8.8");throw new Exception("public address accepted");}catch(FormatException){}});
 Test("EN12900 polynomial",()=>Near(Thermo.Polynomial(new double[]{1,2,3,4,5,6,7,8,9,10},2,3),698));
 Test("Compressor gate and approximate generic COP",()=>{
@@ -313,6 +314,18 @@ Test("Shelly EM3 (Gen1) lukee vaiheet /status-taulukosta",()=>{
     var invalid=ShellyData.Parse("{\"emeters\":[{\"power\":0,\"pf\":0,\"current\":0,\"voltage\":230,\"is_valid\":false},{\"power\":100,\"pf\":1,\"current\":1,\"voltage\":230,\"is_valid\":true},{\"power\":0,\"pf\":0,\"current\":0,\"voltage\":230,\"is_valid\":false}],\"total_power\":100}");
     Assert(invalid.Phases[0].PowerW==null,"virheellinen vaihe jää pois");
     Near(invalid.TotalPowerW!.Value,100);
+});
+Test("Kolmivaiheinen Shelly mahtuu mittauspakettiin",()=>{
+    // Täydellinen anturisto (kaikki roolit) ja kolmivaiheinen Shelly: näytteen
+    // kenttämäärä nousee yli 60:een, joten raja ei saa jäädä 64:ään.
+    var inputs=Measurement.Fields.Keys.Select((role,index)=>new Input(new Channel("T"+(index+1),"Model","Ch"+index,role,Kind.Temperature,10,"°C"),role,true)).ToArray();
+    var shelly=ShellyData.Parse("{\"emeters\":[{\"power\":254.97,\"pf\":0.73,\"current\":1.47,\"voltage\":234.49,\"is_valid\":true},{\"power\":5293.35,\"pf\":1.00,\"current\":23.84,\"voltage\":220.74,\"is_valid\":true},{\"power\":776.35,\"pf\":0.85,\"current\":3.92,\"voltage\":232.19,\"is_valid\":true}],\"total_power\":6324.67}");
+    var reading=engine.Build("PC-T",inputs,shelly.ToPowerData(),true,"R410A",new(),time,out _,electricalMeter:"shelly_pro_3em");
+    Assert(reading.payload.Count>60,"täysi anturisto ylittää 60 kenttää: "+reading.payload.Count);
+    Assert(reading.payload.Count<=Measurement.MaxPayloadFields,"paketti mahtuu kenttärajaan: "+reading.payload.Count);
+    Near(reading.payload["electrical_l1_power_w"],254.97);
+    Near(reading.payload["electrical_l2_current_a"],23.84);
+    Near(reading.payload["electrical_total_current_a"],29.23);
 });
 Test("Shelly on sähkön päälähde ja sen vaiheet julkaistaan",()=>{
     var data=ShellyData.Parse("{\"a_current\":4.029,\"a_voltage\":236.1,\"a_act_power\":951.2,\"a_pf\":1,\"b_current\":4.027,\"b_voltage\":236.2,\"b_act_power\":951.1,\"b_pf\":1,\"c_current\":3.03,\"c_voltage\":236.4,\"c_act_power\":715.4,\"c_pf\":1,\"total_current\":11.086,\"total_act_power\":2617.7}");

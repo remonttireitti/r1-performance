@@ -159,7 +159,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.35";
+    public const string AppVersion="1.0.36";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -384,8 +384,18 @@ public sealed class Measurement {
         var timestamp=now.ToUniversalTime().ToString("O");
         return new(hardwareId+"-"+now.ToUnixTimeMilliseconds()+"-"+Guid.NewGuid().ToString("N")[..6],timestamp,payload,calculated);
     }
+    /// <summary>
+    /// Suurin sallittu kenttämäärä yhdessä mittauspaketissa.
+    ///
+    /// Perusmittaukset ovat noin 40 kenttää. Sähkömittarin vaihekentät
+    /// (jännite, virta, teho ja tehokerroin kolmelle vaiheelle) nostavat
+    /// määrän yli 60:een, joten raja pidetään yli 64:n. Sama raja on
+    /// pilvipalvelun ingest-funktiossa, joten lähetettävä paketti hyväksytään
+    /// molemmissa päissä.
+    /// </summary>
+    public const int MaxPayloadFields=128;
     public static void Sanitize(Dictionary<string,double?> values) {
-        if(values.Count>64) throw new InvalidOperationException("Mittauspaketissa on yli 64 kenttää.");
+        if(values.Count>MaxPayloadFields) throw new InvalidOperationException("Mittauspaketissa on yli "+MaxPayloadFields+" kenttää.");
         foreach(var k in values.Keys.ToArray()) if(values[k] is {} v && (!double.IsFinite(v) || Math.Abs(v)>1_000_000)) values[k]=null;
     }
 }
