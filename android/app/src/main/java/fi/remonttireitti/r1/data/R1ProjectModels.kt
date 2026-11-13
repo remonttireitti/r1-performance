@@ -114,37 +114,10 @@ fun R1Project.measuresHighPressure(): Boolean =
  */
 fun R1Project.supportsHeatingMode(): Boolean = equipmentType == "air_to_water_hp"
 
-/** Uuden mittausprojektin tiedot. */data class R1ProjectDraft(
-    val name: String,
-    val customerId: String? = null,
-    val deviceId: String? = null,
-    val siteLabel: String? = null,
-    val equipmentType: R1EquipmentType = R1EquipmentType.GroundSourceHp,
-    val refrigerant: String = "R410A",
-    val evapSideType: R1SideType = R1SideType.Brine,
-    val condSideType: R1SideType = R1SideType.Water,
-    val electricalEnabled: Boolean = true,
-    val evapFlowLMin: Double = 15.0,
-    val condFlowLMin: Double = 15.0,
-    val evapAirflowM3h: Double = 0.0,
-    val condAirflowM3h: Double = 0.0,
-    val notes: String? = null,
-)
-
 /** Asiakas bc-smartappissa. */
 @Serializable
 data class R1Customer(
     val id: String,
-    val name: String,
-    val email: String? = null,
-    val phone: String? = null,
-    val address: String? = null,
-    val city: String? = null,
-    val notes: String? = null,
-)
-
-/** Uuden asiakkaan tiedot. */
-data class R1CustomerDraft(
     val name: String,
     val email: String? = null,
     val phone: String? = null,

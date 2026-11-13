@@ -74,7 +74,6 @@ import fi.remonttireitti.r1.report.ReportConfig
 import fi.remonttireitti.r1.report.ReportKind
 import fi.remonttireitti.r1.report.ServiceReport
 import fi.remonttireitti.r1.data.R1Customer
-import fi.remonttireitti.r1.data.R1ProjectDraft
 import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.testo.MeasuredChannel
 import fi.remonttireitti.r1.testo.TestoChannelKeys
@@ -110,7 +109,6 @@ fun R1AppScreen(
     onElectricalSourceChange: (ElectricalSource) -> Unit,
     onManualElectricalChange: (Double?, Double?, Double?, Double?) -> Unit,
     onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
-    onCreateProject: (R1ProjectDraft) -> Unit,
     onReferenceCopChange: (Double) -> Unit,
     onScaleWeightChange: (Double?) -> Unit,
     onScaleZeroChange: (Double?) -> Unit,
@@ -173,7 +171,6 @@ fun R1AppScreen(
                         onStartRecording = onStartRecording,
                         onStopRecording = onStopRecording,
                         onManualSensorChange = onManualSensorChange,
-                        onCreateProject = onCreateProject,
                     )
                 }
                 AppTab.Results -> ScrollablePage {
@@ -276,7 +273,6 @@ private fun MeasurementView(
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
     onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
-    onCreateProject: (R1ProjectDraft) -> Unit,
 ) {
     LiveReadingsCard(state = state)
 
@@ -287,7 +283,6 @@ private fun MeasurementView(
         onHeatingModeChange = onHeatingModeChange,
         onStartRecording = onStartRecording,
         onStopRecording = onStopRecording,
-        onCreateProject = onCreateProject,
     )
 
     // Puuttuvat mittauspisteet täydennetään käsin.

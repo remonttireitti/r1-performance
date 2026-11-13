@@ -13,7 +13,6 @@ import fi.remonttireitti.r1.data.OfflineReadingQueue
 import fi.remonttireitti.r1.data.R1PayloadMapper
 import fi.remonttireitti.r1.data.R1Customer
 import fi.remonttireitti.r1.data.R1Project
-import fi.remonttireitti.r1.data.R1ProjectDraft
 import fi.remonttireitti.r1.data.R1Reading
 import fi.remonttireitti.r1.data.SessionManager
 import fi.remonttireitti.r1.data.SessionState
@@ -218,9 +217,6 @@ data class AppState(
 
     /** Projektien haun virhe. */
     val projectError: String? = null,
-
-    /** Ilmoitus projektin luonnista. */
-    val projectNotice: String? = null,
 
     /** Laitteen laajuus (yrityskohtainen / käyttäjäkohtainen). */
     val deviceScope: String = "",
@@ -660,44 +656,6 @@ class MeasurementViewModel(
                     projectError = error.message ?: "Projektien haku epäonnistui",
                 )
             }
-    }
-
-    /**
-     * Luo uuden mittausprojektin bc-smartappiin.
-     *
-     * Mittauksen perustiedot syntyvät tabletilla, jotta mittaus voidaan
-     * aloittaa kohteessa ilman erillistä tietokonetta. Tarkemmat asetukset
-     * (kompressori, piirikaavio, vaiheet) täydennetään verkkokäyttöliittymässä.
-     *
-     * @param draft uuden mittauksen tiedot
-     */
-    fun createProject(draft: R1ProjectDraft) {
-        viewModelScope.launch {
-            val token = deviceStore.accessToken() ?: sessionManager.refreshAccessToken()
-            if (token.isNullOrBlank()) {
-                _state.value = _state.value.copy(
-                    projectError = "Kirjaudu bc-smartappiin, jotta mittaus voidaan luoda.",
-                )
-                return@launch
-            }
-            val profile = supabase.fetchProfile(token).getOrNull()
-            supabase.createProject(token, draft, profile?.companyId, profile?.id)
-                .onSuccess { id ->
-                    // Uusi mittaus valitaan heti, jotta tallennusjakso voidaan
-                    // aloittaa ilman erillistä valintaa.
-                    deviceStore.setActiveProject(id)
-                    _state.value = _state.value.copy(
-                        projectError = null,
-                        projectNotice = "Mittaus \"${draft.name.trim()}\" luotiin.",
-                    )
-                    syncProjects(token)
-                }
-                .onFailure { error ->
-                    _state.value = _state.value.copy(
-                        projectError = error.message ?: "Mittauksen luonti epäonnistui",
-                    )
-                }
-        }
     }
 
     /**

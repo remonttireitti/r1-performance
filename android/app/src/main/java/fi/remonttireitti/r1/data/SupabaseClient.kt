@@ -646,69 +646,6 @@ class SupabaseClient(
     }
 
     /**
-     * Luo uusi mittausprojekti bc-smartappiin.
-     *
-     * Projektin perustiedot syntyvät tabletilla, jotta mittaus voidaan aloittaa
-     * kohteessa ilman erillistä tietokonetta. Tarkemmat asetukset (kompressori,
-     * piirikaavio, vaiheet) täydennetään verkkokäyttöliittymässä.
-     *
-     * @param accessToken käyttäjän access token
-     * @param draft uuden mittauksen tiedot
-     * @param companyId käyttäjän yritys
-     * @param ownerUserId käyttäjän tunnus
-     * @return uuden projektin tunnus
-     */
-    suspend fun createProject(
-        accessToken: String,
-        draft: R1ProjectDraft,
-        companyId: String?,
-        ownerUserId: String?,
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = buildJsonObject {
-                if (!companyId.isNullOrBlank()) put("company_id", companyId)
-                if (!ownerUserId.isNullOrBlank()) {
-                    put("owner_user_id", ownerUserId)
-                    put("created_by", ownerUserId)
-                }
-                if (!draft.customerId.isNullOrBlank()) put("customer_id", draft.customerId)
-                put("name", draft.name.trim())
-                if (!draft.siteLabel.isNullOrBlank()) put("site_label", draft.siteLabel.trim())
-                put("equipment_type", draft.equipmentType.value)
-                put("refrigerant", draft.refrigerant)
-                put("evap_side_type", draft.evapSideType.value)
-                put("cond_side_type", draft.condSideType.value)
-                put("electrical_enabled", draft.electricalEnabled)
-                put("evap_flow_l_min", draft.evapFlowLMin)
-                put("cond_flow_l_min", draft.condFlowLMin)
-                put("evap_airflow_m3h", draft.evapAirflowM3h)
-                put("cond_airflow_m3h", draft.condAirflowM3h)
-                put("evap_fluid_cp", draft.evapSideType.fluidCp)
-                put("cond_fluid_cp", draft.condSideType.fluidCp)
-                put("manual_points", buildJsonObject { })
-                put("medium_overrides", buildJsonObject { })
-                put("hydronic", buildJsonObject { })
-                put("project_kind", "measurement")
-                put("status", "active")
-                if (!draft.notes.isNullOrBlank()) put("notes", draft.notes.trim())
-            }.toString()
-            val response = request(
-                method = "POST",
-                path = "/rest/v1/r1_projects",
-                headers = authHeaders(accessToken) + mapOf(
-                    "Content-Type" to jsonMediaType,
-                    "Prefer" to "return=representation",
-                ),
-                body = body,
-            )
-            if (response.code !in 200..299) {
-                throw SupabaseException("Mittauksen luonti epäonnistui", response.code)
-            }
-            extractId(response.body)
-        }
-    }
-
-    /**
      * Lähettää sydämentyksen: laite on käynnissä, mutta ei mittaa.
      *
      * Sydäntyksessä päivittyy vain laitteen "viimeisin yhteys" - mittauksia ei
