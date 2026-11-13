@@ -49,7 +49,7 @@ class HydronicAnchoredTest {
         assertEquals(true to true, HydronicAnchored.policy("ground_source_hp"))
         assertEquals(true to false, HydronicAnchored.policy("air_to_water_hp"))
         assertEquals(true to false, HydronicAnchored.policy("exhaust_air_hp"))
-        assertEquals(false to false, HydronicAnchored.policy("water_to_air_hp"))
+        assertEquals(true to false, HydronicAnchored.policy("water_to_air_hp"))
         assertEquals(false to false, HydronicAnchored.policy(null))
     }
 

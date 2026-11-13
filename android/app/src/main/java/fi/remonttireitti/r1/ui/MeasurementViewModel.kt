@@ -162,7 +162,7 @@ data class AppState(
     /**
      * Mitataanko lämmitystoimintoa.
      *
-     * ILP:ssä (ilmalämpöpumppu) lämmityksessä lämpöteho mitataan
+     * ILP:ssä (ilma-ilmalämpöpumppu) lämmityksessä lämpöteho mitataan
      * lauhduttimen puolelta.
      */
     val heatingMode: Boolean = false,
@@ -172,6 +172,13 @@ data class AppState(
 
     /** Käynnissä olevan tallennusjakson tunnus. */
     val recordingSessionId: String? = null,
+
+    /**
+     * Milloin tallennusjakso aloitettiin.
+     *
+     * Etusivulla näytetään kulunut aika kuten mittaussovelluksissa.
+     */
+    val recordingStartedAt: Instant? = null,
 
     /** Tallennuksen virhe käyttöliittymää varten. */
     val recordingError: String? = null,
@@ -703,7 +710,7 @@ class MeasurementViewModel(
     /**
      * Asettaa mittauksen toiminnon: jäähdytys tai lämmitys.
      *
-     * Ilmalämpöpumpussa (ILP) lämmityksessä lämpöteho mitataan
+     * Ilma-ilmalämpöpumpussa (ILP) lämmityksessä lämpöteho mitataan
      * lauhduttimen puolelta.
      *
      * @param heatingMode true, kun mitataan lämmitystoimintoa
@@ -765,6 +772,7 @@ class MeasurementViewModel(
                     _state.value = _state.value.copy(
                         recordingActive = true,
                         recordingSessionId = id,
+                        recordingStartedAt = Instant.now(),
                         recordingError = null,
                     )
                 }
@@ -788,6 +796,7 @@ class MeasurementViewModel(
                     _state.value = _state.value.copy(
                         recordingActive = false,
                         recordingSessionId = null,
+                        recordingStartedAt = null,
                         recordingError = null,
                     )
                 }

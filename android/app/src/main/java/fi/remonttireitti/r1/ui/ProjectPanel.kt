@@ -100,7 +100,7 @@ fun ProjectPanel(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Korkeapaine: ilmalämpöpumpuissa se jää usein mittaamatta.
+        // Korkeapaine: ILP:ssä se jää usein mittaamatta.
         val highPressureMeasured = project.measuresHighPressure()
         Text(
             if (highPressureMeasured) {
@@ -148,7 +148,7 @@ fun ProjectPanel(
         }
 
         if (project.supportsHeatingMode()) {
-        // Toiminto: ilmalämpöpumpussa (ILP) lämmityksessä lämpöteho
+        // Toiminto: ilma-ilmalämpöpumpussa (ILP) lämmityksessä lämpöteho
         // mitataan lauhduttimen puolelta.
         Text(
             "Mittauksen toiminto",

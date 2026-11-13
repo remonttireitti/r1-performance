@@ -100,19 +100,19 @@ object ManualPointsSerializer : KSerializer<Map<String, Double>> {
 /**
  * Mitataanko kylmäaineen korkeapaine tässä projektissa.
  *
- * Projektin valinta ohittaa oletuksen. Ilmalämpöpumpuissa korkeapainetta
- * ei oletuksena mitata, koska se jää usein mittaamatta.
+ * Projektin valinta ohittaa oletuksen. Ilma-ilmalämpöpumpuissa (ILP)
+ * korkeapainetta ei oletuksena mitata, koska se jää usein mittaamatta.
  */
 fun R1Project.measuresHighPressure(): Boolean =
-    highPressureMeasured ?: (equipmentType != "air_to_water_hp")
+    highPressureMeasured ?: (equipmentType != "air_to_air_hp")
 
 /**
- * Onko projekti ilmalämpöpumppu (ILP).
+ * Onko projekti ilma-ilmalämpöpumppu (ILP).
  *
  * Vain ILP:ssä mitataan lämmitystoiminto: lämmityksessä lämpöteho mitataan
  * siseyksikön ilmalta ja kylmäaineen korkeapaine jää usein mittaamatta.
  */
-fun R1Project.supportsHeatingMode(): Boolean = equipmentType == "air_to_water_hp"
+fun R1Project.supportsHeatingMode(): Boolean = equipmentType == "air_to_air_hp"
 
 /** Asiakas bc-smartappissa. */
 @Serializable
@@ -138,8 +138,7 @@ enum class R1EquipmentType(
     val defaultEvapSide: R1SideType,
     val defaultCondSide: R1SideType,
 ) {
-    AirToAirHp("air_to_air_hp", "Ilma-ilmalämpöpumppu (split)", R1SideType.Air, R1SideType.Air),
-    AirToWaterHp("air_to_water_hp", "Ilmalämpöpumppu (ILP)", R1SideType.Air, R1SideType.Water),
+    AirToAirHp("air_to_air_hp", "Ilma-ilmalämpöpumppu (ILP)", R1SideType.Air, R1SideType.Air),
     WaterToAirHp("water_to_air_hp", "Vesi-ilmalämpöpumppu (VILP)", R1SideType.Water, R1SideType.Air),
     GroundSourceHp("ground_source_hp", "Maalämpöpumppu (MLP)", R1SideType.Brine, R1SideType.Water),
     ExhaustAirHp("exhaust_air_hp", "Poistoilmalämpöpumppu (PILP)", R1SideType.Direct, R1SideType.Water),
@@ -147,12 +146,20 @@ enum class R1EquipmentType(
     AirConditioner("air_conditioner", "Vakioilmastointikone (VIK)", R1SideType.Direct, R1SideType.Water),
     ColdRoom("cold_room", "Kylmiö", R1SideType.Direct, R1SideType.Direct),
     Freezer("freezer", "Pakastin", R1SideType.Direct, R1SideType.Direct),
-    Custom("custom", "Muu laite", R1SideType.Water, R1SideType.Water),
+    Custom("custom", "Muu", R1SideType.Water, R1SideType.Water),
     ;
 
     companion object {
-        fun fromValue(value: String?): R1EquipmentType =
-            entries.firstOrNull { it.value == value } ?: GroundSourceHp
+        /**
+         * Laitetyyppi tallennusarvosta.
+         *
+         * Vanha "ilma-vesi" näytetään VILP:nä, koska se on ammattikielen
+         * mukaan sama laite kuin vesi-ilmalämpöpumppu.
+         */
+        fun fromValue(value: String?): R1EquipmentType {
+            if (value == "air_to_water_hp") return WaterToAirHp
+            return entries.firstOrNull { it.value == value } ?: GroundSourceHp
+        }
     }
 }
 

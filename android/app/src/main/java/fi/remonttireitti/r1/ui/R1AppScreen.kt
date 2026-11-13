@@ -129,13 +129,19 @@ fun R1AppScreen(
         return
     }
 
-    var tab by rememberSaveable { mutableStateOf(AppTab.Measurement) }
-    var settingsTab by rememberSaveable { mutableStateOf(SettingsTab.Connections) }
-    // Kaaviosivun oletusnäkymä on kylmäainepiiri: se on selkein ja täyttää
-    // sivun leveydeltään myös pystytyssä tabletissa.
-    var schematicScope by rememberSaveable { mutableStateOf(SchematicScope.Refrigerant) }
-    // Yläreunan rivi ja alapalkki voidaan piilottaa, jotta kaavio saa
-    // enemmän tilaa.
+    // Mittausprojekti valitaan ennen sovellukseen siirtymistä: kaikki
+    // mittauspisteet, anturit ja tallennus liittyvät yhteen projektiin.
+    // Valinta muistetaan, joten seuraavalla käynnistyksellä sovellus aukeaa
+    // suoraan valittuun projektiin.
+    if (state.projectId.isNullOrBlank() && state.projects.isNotEmpty()) {
+        ProjectPickerPage(state = state, onSelectProject = onSelectProject)
+        return
+    }
+
+    var tab by rememberSaveable { mutableStateOf(AppTab.Live) }
+    var settingsTab by rememberSaveable { mutableStateOf(SettingsTab.Measurement) }
+    // Yläreunan rivi ja alapalkki voidaan piilottaa, jotta mittauspisteet
+    // saavat enemmän tilaa.
     var headerExpanded by rememberSaveable { mutableStateOf(true) }
     var statusExpanded by rememberSaveable { mutableStateOf(true) }
 
@@ -154,58 +160,57 @@ fun R1AppScreen(
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                // Kaavio täyttää koko sivun, joten sitä ei vieritetä.
-                AppTab.Schematic -> SchematicView(
-                    state = state,
-                    scope = schematicScope,
-                    onScopeChange = { schematicScope = it },
-                    onManualSensorChange = onManualSensorChange,
-                    onManualElectricalChange = onManualElectricalChange,
-                )
-                AppTab.Measurement -> ScrollablePage {
-                    MeasurementView(
+                // Etusivu: projektin mittauspisteet ja tallennus.
+                AppTab.Live -> ScrollablePage {
+                    LivePage(
+                        state = state,
+                        onStartRecording = onStartRecording,
+                        onStopRecording = onStopRecording,
+                    )
+                }
+                AppTab.Trends -> ScrollablePage {
+                    TrendCombinedChartCard(history = state.history)
+                }
+                AppTab.LogPh -> ScrollablePage {
+                    LogPhPage(state = state)
+                }
+                AppTab.Assessment -> ScrollablePage {
+                    DiagnosticsView(state = state)
+                }
+                // Mittarit ja anturit: sähkömittari, Testo ja anturien roolit.
+                AppTab.Meters -> ScrollablePage {
+                    MeasurementActions(
                         state = state,
                         onStart = onStartMeasurement,
                         onStop = onStopMeasurement,
-                        onHeatingModeChange = onHeatingModeChange,
-                        onStartRecording = onStartRecording,
-                        onStopRecording = onStopRecording,
-                        onManualSensorChange = onManualSensorChange,
                     )
-                }
-                AppTab.Results -> ScrollablePage {
-                    ResultsPanel(state = state)
-                }
-                AppTab.Trend -> ScrollablePage {
-                    TrendCombinedChartCard(history = state.history)
-                }
-                AppTab.Diagnostics -> ScrollablePage {
-                    DiagnosticsView(state = state)
+                    ConnectionPanel(
+                        state = state,
+                        onTestoHostChange = onTestoHostChange,
+                    )
+                    ElectricalPanel(
+                        state = state,
+                        onElectricalSourceChange = onElectricalSourceChange,
+                        onManualElectricalChange = onManualElectricalChange,
+                        onReferenceCopChange = onReferenceCopChange,
+                    )
+                    ProbePanel(
+                        state = state,
+                        onChannelRoleChange = onChannelRoleChange,
+                        onAirDuctChange = onAirDuctChange,
+                    )
+                    // Puuttuvat mittauspisteet täydennetään käsin.
+                    ManualSensorPanel(state = state, onManualSensorChange = onManualSensorChange)
                 }
                 AppTab.Settings -> ScrollablePage {
                     SettingsTabStrip(selected = settingsTab, onSelect = { settingsTab = it })
                     when (settingsTab) {
-                        SettingsTab.Connections -> ConnectionPanel(
-                            state = state,
-                            onTestoHostChange = onTestoHostChange,
-                        )
-                        SettingsTab.Sensors -> ProbePanel(
-                            state = state,
-                            onChannelRoleChange = onChannelRoleChange,
-                            onAirDuctChange = onAirDuctChange,
-                        )
                         SettingsTab.Measurement -> {
                             ConfigPanel(
                                 state = state,
                                 onRefrigerantChange = onRefrigerantChange,
                                 onDeviceTypeChange = onDeviceTypeChange,
                                 onSupplyPhaseChange = onSupplyPhaseChange,
-                            )
-                            ElectricalPanel(
-                                state = state,
-                                onElectricalSourceChange = onElectricalSourceChange,
-                                onManualElectricalChange = onManualElectricalChange,
-                                onReferenceCopChange = onReferenceCopChange,
                             )
                         }
                         SettingsTab.Charge -> ChargePanel(
@@ -253,109 +258,6 @@ private fun ScrollablePage(content: @Composable ColumnScope.() -> Unit) {
     )
 }
 
-/**
- * Mittausnäkymä.
- *
- * Vain mittaus: anturien lukemat, mittausnapit, projekti ja käsinsyöttö.
- * Kaavio, laskentatulokset ja arvio ovat omilla sivuillaan, jotta kukin näkyy
- * selvästi omassa ruudussaan.
- *
- * @param state sovelluksen tila
- * @param onStart mittauksen aloitus
- * @param onStop mittauksen lopetus
- */
-@Composable
-private fun MeasurementView(
-    state: AppState,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
-    onHeatingModeChange: (Boolean) -> Unit,
-    onStartRecording: () -> Unit,
-    onStopRecording: () -> Unit,
-    onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
-) {
-    LiveReadingsCard(state = state)
-
-    MeasurementActions(state = state, onStart = onStart, onStop = onStop)
-
-    ProjectPanel(
-        state = state,
-        onHeatingModeChange = onHeatingModeChange,
-        onStartRecording = onStartRecording,
-        onStopRecording = onStopRecording,
-    )
-
-    // Puuttuvat mittauspisteet täydennetään käsin.
-    ManualSensorPanel(state = state, onManualSensorChange = onManualSensorChange)
-}
-
-/**
- * Anturien lukemat mittausnäkymässä.
- *
- * Kaikki mitatut arvot näkyvät pelkillä riveillä, jotta mittauksen tila on
- * nähtävissä ilman kaaviota.
- *
- * @param state sovelluksen tila
- */
-@Composable
-private fun LiveReadingsCard(state: AppState) {
-    val sensors = state.effectiveSensors
-    val rows = listOf(
-        "Imupaine" to (sensors.pLowBarG?.let { "${fiNumber(it, 2)} bar" } ?: "—"),
-        "Korkeapaine" to (sensors.pHighBarG?.let { "${fiNumber(it, 2)} bar" } ?: "—"),
-        "Imuputki" to (sensors.tSuctionC?.let { "${fiNumber(it, 1)} °C" } ?: "—"),
-        "Kuumakaasu" to (sensors.tDischargeC?.let { "${fiNumber(it, 1)} °C" } ?: "—"),
-        "Nestelinja" to (sensors.tLiquidC?.let { "${fiNumber(it, 1)} °C" } ?: "—"),
-        "TXV jälkeen" to (sensors.tExpansionOutC?.let { "${fiNumber(it, 1)} °C" } ?: "—"),
-        "Höyrystin kenno" to (sensors.evapCoilC?.let { "${fiNumber(it, 1)} °C" } ?: "—"),
-        "Lauhdutin kenno" to (sensors.condCoilC?.let { "${fiNumber(it, 1)} °C" } ?: "—"),
-        "Sähköteho" to (state.effectivePowerKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
-        "Virta" to (sensors.electricalCurrentA?.let { "${fiNumber(it, 1)} A" } ?: "—"),
-        "Jännite" to (sensors.electricalVoltageV?.let { "${fiNumber(it, 0)} V" } ?: "—"),
-        "Tehotoimijatekijä" to (sensors.electricalPowerFactor?.let { fiNumber(it, 2) } ?: "—"),
-    )
-    PanelCard(title = "MITATUT ARVOT") {
-        val half = (rows.size + 1) / 2
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.weight(1f)) {
-                rows.take(half).forEach { (label, value) -> ReadingRow(label, value) }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                rows.drop(half).forEach { (label, value) -> ReadingRow(label, value) }
-            }
-        }
-    }
-}
-
-/**
- * Yksi lukemaparit mittausnäkymässä.
- *
- * @param label mittauksen nimi
- * @param value mitattu arvo
- */
-@Composable
-private fun ReadingRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodySmall,
-            color = R1Colors.TextMuted,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = R1Colors.Text,
-            fontFamily = FontFamily.Monospace,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End,
-        )
-    }
-}
 
 /**
  * Diagnoosi omana sivuna.
@@ -382,311 +284,6 @@ private fun DiagnosticsView(state: AppState) {
     )
 }
 
-/**
- * Piirikaavio omana sivuna.
- *
- * Kaavio täyttää koko sivun ja sitä voi käyttää kosketuksella: anturin
- * painallus avaa käsinsyötön. Yläreunassa valitaan näytettävä piiri, ja
- * zoomausnäppäimillä kaavio saa suurennettua.
- *
- * @param state sovelluksen tila
- * @param scope valittu piiri
- * @param onScopeChange piirin vaihto
- * @param onManualSensorChange käsinarvon asetus
- * @param onManualElectricalChange sähkötehon käsinsyöttö
- */
-@Composable
-private fun SchematicView(
-    state: AppState,
-    scope: SchematicScope,
-    onScopeChange: (SchematicScope) -> Unit,
-    onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
-    onManualElectricalChange: (Double?, Double?, Double?, Double?) -> Unit,
-) {
-    var manualKey by remember { mutableStateOf<ManualSensorKey?>(null) }
-    var manualPowerDialog by remember { mutableStateOf(false) }
-
-    // Tabletilla näyttö voi olla pystyssä. Silloin piirros täyttää sivun
-    // leveyden ja sivua vieritetään, vaakassa näkymä mahtuu kokonaan näytölle.
-    val configuration = LocalConfiguration.current
-    val portrait = configuration.screenHeightDp > configuration.screenWidthDp
-
-    // Näytettävät piirit riippuvat laitetyypistä: maalämpöpumpulla on sekä
-    // lämmitys- että keruupiiri, ilmalämpöpumpulla vain lämmityspiiri.
-    val equipment = state.projects.firstOrNull { it.id == state.projectId }?.equipmentType
-    val policy = HydronicAnchored.policy(equipment)
-    val scopes = buildList {
-        add(SchematicScope.Refrigerant)
-        if (policy.first) add(SchematicScope.Heating)
-        if (policy.second) add(SchematicScope.Collection)
-        add(SchematicScope.All)
-    }
-    // Jos valittu piiri ei ole käytettävissä, näytetään koko laite.
-    val shown = if (scope in scopes) scope else SchematicScope.All
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .then(if (portrait) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        SchematicScopeStrip(selected = shown, scopes = scopes, onSelect = onScopeChange)
-        // Kerrotaan, miksi arvot ovat tyhjät: ilman Testo Smart -sovellusta
-        // antureita ei lueta lainkaan.
-        if (!state.testoConnected) {
-            PanelCard(title = "ANTURIARVOT EIVÄT KULJE") {
-                Text(
-                    "Testo Smart ei ole yhteydessä. Avaa Testo Smart -sovellus " +
-                        "tabletilla (tai puhelimella samassa lähiverkossa) ja pidä se " +
-                        "etualanalla koko mittauksen ajan. Arvot tulevat kaavioon heti.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = R1Colors.TextMuted,
-                )
-            }
-        }
-        SchematicPanel(
-            state = state,
-            modifier = if (portrait) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
-            scope = shown,
-            fill = true,
-            portrait = portrait,
-            onProbeTap = { manualKey = it },
-            onElectricalTap = { manualPowerDialog = true },
-        )
-    }
-
-    if (manualKey != null) {
-        val key = manualKey ?: return
-        ManualValueDialog(
-            key = key,
-            current = key.read(state.manualSensors),
-            onDismiss = { manualKey = null },
-            onConfirm = { value ->
-                onManualSensorChange(key, value)
-                manualKey = null
-            },
-        )
-    }
-
-    if (manualPowerDialog) {
-        ElectricalManualDialog(
-            powerKw = state.manualPowerKw,
-            currentA = state.manualCurrentA,
-            voltageV = state.manualVoltageV,
-            powerFactor = state.manualPowerFactor,
-            defaultVoltage = state.defaultVoltage,
-            onDismiss = { manualPowerDialog = false },
-            onConfirm = { power, current, voltage, factor ->
-                onManualElectricalChange(power, current, voltage, factor)
-                manualPowerDialog = false
-            },
-        )
-    }
-}
-
-/**
- * Käsinsyöttö yhdelle mittauspisteelle.
- *
- * Avautuu, kun kaavion anturitunnistetta painetaan. Anturin arvo on aina
- * ensisijainen: käsinarvo täydentää vain sitä, mitä anturi ei mittaa.
- *
- * @param key mittauspiste
- * @param current nykyinen käsinarvo
- * @param onDismiss sulkeminen
- * @param onConfirm arvon tallennus (null = tyhjennetään)
- */
-@Composable
-private fun ManualValueDialog(
-    key: ManualSensorKey,
-    current: Double?,
-    onDismiss: () -> Unit,
-    onConfirm: (Double?) -> Unit,
-) {
-    var text by remember(key) { mutableStateOf(current?.let { it.toString() } ?: "") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Käsinsyöttö: ${key.label}") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Anturilta ei tule lukemaa. Syötä arvo käsin (${key.unit}). " +
-                        "Käsinarvo koskee vain tätä analyysiä: sitä ei lähetetä pilveen.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text(key.unit) },
-                    singleLine = true,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(text.trim().replace(',', '.').toDoubleOrNull()) }) {
-                Text("TALLENNA")
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { onConfirm(null) }) { Text("TYHJENNÄ") }
-                TextButton(onClick = onDismiss) { Text("PERUUTA") }
-            }
-        },
-    )
-}
-
-/**
- * Sähköarvojen käsinsyöttö.
- *
- * Avautuu, kun kaavion SÄHKÖ-laatikkoa painetaan ja tehoa ei ole mitattu.
- * Sama kuin web-käyttöliittymässä: tehon voi antaa suoraan (kW) tai antaa
- * virran, jännitteen ja tehokerroin, jolloin teho arvioidaan:
- * P = U · I · cos φ. Käsinarvot koskevat vain tätä analyysiä: niitä ei
- * lähetetä pilveen.
- *
- * @param powerKw nykyinen käsilukema (kW)
- * @param currentA nykyinen käsilukema (A)
- * @param voltageV nykyinen käsilukema (V)
- * @param powerFactor nykyinen käsilukema (cos φ)
- * @param defaultVoltage vaiheen oletusjännite (V)
- * @param onDismiss sulkeminen
- * @param onConfirm arvojen tallennus (null = tyhjennetään)
- */
-@Composable
-private fun ElectricalManualDialog(
-    powerKw: Double?,
-    currentA: Double?,
-    voltageV: Double?,
-    powerFactor: Double?,
-    defaultVoltage: Double,
-    onDismiss: () -> Unit,
-    onConfirm: (Double?, Double?, Double?, Double?) -> Unit,
-) {
-    var powerText by remember { mutableStateOf(powerKw?.let { fiNumber(it, 2) } ?: "") }
-    var currentText by remember { mutableStateOf(currentA?.let { fiNumber(it, 1) } ?: "") }
-    var voltageText by remember {
-        mutableStateOf(voltageV?.let { fiNumber(it, 0) } ?: fiNumber(defaultVoltage, 0))
-    }
-    var factorText by remember {
-        mutableStateOf(powerFactor?.let { fiNumber(it, 2) } ?: fiNumber(R1_POWER_FACTOR_DEFAULT, 2))
-    }
-
-    val parsedPower = powerText.trim().replace(',', '.').toDoubleOrNull()
-    val parsedCurrent = currentText.trim().replace(',', '.').toDoubleOrNull()
-    val parsedVoltage = voltageText.trim().replace(',', '.').toDoubleOrNull()
-    val parsedFactor = factorText.trim().replace(',', '.').toDoubleOrNull()
-    // Teho joko annetaan suoraan tai arvioidaan ampeereista. Kolmivaiheessa
-    // kerroin riippuu jännitteen laadusta: pääjännite (400 V) → √3,
-    // vaihejännite (230 V) → 3 tasapainoista vaihetta.
-    val effectiveVoltage = parsedVoltage ?: defaultVoltage
-    val lineVoltage = effectiveVoltage >= R1_VOLTAGE_THREE_PHASE - 50.0
-    val threePhase = lineVoltage || defaultVoltage >= R1_VOLTAGE_THREE_PHASE - 50.0
-    val multiplier = when {
-        !threePhase -> 1.0
-        lineVoltage -> R1_THREE_PHASE_FACTOR
-        else -> R1_PHASE_COUNT
-    }
-    val estimatedKw = parsedPower ?: if (parsedCurrent != null && parsedCurrent > 0.0) {
-        multiplier * effectiveVoltage * parsedCurrent *
-            (parsedFactor ?: R1_POWER_FACTOR_DEFAULT) / 1000.0
-    } else {
-        null
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Käsinsyöttö: sähköarvot") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Sähkömittarilta ei tule lukemaa. Syötä sähköteho käsin (kW) " +
-                        "tai anna virta, jännite ja tehokerroin: teho lasketaan " +
-                        "1 vaihe: P = U × I × cos φ. 3 vaihe: pääjännite " +
-                        "(400 V): P = √3 × U × I × cos φ, vaihejännite (230 V): " +
-                        "P = 3 × U × I × cos φ. Oletustehokerroin on " +
-                        "${fiNumber(R1_POWER_FACTOR_DEFAULT, 2)} (kompressorin " +
-                        "tyypillinen arvo). Käsinarvot koskevat vain tätä " +
-                        "analyysiä: niitä ei lähetetä pilveen.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                OutlinedTextField(
-                    value = powerText,
-                    onValueChange = { powerText = it },
-                    label = { Text("Sähköteho (kW)") },
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = currentText,
-                    onValueChange = { currentText = it },
-                    label = { Text("Virta (A)") },
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = voltageText,
-                    onValueChange = { voltageText = it },
-                    label = { Text("Jännite (V)") },
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = factorText,
-                    onValueChange = { factorText = it },
-                    label = { Text("Tehokerroin (cos φ)") },
-                    singleLine = true,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { voltageText = fiNumber(R1_VOLTAGE_SINGLE_PHASE, 0) }) {
-                        Text("1 vaihe · 230 V")
-                    }
-                    TextButton(onClick = { voltageText = fiNumber(R1_VOLTAGE_THREE_PHASE, 0) }) {
-                        Text("3 vaihe · 400 V")
-                    }
-                }
-                estimatedKw?.let {
-                    Text(
-                        "Sähköteho: ${fiNumber(it, 2)} kW" +
-                            if (parsedPower == null) {
-                                " (arvioitu ampeereista: " +
-                                    when {
-                                        !threePhase -> ""
-                                        lineVoltage -> "√3 × "
-                                        else -> "${fiNumber(R1_PHASE_COUNT, 0)} × "
-                                    } +
-                                    "${fiNumber(effectiveVoltage, 0)} V × " +
-                                    "${fiNumber(parsedCurrent ?: 0.0, 1)} A × cos φ " +
-                                    "${fiNumber(parsedFactor ?: R1_POWER_FACTOR_DEFAULT, 2)}" +
-                                    ")"
-                            } else {
-                                ""
-                            },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = R1Colors.TextSecondary,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onConfirm(
-                        parsedPower,
-                        parsedCurrent,
-                        parsedVoltage,
-                        parsedFactor,
-                    )
-                },
-            ) {
-                Text("TALLENNA")
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { onConfirm(null, null, null, null) }) { Text("TYHJENNÄ") }
-                TextButton(onClick = onDismiss) { Text("PERUUTA") }
-            }
-        },
-    )
-}
 
 /**
  * Mittauksen käynnistys ja pysäytys sekä laskennan varoitukset.

@@ -59,43 +59,37 @@ import java.util.Locale
 /**
  * Sovelluksen päänäkymät.
  *
- * Jokainen sivu sisältää vain oman aiheensa: mittaus, piirikaavio,
- * laskentatulokset, trendi, diagnoosi ja asetukset. Pieni näyttö ei mahdu
- * samaan ruutuun kuin kaikki näyt, joten ne on jaettu omiksi sivukseen.
+ * Jokainen sivu sisältää vain oman aiheensa. Etusivulla ovat mittauspisteet
+ * ja tallennusnapit, trendit, log p-h -kaavio, arvio ja diagnoosi, mittarit
+ * sekä asetukset omilla sivullaan. Kaaviota ei ole.
  */
 enum class AppTab(val label: String) {
-    /** Mittaus: mittausnapit, projekti ja käsinsyöttö. */
-    Measurement("MITTAUS"),
-
-    /** Piirikaavio omana sivunaan, jaettuna piireittäin. */
-    Schematic("KAAVIO"),
-
-    /** Laskentatulokset omana sivunaan. */
-    Results("LASKENNAT"),
+    /** Etusivu: projektin mittauspisteet ja tallennuksen aloitus. */
+    Live("LIVE"),
 
     /** Trendikaavio omana sivunaan. */
-    Trend("TRENDI"),
+    Trends("TRENDIT"),
+
+    /** Log p-h -kaavio omana sivunaan. */
+    LogPh("LOG P-H"),
 
     /** Arvio ja diagnoosi omana sivunaan. */
-    Diagnostics("DIAGNOSOOSI"),
+    Assessment("ARVIO"),
 
-    /** Asetukset: yhteydet, anturit, mittaus ja käyttäjä. */
+    /** Mittarit ja anturit omana sivunaan. */
+    Meters("MITTARIT"),
+
+    /** Asetukset: mittaus, kylmäaine, raportit ja käyttäjä. */
     Settings("ASETUKSET"),
 }
 
 /**
  * Asetusten alinäkymät.
  *
- * Vastataan PC-sovelluksen asetusvälilehtiä. Tabletilla on lisänä kylmäaineen
+ * Vastataan PC-sovelluksen asetusväliblehtiä. Tabletilla on lisänä kylmäaineen
  * ja raporttien näkymät, joita PC-sovelluksessa hoidetaan mittauksen yhteydessä.
  */
 enum class SettingsTab(val label: String) {
-    /** Testo, sähkömittaus ja pilvisynkki. */
-    Connections("YHTEYDET"),
-
-    /** Anturikanavat ja niiden roolit. */
-    Sensors("ANTURIT"),
-
     /** Mittausasetukset ja laskennan lähteet. */
     Measurement("MITTAUS"),
 
@@ -513,236 +507,6 @@ fun PcStatusBar(state: AppState) {
             fontFamily = FontFamily.Monospace,
         )
     }
-}
-
-/**
- * Piirikaavio.
- *
- * Vaalea "paperi" -alue, kuten PC-sovelluksessa.
- *
- * @param state sovelluksen tila
- * @param modifier asettelu
- * @param scope näytettävä piiri
- * @param fill täyttääkö kaavio koko alueen
- * @param onProbeTap käsinsyötön avaus painetusta
- */
-@Composable
-fun SchematicPanel(
-    state: AppState,
-    modifier: Modifier = Modifier,
-    scope: SchematicScope = SchematicScope.All,
-    fill: Boolean = false,
-    portrait: Boolean = false,
-    onProbeTap: (ManualSensorKey) -> Unit = {},
-    onElectricalTap: () -> Unit = {},
-) {
-    var fullscreen by remember { mutableStateOf(false) }
-    Card(
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = R1Colors.Paper),
-        border = BorderStroke(1.dp, R1Colors.PaperBorder),
-        modifier = modifier,
-    ) {
-        Column(modifier = Modifier.padding(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(onClick = { fullscreen = true }) {
-                    Text("KAAVIO KOKONAISUUDESSA", color = R1Colors.Ink, style = MaterialTheme.typography.labelSmall)
-                }
-            }
-            CircuitSchematic(
-                input = schematicInput(state),
-                fill = fill,
-                scope = scope,
-                portrait = portrait,
-                showZoomControls = fill,
-                onProbeTap = onProbeTap,
-                onElectricalTap = onElectricalTap,
-            )
-        }
-    }
-    // Kaavio kokonaissuudessa: koko näyttö kaavioon, sulku oikeassa yläkulmassa.
-    if (fullscreen) {
-        Dialog(onDismissRequest = { fullscreen = false }) {
-            Surface(color = R1Colors.Paper, modifier = Modifier.fillMaxSize()) {
-                Column(modifier = Modifier.padding(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(onClick = { fullscreen = false }) {
-                            Text("SULJE", color = R1Colors.Ink, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    CircuitSchematic(input = schematicInput(state), fill = true, onProbeTap = onProbeTap, onElectricalTap = onElectricalTap)
-                }
-            }
-        }
-    }
-}
-
-/**
- * Kaavonäkymän suomenkielinen nimi.
- *
- * @return näkymän nimi välilehden painikkeessa
- */
-fun SchematicScope.label(): String = when (this) {
-    SchematicScope.Refrigerant -> "KYLMÄAINE"
-    SchematicScope.Heating -> "LÄMMITYS"
-    SchematicScope.Collection -> "KERUU"
-    SchematicScope.All -> "KOKO LAITE"
-}
-
-/**
- * Kaavion piirikohtainen valikko.
- *
- * Kaavio piirretään yhdellä kertaa joko kylmäainepiirinä tai yhtenä
- * hydronisena piirinä, jotta se täyttää koko sivun selvästi.
- *
- * @param selected valittu näkymä
- * @param scopes näytettävät näkymät laitetyypin mukaan
- * @param onSelect näkymän vaihto
- */
-@Composable
-fun SchematicScopeStrip(
-    selected: SchematicScope,
-    scopes: List<SchematicScope>,
-    onSelect: (SchematicScope) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(R1Colors.BgSurface)
-            .border(1.dp, R1Colors.Border, RoundedCornerShape(10.dp))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        scopes.forEach { entry ->
-            ScopeButton(
-                label = entry.label(),
-                active = entry == selected,
-                onClick = { onSelect(entry) },
-            )
-        }
-    }
-}
-
-/** Piirikohtaisen valikon painike. */
-@Composable
-private fun ScopeButton(label: String, active: Boolean, onClick: () -> Unit) {
-    val underline = if (active) R1Colors.Primary else Color.Transparent
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) R1Colors.BgSubtle else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    ) {
-        // Alleviiva piirretään tekstin alle: se on yhtä leveä kuin teksti,
-        // jotta napit eivät vie koko rivin leveyttä.
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (active) R1Colors.PrimaryText else R1Colors.TextMuted,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.drawBehind {
-                val thickness = 2.dp.toPx()
-                drawRect(
-                    color = underline,
-                    topLeft = Offset(0f, size.height - thickness),
-                    size = Size(size.width, thickness),
-                )
-            },
-        )
-    }
-}
-
-/**
- * Piirikaavion syötteet sovelluksen tilasta.
- *
- * @param state sovelluksen tila
- */
-fun schematicInput(state: AppState): SchematicInput {
-    // Kaavio näyttää myös käsin syötetyt arvot: ne täydentävät antureita.
-    val sensors = state.effectiveSensors
-    // Antureista tulleet arvot erotetaan käsinarvoista: kun anturilta ei
-    // tule lukemaa, tunniste avaa käsinsyötön painalluksella.
-    val raw = state.sensors
-    val cop = state.cop
-    // Liousten lämpötilat näkyvät kaavion puolipaneeleissa, joten ne eivät
-    // ole enää erillisiä anturitunnisteita.
-    val probes = listOf(
-        SchematicProbe("IMUPAINE", null, SchematicAnchor.SUCTION, ManualSensorKey.LowPressure, raw.pLowBarG != null),
-        SchematicProbe("IMUPUTKI", sensors.tSuctionC, SchematicAnchor.SUCTION, ManualSensorKey.Suction, raw.tSuctionC != null),
-        SchematicProbe("KUUMAKAASU", sensors.tDischargeC, SchematicAnchor.DISCHARGE, ManualSensorKey.Discharge, raw.tDischargeC != null),
-        SchematicProbe("NESTELINJA", sensors.tLiquidC, SchematicAnchor.LIQUID, ManualSensorKey.Liquid, raw.tLiquidC != null),
-        SchematicProbe("TXV JÄLKEEN", sensors.tExpansionOutC, SchematicAnchor.EXPANSION_OUT, ManualSensorKey.ExpansionOut, raw.tExpansionOutC != null),
-    )
-    // Piirit (lämmitys, keruu) päätetään projektin laitetyypistä.
-    val equipment = state.projects.firstOrNull { it.id == state.projectId }?.equipmentType
-    // Höyrystinpuolen väliaine: maalämpöpumpulla se on keruuliuos, muuten
-    // ilma tai vesi laitteen mukaan.
-    val evapSide = when {
-        equipment == "ground_source_hp" -> "brine"
-        state.deviceType == DeviceType.WaterToWater -> "water"
-        else -> "air"
-    }
-    val evapAir = evapSide == "air"
-    // Sähköteho lasketaan aina, kun se on saatavilla: mitattu arvo tai
-    // käsinsyötetty teho. Sähkötehoa ei ole lainkaan: laatikko avaa
-    // käsinsyötön painalluksella.
-    val powerKw = state.effectivePowerKw
-    val electricalMissing = powerKw == null
-    // COP: kylmäaineen tilasta laskettu arvo tai lämpötehosta laskettu arvo.
-    val sideCop = if (state.heatingMode) state.condSideCop else state.sideCop
-    val effectiveCop = cop?.cop ?: sideCop
-    return SchematicInput(
-        fluid = state.refrigerant,
-        lowPressureBarG = sensors.pLowBarG,
-        highPressureBarG = sensors.pHighBarG,
-        electricalPowerW = powerKw?.times(1000.0),
-        cop = effectiveCop,
-        coolingKw = cop?.coolingCapacityKw,
-        heatingKw = state.condCapacityKw,
-        probes = probes,
-        saturationAtGauge = state.saturationAtGauge,
-        // Kylmäaineen lämpötilat lasketaan paineista: ne ovat kaavion
-        // referenssiarvoja, joiden yläpuolella näkyy tulistus ja alijäähdytys.
-        evaporationTempC = cop?.evaporationTempC,
-        condensingTempC = cop?.condensingTempC,
-        superheatK = cop?.superheatK,
-        subcoolingK = cop?.subcoolingK,
-        evapSide = evapSide,
-        // Piirit (lämmitys, keruu) päätetään projektin laitetyypistä.
-        equipmentType = equipment,
-        condSide = "water",
-        electricalCurrentA = sensors.electricalCurrentA,
-        electricalPhaseEstimate = state.electricalSource == ElectricalSource.Testo &&
-            state.supplyPhase.usesThreeMeters,
-        evapPanel = SchematicSidePanel(
-            medium = evapSide,
-            inValue = if (evapAir) sensors.evapAirInC else sensors.evapInC,
-            outValue = if (evapAir) sensors.evapAirOutC else sensors.evapOutC,
-            coilValue = sensors.evapCoilC ?: sensors.tCoilC,
-            flowValue = if (evapAir) sensors.evapAirFlowM3h else sensors.evapWaterFlowLpm,
-            flowUnit = if (evapAir) "m³/h" else "l/min",
-            flowCaption = if (evapAir) "ILMAMÄÄRÄ" else "VIRTAAMA",
-        ),
-        condPanel = SchematicSidePanel(
-            medium = "water",
-            inValue = sensors.condInC,
-            outValue = sensors.condOutC,
-            coilValue = sensors.condCoilC,
-            flowValue = sensors.condWaterFlowLpm,
-            flowUnit = "l/min",
-            flowCaption = "VIRTAAMA",
-        ),
-        heatingMode = state.heatingMode,
-        electricalMissing = electricalMissing,
-    )
 }
 
 /**

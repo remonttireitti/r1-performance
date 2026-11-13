@@ -153,7 +153,12 @@ class PerformanceAnalysisTest {
                 "erottaa kylläislämpötilasta: yhden asteen mittausvirhe on noin 50 % itse " +
                 "lämpötilaeroon nähden, joten höyrystimen lämpötehoa ei voi pitää " +
                 "luotettavana. Varmista antureiden eristäminen, asennus lämpötahnalla ja " +
-                "eristyksellä putken pinnalle sekä painemittauksen tarkkuus.",
+                "eristyksellä putken pinnalle sekä painemittauksen tarkkuus. " +
+                "Viitearvot: lähestymislämpö vähintään 3 K, eli höyrystimen lähtölämpötila " +
+                "vähintään 3,0 °C (mitattu 2,0 °C). " +
+                "Korjaus: tarkista ensin mittaus - antureiden eristys ja asennus lämpötahnalla, " +
+                "anturien mittauspaikka sekä painemittauksen tarkkuus. Jos lukemat ovat kunnossa, " +
+                "tarkista kylmäaineen määrä: vajaus kasvattaa tulistusta ja pienentää lähestymistä.",
             warning.explanation,
         )
     }
@@ -186,7 +191,12 @@ class PerformanceAnalysisTest {
                 "erottaa kylläislämpötilasta: yhden asteen mittausvirhe on noin " +
                 "6-kertainen itse lämpötilaeroon nähden, joten höyrystimen lämpötehoa ei " +
                 "voi pitää luotettavana. Varmista antureiden eristäminen, asennus " +
-                "lämpötahnalla ja eristyksellä putken pinnalle sekä painemittauksen tarkkuus.",
+                "lämpötahnalla ja eristyksellä putken pinnalle sekä painemittauksen tarkkuus. " +
+                "Viitearvot: lähestymislämpö vähintään 3 K, eli höyrystimen lähtölämpötila " +
+                "vähintään 8,2 °C (mitattu 5,0 °C). " +
+                "Korjaus: tarkista ensin mittaus - antureiden eristys ja asennus lämpötahnalla, " +
+                "anturien mittauspaikka sekä painemittauksen tarkkuus. Jos lukemat ovat kunnossa, " +
+                "tarkista kylmäaineen määrä: vajaus kasvattaa tulistusta ja pienentää lähestymistä.",
             warning.explanation,
         )
     }
@@ -211,7 +221,12 @@ class PerformanceAnalysisTest {
             "Höyrystimen lämpötilaero on pieni (0,16 K, keruuliuos): lämpöteho lasketaan " +
                 "tästä lämpötilaerosta (Q = m_dot · cp · ΔT), joten yhden asteen mittausvirhe " +
                 "muuttaa lämpötehoa noin 625 %:lla. Varmista antureiden eristäminen ja " +
-                "asennus lämpötahnalla ja eristyksellä putken pinnalle.",
+                "asennus lämpötahnalla ja eristyksellä putken pinnalle. " +
+                "Viitearvot: lämpötilaero vähintään 3 K (mitattu 0,2 K). " +
+                "Korjaus: tarkista ensin mittaus - antureiden eristys ja asennus lämpötahnalla " +
+                "sekä anturien mittauspaikka (eri putkiosilla, ei samassa). Jos lukemat ovat " +
+                "kunnossa, tarkista liuospuolen virtaama: liian suuri virtaama piekentää " +
+                "lämpötilaeroa.",
             warning.explanation,
         )
     }

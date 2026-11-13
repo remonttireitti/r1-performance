@@ -58,7 +58,7 @@ class ProjectRequirementsTest {
 
     @Test
     fun `air side requires air temperatures`() {
-        val required = ProjectRequirements.required(project(equipment = "air_to_water_hp", evap = "air", cond = "water"))
+        val required = ProjectRequirements.required(project(equipment = "water_to_air_hp", evap = "air", cond = "water"))
 
         val roles = required.map { it.role }
         assertTrue(roles.contains(ProbeRole.EvapAirInTemperature))

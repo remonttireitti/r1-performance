@@ -159,14 +159,15 @@ object HydronicAnchored {
     const val VALUE_H = 35.0
 
     /**
-     * Lämmityspiiri MLP:llä, ILP:llä ja PILP:llä. Keruupiiri vain MLP:llä.
+     * Lämmityspiiri MLP:llä, VILP:llä ja PILP:llä. Keruupiiri vain MLP:llä.
      *
      * @param equipment laitetyyppi
      * @return lämmityspiiri ja keruupiiri
      */
     fun policy(equipment: String?): Pair<Boolean, Boolean> = when (equipment) {
         "ground_source_hp" -> true to true
-        "air_to_water_hp", "exhaust_air_hp" -> true to false
+        // Vanha tallennusarvo "ilma-vesi" on sama laite kuin VILP.
+        "air_to_water_hp", "water_to_air_hp", "exhaust_air_hp" -> true to false
         else -> false to false
     }
 
