@@ -44,10 +44,11 @@ public sealed record HydronicLayoutInput(
 public static class HydronicAnchored {
     /// <summary>Arvolaatikon koko.</summary>
     public const double ValueW=126,ValueH=35;
-    /// <summary>Lämmityspiiri MLP:llä, ILP:llä ja PILP:llä. Keruupiiri vain MLP:llä.</summary>
+    /// <summary>Lämmityspiiri MLP:llä, VILP:llä ja PILP:llä. Keruupiiri vain MLP:llä.</summary>
     public static (bool Heating,bool Collection) Policy(string? equipment)=>equipment switch {
         "ground_source_hp"=>(true,true),
-        "air_to_water_hp" or "exhaust_air_hp"=>(true,false),
+        // Vanha tallennusarvo "ilma-vesi" on sama laite kuin VILP.
+        "air_to_water_hp" or "water_to_air_hp" or "exhaust_air_hp"=>(true,false),
         _=>(false,false),
     };
     /// <summary>

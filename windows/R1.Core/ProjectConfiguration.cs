@@ -73,9 +73,9 @@ public sealed class ProjectConfiguration {
     public string? MeasurementProfileId {get;init;}
     /// <summary>Mittausprofiili, jota tässä mittauksessa käytetään.</summary>
     public MeasurementProfile MeasurementProfile=>MeasurementProfiles.For(Equipment,HighPressureMeasured,MeasurementProfileId);
-    /// Onko laite ilma-vesilämpöpumppu, jossa korkeapaine jää usein
+    /// Onko laite ilma-ilmalämpöpumppu (ILP), jossa korkeapaine jää usein
     /// mittaamatta.
-    public bool IsAirHeatPump=>Equipment is "air_to_water_hp";
+    public bool IsAirHeatPump=>Equipment is "air_to_air_hp";
     /// <summary>
     /// Lämmitystilan valinta kuuluu vain ilmalämpöpumpulle (ILP, ilma-ilma).
     /// VILP:lle ja MLP:lle valinta ei näy.
@@ -185,11 +185,14 @@ public static class EquipmentSides {
         var liquid=new[]{"water","glycol"};var air=new[]{"air"};var mixed=new[]{"air","water","glycol"};var all=new[]{"air","direct","water","glycol","brine"};
         return equipment switch {
             "air_to_air_hp"=>("air","air"),
+            // Vanha tallennusarvo: sama laite kuin VILP.
             "air_to_water_hp"=>("air",Pick(cond,liquid,"water")),
             "exhaust_air_hp"=>("direct",Pick(cond,liquid,"water")),
             "ground_source_hp"=>(Pick(evap,new[]{"brine","glycol","water"},"brine"),Pick(cond,liquid,"water")),
             "water_to_water_hp"=>(Pick(evap,liquid,"water"),Pick(cond,liquid,"water")),
-            "water_to_air_hp"=>(Pick(evap,liquid,"water"),"air"),
+            // VILP: sama laite kuin vanha "ilma-vesi", joten molemmat puolet
+            // voivat olla vettä tai ilmaa.
+            "water_to_air_hp"=>(Pick(evap,mixed,"water"),Pick(cond,mixed,"air")),
             "chiller"=>(Pick(evap,liquid,"water"),Pick(cond,mixed,"air")),
             "cold_room" or "freezer" or "air_conditioner"=>("air",Pick(cond,mixed,"air")),
             _=>(Pick(evap,all,"air"),Pick(cond,all,"water"))
