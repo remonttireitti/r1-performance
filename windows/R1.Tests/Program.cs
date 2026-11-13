@@ -209,6 +209,34 @@ Test("Teston yhden vaiheen mittaus on 3-vaiheessa arvio kolminkertaisena",()=>{
     Near(Measurement.TestoPowerKw(new Dictionary<string,double?>{["ElectricalCurrent"]=10.0},pzem,false)!.Value,2.07);
     Assert(Measurement.TestoPowerKw(new Dictionary<string,double?>{},null,false)==null);
 });
+Test("Projektin sähkömittari määrää tehon lähteen ja arvio-lipun",()=>{
+    var pzem=PowerData.Parse("{\"tp\":3,\"u1\":230,\"pf1\":0.9}");
+    var testo=new Input(new Channel("t","T770","Power","1",Kind.Power,2500,"W"),"ElectricalPower",true);
+    // Testo mittaa yhden vaiheen: 3-vaiheessa kokonaisteho on arvio.
+    var withTesto=engine.Build("PC-T",new[]{testo},pzem,true,"R410A",new(),time,out _,electricalMeter:"testo");
+    Near(withTesto.payload["electrical_power_w"],7500);
+    Near(withTesto.payload["_status_electrical_phase_estimate"],1);
+    // ESP32 mittaa kaikki vaiheet: tulos on tarkka eikä arvio-lippua laiteta.
+    var withEsp32=engine.Build("PC-T",new[]{testo},pzem,true,"R410A",new(),time,out _,electricalMeter:"esp32");
+    Near(withEsp32.payload["electrical_power_w"],3000);
+    Assert(!withEsp32.payload.ContainsKey("_status_electrical_phase_estimate"),"ESP32 ei arvioi");
+    // Ilman mittarivalintaa käytetään ESP32:ta, kun se on yhteydessä.
+    var automatic=engine.Build("PC-T",new[]{testo},pzem,true,"R410A",new(),time,out _);
+    Near(automatic.payload["electrical_power_w"],3000);
+    // 1-vaiheessa Teston lukema on koko laitteen teho eikä sitä arvioida.
+    var single=engine.Build("PC-T",new[]{testo},pzem,false,"R410A",new(),time,out _,electricalMeter:"testo");
+    Near(single.payload["electrical_power_w"],2500);
+    Assert(!single.payload.ContainsKey("_status_electrical_phase_estimate"),"1-vaiheessa ei arviota");
+});
+Test("Sähköasetukset tulevat projektista eikä tuntematta arvoa hyväksytä",()=>{
+    using var json=JsonDocument.Parse("{\"id\":\"p\",\"supply_phase\":\"three_phase\",\"electrical_meter\":\"testo\"}");
+    var project=ProjectConfiguration.Parse(json.RootElement);
+    Assert(project.SupplyPhase==3&&project.ElectricalMeter=="testo");
+    Assert(project.ElectricalMeterLabel.Contains("Testo"));
+    using var unknown=JsonDocument.Parse("{\"id\":\"p2\",\"electrical_meter\":\"mystery\"}");
+    var other=ProjectConfiguration.Parse(unknown.RootElement);
+    Assert(other.ElectricalMeter==null&&other.SupplyPhase==null);
+});
 Test("Maalämpöpumpun kaaviossa lämmitys- ja keruupiiri kiinnitetään lämpönvaihtimiin",()=>{
     Assert(HydronicAnchored.Policy("ground_source_hp")==(true,true));
     Assert(HydronicAnchored.Policy("air_to_water_hp")==(true,false));

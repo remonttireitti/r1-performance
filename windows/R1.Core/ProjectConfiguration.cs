@@ -33,6 +33,20 @@ public sealed class ProjectConfiguration {
     /// </summary>
     public Compressor Compressor {get;set;}=new();
     public int? SupplyPhase {get;init;}
+    /// <summary>
+    /// Projektin sähkömittari: "esp32" tai "testo" (null, jos ei ole asetettu).
+    ///
+    /// Valinta tehdään verkkokäyttöliittymässä mittausprojektin asetuksena ja
+    /// mittausasema seuraa sitä. ESP32 mittaa kaikki kolme vaihetta erikseen,
+    /// Testo mittaa yhden vaiheen, jolloin 3-vaiheinen kokonaisteho on arvio.
+    /// </summary>
+    public string? ElectricalMeter {get;init;}
+    /// <summary>Sähkömittarin kuvaus käyttöliittymää varten.</summary>
+    public string ElectricalMeterLabel=>ElectricalMeter switch {
+        "esp32"=>"ESP32-mittasalkku (mittaa kaikki kolme vaihetta)",
+        "testo"=>"Teston pihtiamperimittari (mittaa yhden vaiheen)",
+        _=>"mittaria ei ole asetettu"
+    };
     /// Mitataanko kylmäaineen korkeapaine. null = ei asetettu.
     public bool? HighPressureMeasured {get;init;}
     /// Onko laite ilmalämpöpumppu (ILP), jossa korkeapaine jää usein
@@ -66,6 +80,7 @@ public sealed class ProjectConfiguration {
     public static ProjectConfiguration Parse(JsonElement row) {
         string S(string key)=>row.TryGetProperty(key,out var x) && x.ValueKind!=JsonValueKind.Null ? x.ToString() : "";
         var phase=S("supply_phase");int? supply=phase is "1" or "single_phase" or "single" ? 1 : phase is "3" or "three_phase" or "three" ? 3 : null;
+        var meter=S("electrical_meter");string? electricalMeter=meter is "esp32" or "testo"?meter:null;
         bool? highPressure=row.TryGetProperty("high_pressure_measured",out var high)&&high.ValueKind==JsonValueKind.True?true:high.ValueKind==JsonValueKind.False?false:null;
         var fluid=S("refrigerant");
         // Kompressorin laskentatiedot haetaan katalogista projektin
@@ -76,7 +91,7 @@ public sealed class ProjectConfiguration {
         var manualPoints=new Dictionary<string,double>();
         if(row.TryGetProperty("manual_points",out var points)&&points.ValueKind==JsonValueKind.Object)foreach(var point in points.EnumerateObject())if(point.Value.ValueKind==JsonValueKind.Number&&point.Value.TryGetDouble(out var number)&&double.IsFinite(number))manualPoints[point.Name]=number;
         var hydronic=row.TryGetProperty("hydronic",out var hydronicRow)?HydronicAnchored.ParseOptions(hydronicRow):HydronicOptions.Default;
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,HighPressureMeasured=highPressure,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,HighPressureMeasured=highPressure,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {

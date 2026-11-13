@@ -25,7 +25,7 @@ public sealed class Station : Notify, IDisposable {
     public string EffectiveFluid=>HasProject?SelectedProjectConfiguration?.Fluid??"":Fluid;
     public Compressor EffectiveCompressor=>HasProject?SelectedProjectConfiguration?.Compressor??new Compressor{Refrigerant=""}:Settings.Compressor;
     public bool EffectiveThreePhase=>IsThreePhase;
-    public string ProjectSettingsSummary=>SelectedProjectConfiguration is {} p ? $"{p.Name} · {p.Fluid} · {(p.SupplyPhase is {} phase ? phase+" vaihetta" : "syöttöä ei ole asetettu webissä")}\nKompressori: {(string.IsNullOrWhiteSpace(p.Compressor.Manufacturer)?"ei tietoa projektissa":p.Compressor.Manufacturer+" "+p.Compressor.Model)} · tyyppi {CompressorTypes.Label(p.Compressor.Type)}\nPyyhkäisytilavuus: {(p.Compressor.DisplacementM3h is {} displacement ? displacement.ToString("0.###",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" m³/h" : "ei tietoa projektissa")}\nPiiri: {p.Nodes.Count} komponenttia · asetusten lähde bc-smartapp" : HasProject?"Projektin asetuksia ladataan. Paikallisia arvoja ei käytetä projektin sijasta.":"Ei valittua projektia. Alla olevat paikalliset vara-asetukset ovat käytössä.";
+    public string ProjectSettingsSummary=>SelectedProjectConfiguration is {} p ? $"{p.Name} · {p.Fluid} · {(p.SupplyPhase is {} phase ? phase+" vaihetta" : "syöttöä ei ole asetettu webissä")}\nSähkömittari: {(p.ElectricalMeter switch {"esp32"=>"ESP32-mittasalkku (kaikki kolme vaihetta)","testo"=>"Teston pihtiamperimittari (yksi vaihe)",_=>"ei ole asetettu webissä"})}\nKompressori: {(string.IsNullOrWhiteSpace(p.Compressor.Manufacturer)?"ei tietoa projektissa":p.Compressor.Manufacturer+" "+p.Compressor.Model)} · tyyppi {CompressorTypes.Label(p.Compressor.Type)}\nPyyhkäisytilavuus: {(p.Compressor.DisplacementM3h is {} displacement ? displacement.ToString("0.###",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" m³/h" : "ei tietoa projektissa")}\nPiiri: {p.Nodes.Count} komponenttia · asetusten lähde bc-smartapp" : HasProject?"Projektin asetuksia ladataan. Paikallisia arvoja ei käytetä projektin sijasta.":"Ei valittua projektia. Alla olevat paikalliset vara-asetukset ovat käytössä.";
     public string SchematicSummary=>SelectedProjectConfiguration is {} p ? p.Name+" · "+p.Fluid : "Paikallinen mittaus · "+Fluid;
     /// <summary>Antureiden luotettavuus: Testo-lämpötiloilla tulos on yli 80 %.</summary>
     public bool HasReliabilityNotice=>Reliability.TestoTemperatureConnected(DisplayReading);
@@ -160,10 +160,9 @@ public sealed class Station : Notify, IDisposable {
     /// <summary>
     /// Sähkön syöttövaihe: 1 = yksi vaihe (L1), 3 = kolme vaihetta (L1-L3).
     ///
-    /// Projektin asetus on ensisijainen. Jos projektissa vaihetta ei ole
-    /// asetettu, käytetään PC:n omaa valintaa.
+    /// Valinta tulee mittausprojektista, joka määritellään verkkokäyttöliittymässä.
+    /// Ilman valittua projektia käytetään PC:n paikallista valintaa.
     /// </summary>
-    public int? LocalSupplyPhase {get=>Settings.SupplyPhase;set{Settings.SupplyPhase=value;Save();Refresh();}}
     /// <summary>Projektin määritelemä syöttövaihe (null, jos projektissa ei ole asetettu).</summary>
     public int? ProjectSupplyPhase=>SelectedProjectConfiguration?.SupplyPhase;
     /// <summary>Käytössä oleva syöttövaihe (1 tai 3).</summary>
@@ -172,11 +171,17 @@ public sealed class Station : Notify, IDisposable {
     public bool IsThreePhase=>EffectiveSupplyPhase==3;
     /// <summary>Onko syöttövaihe asetettu (projektissa tai PC:n valinnassa).</summary>
     public bool HasSupplyPhase=>SelectedProjectConfiguration?.SupplyPhase!=null || Settings.SupplyPhase!=null;
+    /// <summary>Projektin sähkömittari: "esp32", "testo" tai null.</summary>
+    public string? EffectiveElectricalMeter=>SelectedProjectConfiguration?.ElectricalMeter;
+    /// <summary>Sähkömittarin kuvaus käyttöliittymää varten.</summary>
+    public string ElectricalMeterLabel=>SelectedProjectConfiguration is {} project
+        ? project.ElectricalMeter==null ? "mittaria ei ole asetettu projektissa" : project.ElectricalMeterLabel+" (projektista)"
+        : "mittaria ei ole asetettu";
     /// <summary>Syöttövaiheen kuvaus käyttöliittymää varten.</summary>
     public string SupplyPhaseLabel=>SelectedProjectConfiguration?.SupplyPhase!=null
         ? $"{SelectedProjectConfiguration!.SupplyPhase} vaihetta (projektista)"
         : Settings.SupplyPhase!=null
-            ? $"{Settings.SupplyPhase} vaihetta (PC:n valinta)"
+            ? $"{Settings.SupplyPhase} vaihetta (paikallinen valinta)"
             : "syöttövaihetta ei ole asetettu";
     public string Manufacturer {get=>Settings.Compressor.Manufacturer;set{Settings.Compressor.Manufacturer=value;Save();Refresh();}}
     public string Model {get=>Settings.Compressor.Model;set{Settings.Compressor.Model=value;Save();Refresh();}}
@@ -326,14 +331,14 @@ public sealed class Station : Notify, IDisposable {
         var now=DateTimeOffset.UtcNow;
         if(!diagnostics && !refreshingSession && HasUser && (lastSessionCheck==null || now-lastSessionCheck>TimeSpan.FromMinutes(1)))_ = RestoreSession();
         foreach(var r in Rows){r.Link.Expire(now);r.Refresh();}
-        Current=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)),ElectricalEnabled && PowerFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? power : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode);Current.payload["_status_electrical_enabled"]=ElectricalEnabled?1:0;analysisReading=Current;
+        Current=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)),ElectricalEnabled && PowerFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? power : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter);Current.payload["_status_electrical_enabled"]=ElectricalEnabled?1:0;analysisReading=Current;
         var manual=ActiveManualInputs.ToArray();var manualCalculated=ActiveManualCalculated.ToArray();
         // Käsinarvot koskevat vain analyysiä. Lähetettava näyte (Current) pidetään
         // puhtaana, jotta käsinarvo ei päätyisi anturimittauksena pilveen.
         // Projektin käsin tallennetut arvot täydentävät antureita: ne tulevat
         // ensin, joten käyttäjän sovellukseen syöttämä arvo voittaa ne.
         var projectManual=ProjectManualInputs(now);
-        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)).Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&PowerFresh&&(!HasProject||SupplyPhase!=null)?power:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode);
+        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)).Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&PowerFresh&&(!HasProject||SupplyPhase!=null)?power:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter);
         if(manualCalculated.Length>0)ManualCalculated.Apply(analysisReading,manualCalculated.ToDictionary(m=>m.Key,m=>m.Value));
         Hint=partial;Refresh();
         if(RecordingActive&&LiveMeasurementPolicy.CanCapture(paused,diagnostics,HasFreshSource && ProjectReady) && sampleCadence.IsDue(sampleClock.Elapsed)) {

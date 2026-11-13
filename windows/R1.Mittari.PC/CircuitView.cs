@@ -312,7 +312,11 @@ public sealed class CircuitView : FrameworkElement {
         var height=(estimate||current!=null||(hasPhases&&threePhase))?92.0:76.0;
         dc.DrawRectangle(Surface,new Pen(Line,.8),new(cx-126,378,252,height));
         Text(dc,"SÄHKÖ",cx,387,11,Muted,false,true);
-        var kw=Power==null?V("electrical_power_w")/1000:SupplyPhase==null?null:Power.EffectiveKw(threePhase);
+        // Mittarin valinta tulee projektista: Testo mittaa yhden vaiheen, jolloin
+        // kokonaisteho on laskettu arviona ja se näytetään lukemasta. ESP32:n
+        // oma mittaus on tarkka ja näytetään suoraan.
+        var testoMeter=Project?.ElectricalMeter=="testo";
+        var kw=Power==null||testoMeter?V("electrical_power_w")/1000:SupplyPhase==null?null:Power.EffectiveKw(threePhase);
         var energy=Power?.Values.GetValueOrDefault("e")/1000;
         Text(dc,(kw==null?"ei mitattu":F(kw,2)+" kW")+"   ·   "+(energy==null?"ei mitattu":F(energy,2)+" kWh"),cx,402,13,kw==null?Muted:Ink,true);
         var y=416.0;

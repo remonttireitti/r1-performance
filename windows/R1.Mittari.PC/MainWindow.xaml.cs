@@ -17,15 +17,15 @@ public partial class MainWindow : Window {
     public MainWindow() {
         InitializeComponent();
         // Kaavio täyttää mittausvälilehden leveydeltä kuten verkkosovelluksessa:
-        // leveys seuraa paneelia, korkeus kasvaa suhteessa ja piiriä voi vierittää.
-        SchematicScroll.SizeChanged+=(_,_)=>SchematicView.Width=Math.Max(600,SchematicScroll.ActualWidth-20);
+        // kaavio venyy näkymän leveuteen (MinWidth XAML:ssä) ja korkeus kasvaa
+        // suhteessa. Leveyttä ei aseteta koodista, jotta kaavion mittaus ei
+        // syötä takaisin paneelien koon laskentaa ja tulospaneeli pysyy näkyvissä.
         // Ikkunan koko sopeutetaan näytön työalueeseen: minimikoko ja sijainti
         // lasketaan uudelleen, jotta koko näytön tila ei mene näytön ulkopuolelle.
         FitToWorkArea();
         var args=Environment.GetCommandLineArgs();var index=Array.IndexOf(args,"--smoke");smoke=index>=0;
         try{station=new Station(smoke);DataContext=station;}
         catch(Exception e){MessageBox.Show("R1 Mittari PC ei voinut avata paikallisia asetuksia. Tiedostoja ei poistettu.\n"+e.Message,"R1 Mittari PC");throw;}
-        InitSupplyPhase();
         Loaded+=async(_,_)=> {
             station.Start();
             if(smoke) {
@@ -247,20 +247,11 @@ public partial class MainWindow : Window {
         if(station.RecordingActive)await station.StopRecording();else await station.StartRecording();
     });
     /// <summary>
-    /// Asettaa sähkömittauksen vaihevalinnan näytön mukaan.
+    /// Syöttövaihe ja sähkömittari tulevat mittausprojektista.
     ///
-    /// Projektin vaihe on ensisijainen; muuten käytetään PC:n omaa valintaa.
+    /// Valinta tehdään verkkokäyttöliittymässä, joten PC vain lukee asetukset
+    /// eikä tarjoa omaa valintaa.
     /// </summary>
-    private void InitSupplyPhase() {
-        var projectPhase = station.ProjectSupplyPhase;
-        SupplyPhaseBox.IsEnabled = projectPhase == null;
-        SupplyPhaseBox.SelectedIndex = (projectPhase ?? station.LocalSupplyPhase ?? station.EffectiveSupplyPhase) == 3 ? 1 : 0;
-    }
-    /// <summary>Vaihtaa sähkömittauksen syöttövaiheen (1 tai 3 vaihetta).</summary>
-    private void ChangeSupplyPhase(object sender,SelectionChangedEventArgs e) {
-        if(SupplyPhaseBox.SelectedIndex < 0 || station == null) return;
-        station.LocalSupplyPhase = SupplyPhaseBox.SelectedIndex == 1 ? 3 : 1;
-    }
     private void OpenManualValues(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=2;ManualEditor.IsExpanded=true;}
 
     // Piirikaavion ympärillä olevat paneelit voi piilottaa, jotta kaavio saa
@@ -271,12 +262,28 @@ public partial class MainWindow : Window {
     // Tulospaneelin käyttäjän vetämä leveys säilyy piilottamisen yli.
     private double resultsWidth = 240;
 
+    /// <summary>
+    /// Päivittää pienen nuolen suunnan.
+    ///
+    /// Nuolet piirretään polkuna, jotta ne näkyvät myös silloin, kun
+    /// Segoe UI -fontista puuttuvat geometriset merkit.
+    /// </summary>
+    private static void SetChevron(Button button,string direction) {
+        if(button.Content is not System.Windows.Shapes.Path path) return;
+        path.Data=Geometry.Parse(direction switch {
+            "up"=>"M 0 6 L 5 0 L 10 6",
+            "down"=>"M 0 0 L 5 6 L 10 0",
+            "left"=>"M 6 0 L 0 5 L 6 10",
+            _=>"M 0 0 L 6 5 L 0 10"});
+    }
+
     /// <summary>Piilottaa tai palauttaa yläreunan (logo, mittausvalitsin, tilapainikkeet).</summary>
     private void ToggleHeaderClick(object sender,RoutedEventArgs e) {
         headerHidden=!headerHidden;
         HeaderPanel.Visibility=headerHidden?Visibility.Collapsed:Visibility.Visible;
-        HeaderRow.Height=headerHidden?new GridLength(0):GridLength.Auto;
-        HeaderToggleButton.Content=headerHidden?"YLÄREUNA ▲":"YLÄREUNA ▼";
+        // Yläreuna kutistuu pieneksi nuoliriviksi, joten riviä ei piiloteta kokonaan.
+        HeaderRow.Height=GridLength.Auto;
+        SetChevron(HeaderToggleButton,headerHidden?"down":"up");
     }
 
     /// <summary>Piilottaa tai palauttaa laskentatulosten paneelin.</summary>
@@ -290,15 +297,15 @@ public partial class MainWindow : Window {
             ResultsPanel.Visibility=Visibility.Collapsed;
             ResultsSplitter.Visibility=Visibility.Collapsed;
             ResultsColumn.Width=new GridLength(0);
-            SplitterColumn.Width=new GridLength(0);
         }
         else {
             ResultsPanel.Visibility=Visibility.Visible;
             ResultsSplitter.Visibility=Visibility.Visible;
             ResultsColumn.Width=new GridLength(resultsWidth);
-            SplitterColumn.Width=new GridLength(6);
         }
-        ResultsToggleButton.Content=resultsHidden?"TULOKSET ▲":"TULOKSET ▼";
+        // Jakokohta pysyy auki, jotta pieni nuoli näkyy myös suljetussa tilassa.
+        SplitterColumn.Width=new GridLength(6);
+        SetChevron(ResultsToggleButton,resultsHidden?"left":"right");
     }
 
     /// <summary>Piilottaa tai palauttaa arvio- ja diagnoosirivin.</summary>
@@ -306,7 +313,7 @@ public partial class MainWindow : Window {
         diagnosisHidden=!diagnosisHidden;
         DiagnosisPanel.Visibility=diagnosisHidden?Visibility.Collapsed:Visibility.Visible;
         DiagnosisRow.Height=diagnosisHidden?new GridLength(0):GridLength.Auto;
-        DiagnosisToggleButton.Content=diagnosisHidden?"ARVIO ▲":"ARVIO ▼";
+        SetChevron(DiagnosisToggleButton,diagnosisHidden?"up":"down");
     }
     private void ClearManualValues(object sender,RoutedEventArgs e){foreach(var entry in station.ManualInputs)entry.Text="";foreach(var entry in station.ManualCalculatedInputs)entry.Text="";}
     private void OpenSensorSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=1;}
