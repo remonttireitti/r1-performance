@@ -16,7 +16,7 @@ public sealed class Station : Notify, IDisposable {
     private Secrets secrets; private readonly IProbeRoleStore roleStore;
     private readonly IOpenMeasurementProvider measurementProvider; private readonly IMeasurementSelectionStore measurementSelection;
     public ObservableCollection<OpenMeasurement> OpenMeasurements {get;}=new(); private OpenMeasurement? chosenMeasurement;
-    public OpenMeasurement? ChosenMeasurement {get=>chosenMeasurement;set{if(!Set(ref chosenMeasurement,value))return;if(value!=null){SelectedProjectConfiguration=null;measurementSelection.ProjectId=value.Id;_ = LoadProjectConfiguration(value.Id);_ = RefreshRecordingState();}else{SelectedProjectConfiguration=null;RecordingActive=false;recordingSessionId=null;Refresh();}}}
+    public OpenMeasurement? ChosenMeasurement {get=>chosenMeasurement;set{if(!Set(ref chosenMeasurement,value))return;if(value!=null){SelectedProjectConfiguration=null;measurementProfileChanged=false;measurementSelection.ProjectId=value.Id;_ = LoadProjectConfiguration(value.Id);_ = RefreshRecordingState();}else{SelectedProjectConfiguration=null;RecordingActive=false;recordingSessionId=null;Refresh();}}}
     public string OpenMeasurementStatus {get;private set;}="Ladataan tallennetun käyttäjän avoimet mittaukset…";
     public ProjectConfiguration? SelectedProjectConfiguration {get;private set;}
     public bool HasProject=>ChosenMeasurement!=null;
@@ -36,7 +36,78 @@ public sealed class Station : Notify, IDisposable {
     public bool CanSelectHeatingMode=>SelectedProjectConfiguration?.Equipment=="air_to_water_hp";
     public bool HeatingMode{get=>CanSelectHeatingMode&&heatingMode;set=>Set(ref heatingMode,CanSelectHeatingMode&&value);}
     /// Mitataanko kylmäaineen korkeapaine tässä mittauksessa.
-    public bool MeasuresHighPressure=>SelectedProjectConfiguration?.MeasuresHighPressure??true;
+    /// Mittausprofiili voi jättää korkeapaineen pois, vaikka projekti
+    /// olisi määritellyt sen mitattavaksi.
+    public bool MeasuresHighPressure=>ChosenMeasurementProfile?.HighPressure
+        ??(SelectedProjectConfiguration?.MeasuresHighPressure??true);
+    /// Mittausprofiilit, joista tekniko valitsee mittauksen aloitusnäkymässä.
+    public ObservableCollection<MeasurementProfile> MeasurementProfileOptions {get;}=new();
+    private MeasurementProfile? chosenMeasurementProfile;
+    /// <summary>
+    /// Valittu mittausprofiili.
+    ///
+    /// Profiili määrää, mitä mittauspisteitä mittauksessa käytetään ja
+    /// kysytään. Kun projekti ladataan, profiili asetetaan laitetyypin mukaan.
+    /// </summary>
+    public MeasurementProfile? ChosenMeasurementProfile{get=>chosenMeasurementProfile;set{
+        if(!Set(ref chosenMeasurementProfile,value))return;
+        measurementProfileChanged=true;
+        Refresh();
+    }}
+    private bool measurementProfileChanged;
+    /// Mittausprofiilin kuvaus käyttöliittymää varten.
+    public string MeasurementProfileSummary=>ChosenMeasurementProfile is {} profile
+        ?profile.Label+" · "+profile.Requirements
+        :"Ei mittausprofiilia valittu";
+    /// <summary>
+    /// Asettaa mittausprofiilin projektin laitetyypin mukaan.
+    ///
+    /// Käyttäjän oma valinta säilyy, joten profiilin vaihto ei pyyhkö yhtään
+    /// omaa valintaa hiljaa pois.
+    /// </summary>
+    /// <param name="configuration">projektin kokoonpano</param>
+    private void ApplyDerivedMeasurementProfile(ProjectConfiguration configuration) {
+        if(measurementProfileChanged)return;
+        var derived=MeasurementProfiles.For(configuration.Equipment,configuration.MeasuresHighPressure);
+        if(!Set(ref chosenMeasurementProfile,derived))Refresh();
+    }
+
+    /// <summary>
+    /// Onko valittu profiili yhteensopiva projektin laitetyypin kanssa.
+    public string MeasurementProfileMismatch=>ChosenMeasurementProfile is {} profile
+        &&SelectedProjectConfiguration is {} configuration
+        &&profile.Id=="split_cooling"&&configuration.Equipment!="air_to_air_hp"
+            ?"Projektin laite on "+configuration.Equipment+", mutta profiili on ilma-ilmalämpöpumpulle."
+            :"";
+    /// Mittauspisteen tila käyttöliittymää varten.
+    public sealed record ProfilePointStatus(string Label,string Key,bool Ok,string Unit);
+    /// <summary>
+    /// Profiilin mittauspisteet ja se, onko kukin saatu.
+    ///
+    /// Vihreä piste on mitattu ja harmaa puuttuu, joten tekniko näkee
+    /// suoraan, mitä vielä tarvitaan.
+    /// </summary>
+    public IReadOnlyList<ProfilePointStatus> ProfilePointStatuses {
+        get {
+            var profile=ChosenMeasurementProfile;
+            if(profile==null)return Array.Empty<ProfilePointStatus>();
+            var payload=DisplayReading?.payload;
+            var rows=new List<ProfilePointStatus>();
+            foreach(var key in profile.Points){
+                var value=payload?.GetValueOrDefault(key);
+                if(value==null){
+                    var role=Measurement.Fields.FirstOrDefault(pair=>pair.Value==key).Key;
+                    if(role!=null)value=ActiveManualInputs.FirstOrDefault(m=>m.Role.Id==role)?.Value;
+                }
+                rows.Add(new ProfilePointStatus(
+                    MeasurementProfiles.PointLabels.GetValueOrDefault(key,key),
+                    key,
+                    value!=null,
+                    MeasurementProfiles.PointUnits.GetValueOrDefault(key,"")));
+            }
+            return rows;
+        }
+    }
     /// Tallennusjakso: lukemat tallentuvat vain jakson aikana.
     private bool recordingActive;
     private string? recordingSessionId;
@@ -134,7 +205,16 @@ public sealed class Station : Notify, IDisposable {
     /// kuulu projektin kokoonpanoon: ilman sähkötehoa COP:ia ei voi laskea.
     /// Mittarista tullut arvo on aina ensisijainen käsinarvoon nähden.
     /// </summary>
-    private IEnumerable<ManualInput> ActiveManualInputs=>ManualInputs.Where(m=>m.Value!=null && (m.Role.Id=="ElectricalPower" || (SelectedProjectConfiguration?.IsRelevantRole(m.Role.Id)??true)) && !(m.Role.Id=="ElectricalPower"&&PowerFresh&&(!HasProject||SupplyPhase!=null)) && !Rows.Any(r=>r.Role==m.Role.Id && r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow)));
+    /// <summary>
+    /// Onko mittausrooli tässä mittauksessa käytössä.
+    ///
+    /// Projektin kokoonpano määrää, mitkä puolet mitataan. Mittausprofiili
+    /// voi sen lisäksi jättää korkeapaineen pois, kun profiili on sellainen,
+    /// jossa korkeapainetta ei mitata.
+    /// </summary>
+    private bool IsRoleRelevant(string role)=>(SelectedProjectConfiguration?.IsRelevantRole(role)??true)
+        &&(role!="HighPressure"||(ChosenMeasurementProfile?.HighPressure??true));
+    private IEnumerable<ManualInput> ActiveManualInputs=>ManualInputs.Where(m=>m.Value!=null && (m.Role.Id=="ElectricalPower" || IsRoleRelevant(m.Role.Id)) && !(m.Role.Id=="ElectricalPower"&&PowerFresh&&(!HasProject||SupplyPhase!=null)) && !Rows.Any(r=>r.Role==m.Role.Id && r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow)));
     private IEnumerable<ManualCalculatedInput> ActiveManualCalculated=>ManualCalculatedInputs.Where(m=>m.Value!=null);
     /// <summary>
     /// Projektin käsinsyötetyt arvot, jotka ovat tällä hetkellä käytössä.
@@ -306,7 +386,7 @@ public sealed class Station : Notify, IDisposable {
     public string Low=>Value("p_low_barg");public string High=>Value("p_high_barg");public string Suction=>Value("t_suction_c");public string Liquid=>Value("t_liquid_c");
     public string Watts=>Format(DisplayReading?.payload.GetValueOrDefault("electrical_power_w")/1000);
     public string Cop=>Format(DisplayReading?.calculated.GetValueOrDefault("cop"));
-    public Dictionary<string,double?> LiveRoles=>Rows.Where(r=>r.Role!="None" && (SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true) && r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>new KeyValuePair<string,double?>(r.Role,r.Channel.Value)).Concat(projectInputs.Select(i=>new KeyValuePair<string,double?>(i.Role,i.Channel.Value))).Concat(ActiveManualInputs.Select(m=>new KeyValuePair<string,double?>(m.Role.Id,m.Value))).GroupBy(r=>r.Key).ToDictionary(g=>g.Key,g=>g.Last().Value);
+    public Dictionary<string,double?> LiveRoles=>Rows.Where(r=>r.Role!="None" && IsRoleRelevant(r.Role) && r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>new KeyValuePair<string,double?>(r.Role,r.Channel.Value)).Concat(projectInputs.Select(i=>new KeyValuePair<string,double?>(i.Role,i.Channel.Value))).Concat(ActiveManualInputs.Select(m=>new KeyValuePair<string,double?>(m.Role.Id,m.Value))).GroupBy(r=>r.Key).ToDictionary(g=>g.Key,g=>g.Last().Value);
     public PowerData? LivePower=>PowerFresh?power:null;
     public int? SupplyPhase=>EffectiveSupplyPhase;
     public bool ElectricalEnabled=>SelectedProjectConfiguration?.ElectricalEnabled??true;
@@ -334,6 +414,8 @@ public sealed class Station : Notify, IDisposable {
         Settings=Store.LoadSettings();Settings.SampleIntervalSeconds=Math.Clamp(Settings.SampleIntervalSeconds,.5,60);secrets=Store.LoadSecrets();pairedKeyAtStartup=secrets.DeviceKey;if(secrets.DeviceOwnerUserId=="" && secrets.UserId!="")secrets.DeviceOwnerUserId=secrets.UserId;intervalInput=new IntervalInput(Settings.SampleIntervalSeconds);measurementProvider=new UserOpenMeasurementProvider(cloud,()=>AccessToken());pending=Store.LoadQueue();HardwareId=Store.HardwareId;
         foreach(var role in Roles.All.Where(r=>r.Id!="None"))ManualInputs.Add(new ManualInput(role,Refresh));
         foreach(var value in ManualCalculated.All)ManualCalculatedInputs.Add(new ManualCalculatedInput(value,Refresh));
+        foreach(var profile in MeasurementProfiles.All)MeasurementProfileOptions.Add(profile);
+        chosenMeasurementProfile=MeasurementProfiles.FullCircuit;
         activeHost=Settings.Host; roleStore=new LocalProbeRoleStore(Path.Combine(Store.Root,"probe-roles.json"));measurementSelection=new LocalMeasurementSelectionStore(Path.Combine(Store.Root,"measurement-selection.json"));
         Subnets=TestoClient.LocalPrefixes();subnet=Subnets.FirstOrDefault(p=>Settings.Host.StartsWith(p+"."))??Subnets.FirstOrDefault()??"192.168.50";
         if(!Subnets.Contains(subnet)) Subnets=Subnets.Append(subnet).ToArray();
@@ -401,14 +483,14 @@ public sealed class Station : Notify, IDisposable {
         var now=DateTimeOffset.UtcNow;
         if(!diagnostics && !refreshingSession && HasUser && (lastSessionCheck==null || now-lastSessionCheck>TimeSpan.FromMinutes(1)))_ = RestoreSession();
         foreach(var r in Rows){r.Link.Expire(now);r.Refresh();}
-        Current=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)),ElectricalEnabled && PowerFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? power : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter);Current.payload["_status_electrical_enabled"]=ElectricalEnabled?1:0;analysisReading=Current;
+        Current=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)),ElectricalEnabled && PowerFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? power : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter);Current.payload["_status_electrical_enabled"]=ElectricalEnabled?1:0;analysisReading=Current;
         var manual=ActiveManualInputs.ToArray();var manualCalculated=ActiveManualCalculated.ToArray();
         // Käsinarvot koskevat vain analyysiä. Lähetettava näyte (Current) pidetään
         // puhtaana, jotta käsinarvo ei päätyisi anturimittauksena pilveen.
         // Projektin käsin tallennetut arvot täydentävät antureita: ne tulevat
         // ensin, joten käyttäjän sovellukseen syöttämä arvo voittaa ne.
         var projectManual=ProjectManualInputs(now);projectInputs=projectManual;
-        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)).Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&PowerFresh&&(!HasProject||SupplyPhase!=null)?power:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter);
+        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)).Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&PowerFresh&&(!HasProject||SupplyPhase!=null)?power:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter);
         if(manualCalculated.Length>0)ManualCalculated.Apply(analysisReading,manualCalculated.ToDictionary(m=>m.Key,m=>m.Value));
         Hint=partial;Refresh();
         if(RecordingActive&&LiveMeasurementPolicy.CanCapture(paused,diagnostics,HasFreshSource && ProjectReady) && sampleCadence.IsDue(sampleClock.Elapsed)) {
@@ -690,7 +772,7 @@ public sealed class Station : Notify, IDisposable {
             if(current!=null&&current.CompressorModelId==configuration.CompressorModelId) {
                 var compressor=current.Compressor;compressor.Refrigerant=configuration.Fluid;configuration.Compressor=compressor;
             } else await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;lastProjectSync=DateTimeOffset.UtcNow;projectError="";Refresh();
+            SelectedProjectConfiguration=configuration;lastProjectSync=DateTimeOffset.UtcNow;projectError="";ApplyDerivedMeasurementProfile(configuration);Refresh();
         } catch(Exception e) {
             // Verkkohäiriö ei pysäytä mittausta: vanhat asetukset pysyvät voimassa.
             projectError=e.Message;
@@ -726,7 +808,7 @@ public sealed class Station : Notify, IDisposable {
             if(!HasUser||ChosenMeasurement?.Id!=id)return;
             var configuration=ProjectConfiguration.Parse(rows[0]);
             await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;sampleCadence.Reset();Refresh();
+            SelectedProjectConfiguration=configuration;sampleCadence.Reset();ApplyDerivedMeasurementProfile(configuration);Refresh();
         }catch(Exception e){OpenMeasurementStatus="Projektin asetuksia ei voitu lukea: "+e.Message;Message=OpenMeasurementStatus;Refresh();}
     }
 

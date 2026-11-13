@@ -489,6 +489,37 @@ Test("Palvelimen vastauksen puuttuva arvio ei aiheuta virhettä",()=>{
     using var json=JsonDocument.Parse("{\"ok\":true}");
     Assert(Assessment.ParseServer(json.RootElement).Count==0,"tyhjä lista");
 });
+Test("Mittausprofiili valitaan laitetyypin mukaan",()=>{
+    Assert(MeasurementProfiles.For("ground_source_hp",true).Id=="full_circuit","maalampopumppu");
+    Assert(MeasurementProfiles.For("chiller",true).Id=="full_circuit","vedenjahdytyskone");
+    Assert(MeasurementProfiles.For("freezer",true).Id=="refrigeration_plant","pakastinkoneikko");
+    Assert(MeasurementProfiles.For("cold_room",true).Id=="refrigeration_plant","kylmiokoneikko");
+    Assert(MeasurementProfiles.For("air_to_air_hp",false).Id=="split_cooling","ilma-ilmalampopumppu");
+    Assert(MeasurementProfiles.For("ground_source_hp",false).Id=="split_cooling","ilman korkeapaineetta");
+});
+Test("Ilma-ilmalampopumpun profiili jattaa korkeapaineen pois",()=>{
+    var profile=MeasurementProfiles.SplitCooling;
+    Assert(!profile.HighPressure,"korkeapainetta ei mitata");
+    Assert(!profile.Includes("HighPressure"),"korkeapainerooli ei kuulu profiiliin");
+    Assert(profile.Includes("EvapAirInHumidity"),"ilman kosteus kuuluu profiiliin");
+    Assert(profile.Includes("EvapAirOutHumidity"),"ilman kosteus kuuluu profiiliin");
+    Assert(profile.Includes("AirVolumeFlow"),"ilmavirtaus kuuluu profiiliin");
+    Assert(profile.Points.Contains("evap_air_humidity_in_pct"),"kosteuspiste");
+    Assert(profile.Points.Contains("evap_air_humidity_out_pct"),"kosteuspiste");
+});
+Test("Koneikkoprofiili käyttää profiilikohtaisia tulistusrajoja",()=>{
+    var plant=MeasurementProfiles.RefrigerationPlant;
+    Assert(plant.HighPressure,"korkeapaine mitataan");
+    Assert(!plant.Includes("WaterFlow"),"nestevirtaama ei kuulu koneikkoon");
+    Assert(plant.Points.Contains("cond_airflow_m3h"),"ilmavirtaus");
+});
+Test("Maalampopumpun profiili sisaltaa energiatasapainon pisteet",()=>{
+    var full=MeasurementProfiles.FullCircuit;
+    Assert(full.Points.Contains("evap_flow")&&full.Points.Contains("cond_flow"),"virtaamat");
+    Assert(full.Points.Contains("p_high_barg"),"korkeapaine");
+    Assert(MeasurementProfiles.PointLabels.ContainsKey("evap_air_humidity_in_pct"),"pisteen nimi");
+    Assert(MeasurementProfiles.PointUnits["evap_airflow_m3h"]=="m³/h","yksikko");
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

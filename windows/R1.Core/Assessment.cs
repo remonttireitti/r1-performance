@@ -2,9 +2,17 @@ using System.Globalization;
 using System.Text.Json;
 namespace R1.Core;
 public enum AssessmentLevel { Reference, Note, Limitation, Warning }
-public sealed record Assessment(AssessmentLevel Level,string Title,string Explanation) {
+public sealed record Assessment(AssessmentLevel Level,string Title,string Explanation,string? Kind=null,string? Reference=null,string? Action=null) {
     public string Severity=>Level switch {AssessmentLevel.Warning=>"HUOMIO",AssessmentLevel.Limitation=>"RAJAUS",AssessmentLevel.Note=>"TIETO",_=>"VERTAILU"};
     public string Accent=>Level switch {AssessmentLevel.Warning=>"#D3A176",AssessmentLevel.Limitation=>"#92A4B1",AssessmentLevel.Note=>"#94BEB3",_=>"#7CA99C"};
+    /// <summary>
+    /// Ongelman luonne: mittausongelma, toiminnallinen vika tai tieto.
+    ///
+    /// Mittausongelma korjataan mittauksella, toiminnallinen vika laitteella
+    /// tai asennuksella. Käyttöliittymä näyttää luonteen, jotta lukija tietää
+    /// kumpaako on kyse.
+    /// </summary>
+    public string ProblemKind=>Kind switch {"measurement"=>"MITTAUSONGELMA","functional"=>"TOIMINNALLINEN VIKA",_=>""};
     /// <summary>
     /// Palvelimen laskeman analyysin jäsennys.
     ///
@@ -23,7 +31,10 @@ public sealed record Assessment(AssessmentLevel Level,string Title,string Explan
             if(title==""&&explanation=="")continue;
             var level=item.TryGetProperty("level",out var levelValue)?levelValue.ToString():"note";
             var severity=level switch {"warning"=>AssessmentLevel.Warning,"limitation"=>AssessmentLevel.Limitation,_=>AssessmentLevel.Note};
-            result.Add(new(severity,title,explanation));
+            var kind=item.TryGetProperty("kind",out var kindValue)?kindValue.ToString():null;
+            var reference=item.TryGetProperty("reference",out var referenceValue)?referenceValue.ToString():null;
+            var action=item.TryGetProperty("action",out var actionValue)?actionValue.ToString():null;
+            result.Add(new(severity,title,explanation,kind,reference,action));
         }
         return result;
     }
@@ -56,12 +67,26 @@ public sealed class AssessmentEngine {
         // geneeriseksi: sama teksti löytyy verkkokäyttöliittymästä.
         var analysis=PerformanceAnalysis.Evaluate(reading,heatingMode,fluid);
         var evapMedium=MediumLabel(evapSide);var condMedium=MediumLabel(condSide);
-        if(analysis.Approach.EvaporatorTooSmall)result.Add(new(AssessmentLevel.Warning,"Höyrystimen lähestymislämpö on pieni",ApproachWarning(analysis.Approach.EvaporatorK!.Value,"höyrystimen",evapMedium,p.GetValueOrDefault("evap_out_c")??p.GetValueOrDefault("evap_air_out_c"),c.GetValueOrDefault("evap_saturation_c"),"höyrystymislämpö")));
-        if(analysis.Approach.CondenserTooSmall)result.Add(new(AssessmentLevel.Warning,"Lauhduttimen lähestymislämpö on pieni",ApproachWarning(analysis.Approach.CondenserK!.Value,"lauhduttimen",condMedium,p.GetValueOrDefault("cond_out_c")??p.GetValueOrDefault("cond_air_out_c"),c.GetValueOrDefault("cond_saturation_c"),"lauhdumislämpö")));
+        if(analysis.Approach.EvaporatorTooSmall) {
+            var outC=p.GetValueOrDefault("evap_out_c")??p.GetValueOrDefault("evap_air_out_c");
+            var sat=c.GetValueOrDefault("evap_saturation_c");
+            var reference=sat is {} s
+                ?"Viitearvot: lähestymislämpö vähintään 3 K, eli höyrystimen lähtölämpötila vähintään "+F(s+3)+" °C (mitattu "+(outC is {} o?F(o):"—")+" °C)."
+                :"";
+            result.Add(With(new(AssessmentLevel.Warning,"Höyrystimen lähestymislämpö on pieni",ApproachWarning(analysis.Approach.EvaporatorK!.Value,"höyrystimen",evapMedium,outC,sat,"höyrystymislämpö")),"measurement",reference,ApproachAction("höyrystimen")));
+        }
+        if(analysis.Approach.CondenserTooSmall) {
+            var outC=p.GetValueOrDefault("cond_out_c")??p.GetValueOrDefault("cond_air_out_c");
+            var sat=c.GetValueOrDefault("cond_saturation_c");
+            var reference=sat is {} s
+                ?"Viitearvot: lähestymislämpö vähintään 3 K, eli lauhduttimen lähtölämpötila enintään "+F(s-3)+" °C (mitattu "+(outC is {} o?F(o):"—")+" °C)."
+                :"";
+            result.Add(With(new(AssessmentLevel.Warning,"Lauhduttimen lähestymislämpö on pieni",ApproachWarning(analysis.Approach.CondenserK!.Value,"lauhduttimen",condMedium,outC,sat,"lauhdumislämpö")),"measurement",reference,ApproachAction("lauhduttimen")));
+        }
         // Liuospuolen lämpötilaerot: lämpöteho lasketaan näistä, joten pieni
         // lämpötilaero tekee lämpötehosta herkän yhden asteen mittausvirheelle.
-        if(analysis.FluidDelta.EvaporatorTooSmall)result.Add(new(AssessmentLevel.Warning,"Höyrystimen lämpötilaero on pieni",FluidDeltaWarning(analysis.FluidDelta.EvaporatorK!.Value,"höyrystimen",evapMedium)));
-        if(analysis.FluidDelta.CondenserTooSmall)result.Add(new(AssessmentLevel.Warning,"Lauhduttimen lämpötilaero on pieni",FluidDeltaWarning(analysis.FluidDelta.CondenserK!.Value,"lauhduttimen",condMedium)));
+        if(analysis.FluidDelta.EvaporatorTooSmall)result.Add(With(new(AssessmentLevel.Warning,"Höyrystimen lämpötilaero on pieni",FluidDeltaWarning(analysis.FluidDelta.EvaporatorK!.Value,"höyrystimen",evapMedium)),"measurement","Viitearvot: lämpötilaero vähintään 3 K (mitattu "+F(Math.Abs(analysis.FluidDelta.EvaporatorK!.Value))+" K).",FluidDeltaAction()));
+        if(analysis.FluidDelta.CondenserTooSmall)result.Add(With(new(AssessmentLevel.Warning,"Lauhduttimen lämpötilaero on pieni",FluidDeltaWarning(analysis.FluidDelta.CondenserK!.Value,"lauhduttimen",condMedium)),"measurement","Viitearvot: lämpötilaero vähintään 3 K (mitattu "+F(Math.Abs(analysis.FluidDelta.CondenserK!.Value))+" K).",FluidDeltaAction()));
         // Energiatasapainon ristiintarkistus: kylmäainepuolen ja liuospuolen
         // lämpötehojen erotus.
         var balance=analysis.Balance;
@@ -148,6 +173,27 @@ public sealed class AssessmentEngine {
         "direct"=>"suora kylmäaine–ilma",
         _=>"väliaine",
     };
+
+    /// <summary>
+    /// Lisää havainnolle ongelman luonteen, viitearvon ja korjausehdotuksen.
+    ///
+    /// Sama rakenne kuin palvelimella, joten mittausaseman oma pikakartoitus
+    /// ja palvelimen analyysi näyttävät tiedot samalla tavalla.
+    /// </summary>
+    private static Assessment With(Assessment item,string kind,string reference,string action)=>
+        item with {Kind=kind,Reference=reference,Action=action,Explanation=(item.Explanation+" "+reference+" "+action).Trim()};
+
+    /// <summary>Lähestymislämpötilan korjausehdotus.</summary>
+    private static string ApproachAction(string genitive)=>
+        "Korjaus: tarkista ensin mittaus - antureiden eristys ja asennus lämpötahnalla, "
+        +"anturien mittauspaikka sekä painemittauksen tarkkuus. Jos lukemat ovat kunnossa, "
+        +"tarkista kylmäaineen määrä ja "+genitive+" pinta: vajaus kasvattaa lähestymislämpöä.";
+
+    /// <summary>Liuospuolen lämpötilaeron korjausehdotus.</summary>
+    private static string FluidDeltaAction()=>
+        "Korjaus: tarkista liuospuolen virtaama (putkisto, sulkuventtiilit, pumppu), liuoksen "
+        +"pitoisuus ja lämmökapasiteetti sekä antureiden eristys ja asennus. Pieni lämpötilaero "
+        +"voi myös tarkoittaa liian suurta virtaamaa suhteessa tehoon.";
 
     /// <summary>Iso alkkiraha suomalaiseen lauseeseen.</summary>
     private static string Capitalize(string value)=>value.Length>0?char.ToUpper(value[0])+value.Substring(1):value;

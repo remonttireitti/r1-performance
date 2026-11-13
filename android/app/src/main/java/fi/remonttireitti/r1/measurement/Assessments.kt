@@ -34,6 +34,17 @@ data class Assessment(
     val level: AssessmentLevel,
     val title: String,
     val explanation: String,
+    /**
+     * Ongelman luonne: mittausongelma, toiminnallinen vika tai tyhjä.
+     *
+     * Mittausongelma korjataan mittauksella, toiminnallinen vika laitteella
+     * tai asennuksella.
+     */
+    val kind: String? = null,
+    /** Viitearvo: mitä mitattujen arvojen pitäisi olla. */
+    val reference: String? = null,
+    /** Korjausehdotus: mitä on tehtävä, jotta ongelma poistuu. */
+    val action: String? = null,
 ) {
     /** Tason näyttönimi. */
     val severity: String
@@ -42,6 +53,14 @@ data class Assessment(
             AssessmentLevel.Limitation -> "RAJAUS"
             AssessmentLevel.Note -> "TIETO"
             AssessmentLevel.Reference -> "VERTAILU"
+        }
+
+    /** Ongelman luonne näyttönimenä. */
+    val problemKind: String
+        get() = when (kind) {
+            "measurement" -> "MITTAUSONGELMA"
+            "functional" -> "TOIMINNALLINEN VIKA"
+            else -> ""
         }
 
     /** Korostusväri (sama kuin PC-sovelluksessa). */
@@ -175,11 +194,15 @@ object AssessmentEngine {
         // geneeriseksi: sama teksti löytyy verkkokäyttöliittymästä.
         val approach = input.analysis.approach
         if (approach.evaporatorTooSmall) {
+            val reference = input.evapSaturationC?.let { sat ->
+                "Viitearvot: lähestymislämpö vähintään 3 K, eli höyrystimen lähtölämpötila " +
+                    "vähintään ${tempText(sat + 3.0)} °C (mitattu " +
+                    "${input.evapOutC?.let { tempText(it) } ?: "—"} °C)."
+            } ?: ""
             result.add(
-                Assessment(
-                    AssessmentLevel.Warning,
-                    "Höyrystimen lähestymislämpö on pieni",
-                    approachWarning(
+                withAdvice(
+                    title = "Höyrystimen lähestymislämpö on pieni",
+                    explanation = approachWarning(
                         approach.evaporatorK!!,
                         "höyrystimen",
                         input.evapMedium,
@@ -187,15 +210,22 @@ object AssessmentEngine {
                         input.evapSaturationC,
                         "höyrystymislämpö",
                     ),
+                    kind = "measurement",
+                    reference = reference,
+                    action = approachAction(),
                 ),
             )
         }
         if (approach.condenserTooSmall) {
+            val reference = input.condSaturationC?.let { sat ->
+                "Viitearvot: lähestymislämpö vähintään 3 K, eli lauhduttimen lähtölämpötila " +
+                    "enintään ${tempText(sat - 3.0)} °C (mitattu " +
+                    "${input.condOutC?.let { tempText(it) } ?: "—"} °C)."
+            } ?: ""
             result.add(
-                Assessment(
-                    AssessmentLevel.Warning,
-                    "Lauhduttimen lähestymislämpö on pieni",
-                    approachWarning(
+                withAdvice(
+                    title = "Lauhduttimen lähestymislämpö on pieni",
+                    explanation = approachWarning(
                         approach.condenserK!!,
                         "lauhduttimen",
                         input.condMedium,
@@ -203,6 +233,9 @@ object AssessmentEngine {
                         input.condSaturationC,
                         "lauhdumislämpö",
                     ),
+                    kind = "measurement",
+                    reference = reference,
+                    action = approachAction(),
                 ),
             )
         }
@@ -212,19 +245,33 @@ object AssessmentEngine {
         val fluidDelta = input.analysis.fluidDelta
         if (fluidDelta.evaporatorTooSmall) {
             result.add(
-                Assessment(
-                    AssessmentLevel.Warning,
-                    "Höyrystimen lämpötilaero on pieni",
-                    fluidDeltaWarning(fluidDelta.evaporatorK!!, "höyrystimen", input.evapMedium),
+                withAdvice(
+                    title = "Höyrystimen lämpötilaero on pieni",
+                    explanation = fluidDeltaWarning(
+                        fluidDelta.evaporatorK!!,
+                        "höyrystimen",
+                        input.evapMedium,
+                    ),
+                    kind = "measurement",
+                    reference = "Viitearvot: lämpötilaero vähintään 3 K (mitattu " +
+                        "${tempText(abs(fluidDelta.evaporatorK!!))} K).",
+                    action = fluidDeltaAction(),
                 ),
             )
         }
         if (fluidDelta.condenserTooSmall) {
             result.add(
-                Assessment(
-                    AssessmentLevel.Warning,
-                    "Lauhduttimen lämpötilaero on pieni",
-                    fluidDeltaWarning(fluidDelta.condenserK!!, "lauhduttimen", input.condMedium),
+                withAdvice(
+                    title = "Lauhduttimen lämpötilaero on pieni",
+                    explanation = fluidDeltaWarning(
+                        fluidDelta.condenserK!!,
+                        "lauhduttimen",
+                        input.condMedium,
+                    ),
+                    kind = "measurement",
+                    reference = "Viitearvot: lämpötilaero vähintään 3 K (mitattu " +
+                        "${tempText(abs(fluidDelta.condenserK!!))} K).",
+                    action = fluidDeltaAction(),
                 ),
             )
         }
@@ -413,9 +460,63 @@ object AssessmentEngine {
     }
 
     /**
+     * Muodostaa havainnon, jossa on luonne, viitearvo ja korjausehdotus.
+     *
+     * Viitearvo ja korjausehdotus kulkevat myös selityksen tekstissä, jotta
+     * sama havainto toimii kaikilla alustoilla ilman erillistä renderöintiä.
+     *
+     * @param title otsikko
+     * @param explanation selitys
+     * @param kind ongelman luonne (mittausongelma tai toiminnallinen vika)
+     * @param reference viitearvo
+     * @param action korjausehdotus
+     */
+    private fun withAdvice(
+        title: String,
+        explanation: String,
+        kind: String,
+        reference: String,
+        action: String,
+    ): Assessment {
+        val text = listOf(explanation, reference, action)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        return Assessment(
+            level = AssessmentLevel.Warning,
+            title = title,
+            explanation = text,
+            kind = kind,
+            reference = if (reference.isBlank()) null else reference,
+            action = if (action.isBlank()) null else action,
+        )
+    }
+
+    /**
+     * Lähestymislämpötilan korjausehdotus.
+     *
+     * Pieni lähestymislämpö on ensin mittausongelma: mitattua lämpötilaa ei
+     * voi erottaa kylmäaineen kylläislämpötilasta.
+     */
+    private fun approachAction(): String =
+        "Korjaus: tarkista ensin mittaus - antureiden eristys ja asennus lämpötahnalla, " +
+            "anturien mittauspaikka sekä painemittauksen tarkkuus. Jos lukemat ovat kunnossa, " +
+            "tarkista kylmäaineen määrä: vajaus kasvattaa tulistusta ja pienentää lähestymistä."
+
+    /**
+     * Liuospuolen lämpötilaeron korjausehdotus.
+     *
+     * Lämpöteho lasketaan lämpötilaerosta, joten pieni ero on ensin
+     * mittausongelma. Jos lukemat ovat kunnossa, virtaama on liian suuri.
+     */
+    private fun fluidDeltaAction(): String =
+        "Korjaus: tarkista ensin mittaus - antureiden eristys ja asennus lämpötahnalla sekä " +
+            "anturien mittauspaikka (eri putkiosilla, ei samassa). Jos lukemat ovat kunnossa, " +
+            "tarkista liuospuolen virtaama: liian suuri virtaama piekentää lämpötilaeroa."
+
+    /**
      * Kylmäaineelle suuntaa-antava painesuhteen vaihteluväli.
      *
-     * Lasketaan höyrystymislämpöjen 0–7 °C ja lauhtumislämpöjen 35–55 °C
+     * Lasketaan höyrystymislämpöjen 0–7 °C ja lauhdumislämpöjen 35–55 °C
      * kautta, kuten PC-sovelluksessa.
      *
      * @param fluid kylmäaine

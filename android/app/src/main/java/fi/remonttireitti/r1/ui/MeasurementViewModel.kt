@@ -1129,6 +1129,9 @@ class MeasurementViewModel(
                         },
                         title = item.title,
                         explanation = item.explanation,
+                        kind = item.kind,
+                        reference = item.reference,
+                        action = item.action,
                     )
                 }
                 serverAssessments = items

@@ -110,6 +110,12 @@ data class R1AssessmentItem(
     val level: String = "note",
     val title: String = "",
     val explanation: String = "",
+    /** Ongelman luonne: measurement, functional tai tyhjä. */
+    val kind: String? = null,
+    /** Viitearvo: mitä mitattujen arvojen pitäisi olla. */
+    val reference: String? = null,
+    /** Korjausehdotus: mitä on tehtävä, jotta ongelma poistuu. */
+    val action: String? = null,
 )
 
 /**

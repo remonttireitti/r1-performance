@@ -929,6 +929,13 @@ fun DiagnosticsPanel(
                         style = MaterialTheme.typography.labelSmall,
                         color = parseHex(assessment.accent),
                     )
+                    if (assessment.problemKind.isNotBlank()) {
+                        Text(
+                            assessment.problemKind,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = R1Colors.HeaderSub,
+                        )
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         assessment.title,
