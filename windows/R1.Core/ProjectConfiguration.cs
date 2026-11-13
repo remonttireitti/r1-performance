@@ -73,12 +73,12 @@ public sealed class ProjectConfiguration {
     public string? MeasurementProfileId {get;init;}
     /// <summary>Mittausprofiili, jota tässä mittauksessa käytetään.</summary>
     public MeasurementProfile MeasurementProfile=>MeasurementProfiles.For(Equipment,HighPressureMeasured,MeasurementProfileId);
-    /// Onko laite ilmalämpöpumppu (ILP), jossa korkeapaine jää usein
-    /// mittaamatta ja lämmitystoiminto voidaan mitata.
+    /// Onko laite ilma-vesilämpöpumppu, jossa korkeapaine jää usein
+    /// mittaamatta.
     public bool IsAirHeatPump=>Equipment is "air_to_water_hp";
     /// <summary>
     /// Lämmitystilan valinta kuuluu vain ilmalämpöpumpulle (ILP, ilma-ilma).
-    /// Muilla laitetyypeillä valinta on estetty.
+    /// VILP:lle ja MLP:lle valinta ei näy.
     /// </summary>
     public bool AllowsHeatingMode=>Equipment=="air_to_air_hp";
     /// <summary>
