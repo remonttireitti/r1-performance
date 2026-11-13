@@ -376,7 +376,10 @@ private fun DiagnosticsView(state: AppState) {
             )
         }
     }
-    DiagnosticsPanel(assessments = state.assessments)
+    DiagnosticsPanel(
+        assessments = state.assessments,
+        source = state.assessmentSource,
+    )
 }
 
 /**

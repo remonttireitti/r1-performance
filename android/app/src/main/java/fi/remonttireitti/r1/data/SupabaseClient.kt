@@ -677,6 +677,46 @@ class SupabaseClient(
         }
     }
 
+    /**
+     * Hakee mittauksen analyysin palvelimelta.
+     *
+     * Analyysi lasketaan palvelimella samalla koodilla kuin
+     * verkkokäyttöliittymässä (kompressorikatalogi ja kylmäaineen fyysiset
+     * ominaisuudet mukaan lukien). Näin tabletti näyttää saman havainnon
+     * kuin raportti, eikä sovellus ylläpidä omaa kopiota laskennasta.
+     *
+     * @param accessToken käyttäjän access token
+     * @param deviceKey laitteen rekisteröinnissä saatu avain
+     * @param projectId mittausprojekti
+     */
+    suspend fun fetchAssessment(
+        accessToken: String,
+        deviceKey: String,
+        projectId: String,
+    ): Result<R1AssessmentResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = AssessRequest(
+                projectId = projectId,
+                hardwareId = deviceIdentity.hardwareId,
+            )
+            val response = request(
+                method = "POST",
+                path = "/functions/v1/r1-monitor-assess",
+                headers = ingestHeaders(anonKey, accessToken, deviceKey),
+                body = supabaseJson.encodeToString(AssessRequest.serializer(), payload),
+            )
+            if (response.code !in 200..299) {
+                throw SupabaseException(
+                    extractSupabaseMessage(response.body).ifBlank {
+                        "Analyysin haku epäonnistui (${response.code})"
+                    },
+                    response.code,
+                )
+            }
+            supabaseJson.decodeFromString(R1AssessmentResponse.serializer(), response.body)
+        }
+    }
+
     /** Lähettää ingest-pyynnön bc-smartapin reunatoimintoon. */
     private fun postIngest(accessToken: String, deviceKey: String, payload: IngestRequest): HttpResult {
         val body = supabaseJson.encodeToString(IngestRequest.serializer(), payload)

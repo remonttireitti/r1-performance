@@ -94,6 +94,52 @@ data class IngestResponse(
     @SerialName("hardware_id") val hardwareId: String? = null,
 )
 
+/**
+ * Palvelimen laskeman analyysin yksi havainto.
+ *
+ * Analyysi lasketaan palvelimella samalla koodilla kuin
+ * verkkokäyttöliittymässä, jossa on kompressorikatalogi ja kylmäaineen
+ * fyysiset ominaisuudet. Tasot ovat samat kuin verkkokäyttöliittymässä.
+ *
+ * @param level tarkkuusaste: warning, note tai limitation
+ * @param title otsikko
+ * @param explanation selitys
+ */
+@Serializable
+data class R1AssessmentItem(
+    val level: String = "note",
+    val title: String = "",
+    val explanation: String = "",
+)
+
+/**
+ * Palvelimen analyysivastaus.
+ *
+ * @param ok onko laskenta onnistunut
+ * @param recordedAt viimeisimmän lukeman ajankohta
+ * @param source mistä lukema otettiin: laite tai projekti
+ * @param assessment analyysin havainnot
+ */
+@Serializable
+data class R1AssessmentResponse(
+    val ok: Boolean = false,
+    @SerialName("recorded_at") val recordedAt: String? = null,
+    val source: String? = null,
+    val assessment: List<R1AssessmentItem> = emptyList(),
+)
+
+/**
+ * Analyysipyynnön runko.
+ *
+ * @param projectId mittausprojekti
+ * @param hardwareId laitteen tunnus
+ */
+@Serializable
+data class AssessRequest(
+    @SerialName("project_id") val projectId: String,
+    @SerialName("hardware_id") val hardwareId: String,
+)
+
 /** Json-instanssi bc-smartapp-yhteyksiin. */
 val supabaseJson: Json = Json {
     ignoreUnknownKeys = true

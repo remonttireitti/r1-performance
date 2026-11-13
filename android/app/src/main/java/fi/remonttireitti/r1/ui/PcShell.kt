@@ -875,13 +875,19 @@ private fun chargeText(state: AppState): String = when {
  * Arvio ja diagnoosi.
  *
  * Samat arviot kuin PC-sovelluksessa: vakavuus, käsinarvot ja mittauksen
- * rajaukset.
+ * rajaukset. Analyysi tulee palvelimelta, jossa lasketaan samaan tapaan kuin
+ * verkkokäyttöliittymässä.
  *
  * @param assessments arviot
+ * @param source arvion lähde (palvelin tai oma pikakartoitus)
  * @param modifier asettelu
  */
 @Composable
-fun DiagnosticsPanel(assessments: List<Assessment>, modifier: Modifier = Modifier) {
+fun DiagnosticsPanel(
+    assessments: List<Assessment>,
+    source: String = "",
+    modifier: Modifier = Modifier,
+) {
     Column(modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -895,6 +901,14 @@ fun DiagnosticsPanel(assessments: List<Assessment>, modifier: Modifier = Modifie
             Spacer(modifier = Modifier.weight(1f))
             Text(
                 "Suuntaa antava · ei valmistajan säätö- tai täyttöohje",
+                style = MaterialTheme.typography.labelSmall,
+                color = R1Colors.HeaderSub,
+            )
+        }
+        if (source.isNotBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                source,
                 style = MaterialTheme.typography.labelSmall,
                 color = R1Colors.HeaderSub,
             )

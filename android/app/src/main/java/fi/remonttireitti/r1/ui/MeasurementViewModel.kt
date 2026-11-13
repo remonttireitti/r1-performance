@@ -25,6 +25,7 @@ import fi.remonttireitti.r1.device.DeviceIdentity
 import fi.remonttireitti.r1.measurement.AirDuct
 import fi.remonttireitti.r1.measurement.Assessment
 import fi.remonttireitti.r1.measurement.AssessmentEngine
+import fi.remonttireitti.r1.measurement.AssessmentLevel
 import fi.remonttireitti.r1.measurement.AssessmentInput
 import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.DeviceType
@@ -228,6 +229,15 @@ data class AppState(
     val assessments: List<Assessment> = emptyList(),
 
     /**
+     * Arvion lähde käyttöliittymää varten.
+     *
+     * Analyysi lasketaan palvelimella samalla koodilla kuin
+     * verkkokäyttöliittymässä. Jos palvelin ei ole tavoitettavissa, näytetään
+     * tabletin oma pikakartoitus ja sanotaan se ääneen.
+     */
+    val assessmentSource: String = "",
+
+    /**
      * Mittauksen luotettavuuden analyysit.
      *
      * Lähestymislämpötilat, energiatasapainon poikkeama ja kylmäaineen
@@ -412,6 +422,21 @@ class MeasurementViewModel(
 
     /** Sydänmentys: pitää laitteen yhteydessä myös ilman mittausta. */
     private var heartbeatJob: Job? = null
+
+    /**
+     * Analyysin haku palvelimelta.
+     *
+     * Analyysi lasketaan palvelimella samalla koodilla kuin
+     * verkkokäyttöliittymässä, jossa on kompressorikatalogi ja kylmäaineen
+     * fyysiset ominaisuudet. Tabletti näyttää saman havainnon kuin raportti.
+     */
+    private var assessmentJob: Job? = null
+
+    /** Palvelimen laskemat havainnot. */
+    private var serverAssessments: List<Assessment> = emptyList()
+
+    /** Palvelimen analyysin virhe, jos sellainen on syntynyt. */
+    private var assessmentError: String? = null
 
     /** Testo Smart -yhteyden tila (viimeisin data ja katkokset). */
     private val testoConnection = TestoConnectionState()
@@ -1030,10 +1055,88 @@ class MeasurementViewModel(
     /** Kopioi historian käyttöliittymän tilaan. */
     private fun publishHistory() {
         val points = engine.history.points()
-        val assessments = AssessmentEngine.evaluate(assessmentInput(), properties)
-        if (_state.value.history != points || _state.value.assessments != assessments) {
-            _state.value = _state.value.copy(history = points, assessments = assessments)
+        val assessments = if (serverAssessments.isNotEmpty()) {
+            serverAssessments
+        } else {
+            // Palvelinta ei ole tavoitettu: näytetään oma pikakartoitus ja
+            // sanotaan se ääneen, ettei tulosta luettaisi täydellisenä analysinä.
+            listOf(
+                Assessment(
+                    level = AssessmentLevel.Limitation,
+                    title = "Analyysi ei ole palvelimelta",
+                    explanation = (assessmentError ?: "Palvelinta ei ole tavoitettu") +
+                        ". Alla on tabletin oma pikakartoitus, ei täydellinen analyysi.",
+                ),
+            ) + AssessmentEngine.evaluate(assessmentInput(), properties)
         }
+        val source = if (serverAssessments.isNotEmpty()) {
+            "Analyysi laskettu palvelimella · sama moottori kuin bc-smartappissa"
+        } else {
+            "Analyysi ei ole saatavilla palvelimelta · näytetään tabletin pikakartoitus"
+        }
+        if (_state.value.history != points ||
+            _state.value.assessments != assessments ||
+            _state.value.assessmentSource != source
+        ) {
+            _state.value = _state.value.copy(
+                history = points,
+                assessments = assessments,
+                assessmentSource = source,
+            )
+        }
+    }
+
+    /**
+     * Hakee analyysin palvelimelta kymmenen sekunnin välein.
+     *
+     * Analyysi lasketaan palvelimella, jotta tabletti, mittausasema ja
+     * verkkokäyttöliittymä näyttävät saman havainnon.
+     */
+    private fun startAssessmentLoop() {
+        assessmentJob?.cancel()
+        assessmentJob = viewModelScope.launch {
+            while (true) {
+                refreshServerAssessment()
+                delay(ASSESSMENT_INTERVAL_MS)
+            }
+        }
+    }
+
+    /**
+     * Hakee projektin analyysin palvelimelta.
+     *
+     * Haku onnistuu vain, kun laite on rekisteröity, käyttäjä on kirjautunut
+     * ja mittausprojekti on valittu. Muuten jätetään nykyinen näkymä ennalleen.
+     */
+    private suspend fun refreshServerAssessment() {
+        val projectId = _state.value.projectId
+        if (projectId.isNullOrBlank()) return
+        val deviceKey = deviceStore.deviceKey()
+        if (deviceKey.isNullOrBlank()) return
+        val token = deviceStore.accessToken() ?: sessionManager.refreshAccessToken()
+        if (token.isNullOrBlank()) return
+
+        supabase.fetchAssessment(token, deviceKey, projectId)
+            .onSuccess { response ->
+                val items = response.assessment.mapNotNull { item ->
+                    if (item.title.isBlank() && item.explanation.isBlank()) return@mapNotNull null
+                    Assessment(
+                        level = when (item.level) {
+                            "warning" -> AssessmentLevel.Warning
+                            "limitation" -> AssessmentLevel.Limitation
+                            else -> AssessmentLevel.Note
+                        },
+                        title = item.title,
+                        explanation = item.explanation,
+                    )
+                }
+                serverAssessments = items
+                assessmentError = null
+                publishHistory()
+            }
+            .onFailure { error ->
+                assessmentError = error.message ?: "Analyysin haku epäonnistui"
+            }
     }
 
     /**
@@ -1707,6 +1810,7 @@ class MeasurementViewModel(
             restoreChannelRoles()
             observeSources()
             startStatusLoop()
+            startAssessmentLoop()
             refreshReports()
             _state.value = _state.value.copy(loading = false)
         }
@@ -1742,5 +1846,8 @@ class MeasurementViewModel(
 
         /** Sydämentyksen väli millisekunteina. */
         private const val HEARTBEAT_INTERVAL_MS = 45_000L
+
+        /** Analyysin haun väli palvelimelta millisekunteina. */
+        private const val ASSESSMENT_INTERVAL_MS = 10_000L
     }
 }
