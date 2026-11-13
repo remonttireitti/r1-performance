@@ -54,13 +54,13 @@ public sealed class Cloud : IDisposable {
     /// </summary>
     private static readonly JsonSerializerOptions Json=new() { DefaultIgnoreCondition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
     public Cloud(HttpMessageHandler? handler=null) { http=handler==null ? new HttpClient() : new HttpClient(handler);http.Timeout=TimeSpan.FromSeconds(20); }
-    public async Task<JsonElement> Request(HttpMethod method,string path,object? body=null,string? token=null,string? deviceKey=null,CancellationToken ct=default) {
+    public async Task<JsonElement> Request(HttpMethod method,string path,object? body=null,string? token=null,string? deviceKey=null,CancellationToken ct=default,bool writeNulls=false) {
         var isIngest=path=="/functions/v1/r1-monitor-ingest";if(isIngest)LastIngestResponse=null;
         using var req=new HttpRequestMessage(method,BaseUrl+path);
         req.Headers.Add("apikey",PublishableKey);
         if(token!=null) req.Headers.Authorization=new("Bearer",token);
         if(deviceKey!=null) {if(!System.Text.RegularExpressions.Regex.IsMatch(deviceKey,"^[a-fA-F0-9]{64}$"))throw new FormatException("Laiteavaimen on oltava 64 heksamerkkiä.");req.Headers.Add("x-device-key",deviceKey);}
-        if(body!=null)req.Content=new StringContent(JsonSerializer.Serialize(body,Json),Encoding.UTF8,"application/json");
+        if(body!=null)req.Content=new StringContent(JsonSerializer.Serialize(body,writeNulls?new JsonSerializerOptions():Json),Encoding.UTF8,"application/json");
         using var res=await http.SendAsync(req,ct);var text=await res.Content.ReadAsStringAsync(ct);
         if(isIngest)LastIngestResponse=new((int)res.StatusCode,text);
         if(!res.IsSuccessStatusCode) {

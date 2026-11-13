@@ -327,7 +327,7 @@ public sealed class CircuitView : FrameworkElement {
             _=>"sähkömittaria ei ole yhteydessä"};
         var lines=new List<(string Text,double Size,Brush Brush,bool Mono,bool Bold)>();
         lines.Add(("SÄHKÖ",11,Muted,false,true));
-        lines.Add((kw==null?"ei mitattu":(source.Estimated?"≈ ":"")+F(kw,2)+" kW",13,kw==null?Muted:Ink,true,true));
+        lines.Add((kw==null?"ei mitattu":F(kw,2)+" kW",13,kw==null?Muted:Ink,true,true));
         lines.Add((sourceText,9.5,Muted,false,false));
         if(source.CurrentA is {} current)lines.Add(("I "+F(current,1)+" A",12,Ink,true,true));
         if(Power!=null)for(var i=1;i<=(threePhase?3:1);i++) {
@@ -338,7 +338,7 @@ public sealed class CircuitView : FrameworkElement {
         // Toisen mittarin virta näytetään erillään, jottei laatikko näytä
         // kahta eri mittarin lukua ikään kuin ne olisivat samasta.
         if(source.OtherCurrentA is {} other)lines.Add(("I "+F(other,1)+" A (Testo)",12,Faint,true,true));
-        if(source.Estimated)lines.Add(("arvio: 3 × vaiheen teho (vaiheet oletettu tasapainossa, ±5 %)",10,Muted,false,false));
+        if(source.Estimated)lines.Add(("1 vaihe / 3-vaihe: tehoa ei kerrottu, tasapaino-oletus on epätarkka",10,Muted,false,false));
         var energy=Power?.Values.GetValueOrDefault("e")/1000;
         if(energy!=null&&energy>0)lines.Add((F(energy,2)+" kWh",11,Muted,true,false));
         if(source.Warning!=null)lines.Add((source.Warning,9.5,High,false,false));

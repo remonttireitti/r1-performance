@@ -44,7 +44,7 @@ public sealed class Station : Notify, IDisposable {
     public string EffectiveFluid=>HasProject?SelectedProjectConfiguration?.Fluid??"":Fluid;
     public Compressor EffectiveCompressor=>HasProject?SelectedProjectConfiguration?.Compressor??new Compressor{Refrigerant=""}:Settings.Compressor;
     public bool EffectiveThreePhase=>IsThreePhase;
-    public string ProjectSettingsSummary=>SelectedProjectConfiguration is {} p ? $"{p.Name} · {p.Fluid} · {(p.SupplyPhase is {} phase ? phase+" vaihetta" : "syöttöä ei ole asetettu webissä")}\nSähkömittari: {(p.ElectricalMeter switch {"esp32"=>"ESP32-mittasalkku (kaikki kolme vaihetta)","testo"=>"Teston pihtiamperimittari (yksi vaihe)",_=>"ei ole asetettu webissä"})}\nKompressori: {(string.IsNullOrWhiteSpace(p.Compressor.Manufacturer)?"ei tietoa projektissa":p.Compressor.Manufacturer+" "+p.Compressor.Model)} · tyyppi {CompressorTypes.Label(p.Compressor.Type)}\nPyyhkäisytilavuus: {(p.Compressor.DisplacementM3h is {} displacement ? displacement.ToString("0.###",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" m³/h" : "ei tietoa projektissa")}\nPiiri: {p.Nodes.Count} komponenttia · asetusten lähde bc-smartapp" : HasProject?"Projektin asetuksia ladataan. Paikallisia arvoja ei käytetä projektin sijasta.":"Ei valittua projektia. Alla olevat paikalliset vara-asetukset ovat käytössä.";
+    public string ProjectSettingsSummary=>SelectedProjectConfiguration is {} p ? $"{p.Name} · {p.Fluid} · {(p.SupplyPhase is {} phase ? phase+" vaihetta" : "syöttöä ei ole asetettu webissä")}\nSähkömittari: {p.ElectricalMeterLabel}{(string.IsNullOrWhiteSpace(p.ElectricalMeterHost)?"":" · "+p.ElectricalMeterHost)}\nKompressori: {(string.IsNullOrWhiteSpace(p.Compressor.Manufacturer)?"ei tietoa projektissa":p.Compressor.Manufacturer+" "+p.Compressor.Model)} · tyyppi {CompressorTypes.Label(p.Compressor.Type)}\nPyyhkäisytilavuus: {(p.Compressor.DisplacementM3h is {} displacement ? displacement.ToString("0.###",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" m³/h" : "ei tietoa projektissa")}\nPiiri: {p.Nodes.Count} komponenttia · syöttövaihe webistä, mittari PC:stä" : HasProject?"Projektin asetuksia ladataan. Paikallisia arvoja ei käytetä projektin sijasta.":"Ei valittua projektia. Alla olevat paikalliset vara-asetukset ovat käytössä.";
     public string SchematicSummary=>SelectedProjectConfiguration is {} p ? p.Name+" · "+p.Fluid : "Paikallinen mittaus · "+Fluid;
     /// <summary>Antureiden luotettavuus: Testo-lämpötiloilla tulos on yli 80 %.</summary>
     public bool HasReliabilityNotice=>Reliability.TestoTemperatureConnected(DisplayReading);
@@ -52,7 +52,7 @@ public sealed class Station : Notify, IDisposable {
     /// Mitataanko lämmitystoimintoa. ILP:ssä (ilmalämpöpumppu) lämmityksessä
     /// lämpöteho mitataan lauhduttimen puolelta.
     private bool heatingMode;
-    public bool CanSelectHeatingMode=>SelectedProjectConfiguration?.Equipment=="air_to_water_hp";
+    public bool CanSelectHeatingMode=>SelectedProjectConfiguration?.AllowsHeatingMode==true;
     public bool HeatingMode{get=>CanSelectHeatingMode&&heatingMode;set=>Set(ref heatingMode,CanSelectHeatingMode&&value);}
     /// Mitataanko kylmäaineen korkeapaine tässä mittauksessa.
     /// Mittausprofiili voi jättää korkeapaineen pois, vaikka projekti
@@ -177,7 +177,7 @@ public sealed class Station : Notify, IDisposable {
         Refresh();
     }
     private readonly TestoClient testo=new();private readonly Cloud cloud=new();private readonly Measurement engine=new();private readonly ShellyClient shellyClient=new();
-    private readonly CancellationTokenSource life=new();private CancellationTokenSource? scan;
+    private readonly CancellationTokenSource life=new();private CancellationTokenSource? scan;private CancellationTokenSource? shellyScan;
     private UdpClient? udp;private readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(500)};
     /// <summary>
     /// Mittausprojektin automaattinen haku.
@@ -299,7 +299,7 @@ public sealed class Station : Notify, IDisposable {
     public string AppVersion=>Measurement.AppVersion;
     /// <summary>Otsikon versiolinja: yksi totuus versionumerosta.</summary>
     public string VersionCaption=>"MITTAUSASEMA / "+Measurement.AppVersion;
-    public string TestoChip=>"Testo "+(lastTesto is {} t&&DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15)?"●":"○");public string PowerChip=>(ShellySelected?"Shelly":"ESP32")+" "+(MeterFresh?"●":"○");public string CloudChip=>"Pilvi "+(secrets.UserRemoved||!IsPaired?"○":CloudStatus.Contains("epäonnistui")?"!":"●");
+    public string TestoChip=>"Testo "+(lastTesto is {} t&&DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15)?"●":"○");public string PowerChip=>(UseShelly?"Shelly":EffectiveElectricalMeter=="testo"?"Testo-sähkö":UseEsp32?"ESP32":"Sähkö")+" "+((UseShelly?ShellyFresh:UseEsp32?PowerFresh:lastTesto is {} t&&DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15))?"●":"○");public string CloudChip=>"Pilvi "+(secrets.UserRemoved||!IsPaired?"○":CloudStatus.Contains("epäonnistui")?"!":"●");
     public ObservableCollection<SensorRow> Rows {get;}=new();
     public ObservableCollection<string> FoundHosts {get;}=new();
     public ObservableCollection<Project> Projects {get;}=new();
@@ -349,12 +349,28 @@ public sealed class Station : Notify, IDisposable {
     public bool IsThreePhase=>EffectiveSupplyPhase==3;
     /// <summary>Onko syöttövaihe asetettu (projektissa tai PC:n valinnassa).</summary>
     public bool HasSupplyPhase=>SelectedProjectConfiguration?.SupplyPhase!=null || Settings.SupplyPhase!=null;
-    /// <summary>Projektin sähkömittari: "esp32", "testo" tai null.</summary>
+    /// <summary>Projektin sähkömittari: "esp32", "testo", "shelly_pro_3em" tai null.</summary>
     public string? EffectiveElectricalMeter=>SelectedProjectConfiguration?.ElectricalMeter;
+    /// <summary>PC lukee ESP32-mittasalkkua, kun se on valittu tai projektia ei ole.</summary>
+    private bool UseEsp32=>EffectiveElectricalMeter=="esp32"||(!HasProject&&EffectiveElectricalMeter==null);
+    /// <summary>PC lukee Shelly Pro 3EM:ää, kun se on valittu ja osoite on annettu.</summary>
+    private bool UseShelly=>EffectiveElectricalMeter=="shelly_pro_3em"&&!string.IsNullOrWhiteSpace(ShellyHost);
     /// <summary>Sähkömittarin kuvaus käyttöliittymää varten.</summary>
     public string ElectricalMeterLabel=>SelectedProjectConfiguration is {} project
         ? project.ElectricalMeter==null ? "mittaria ei ole asetettu projektissa" : project.ElectricalMeterLabel+" (projektista)"
         : "mittaria ei ole asetettu";
+    public string[] MeterChoices=>ProjectConfiguration.ElectricalMeterChoices.Select(c=>c.Label).ToArray();
+    private string electricalMeterChoice="Ei mittaria";
+    private string shellyHostDraft="";
+    private bool meterDraftDirty;
+    private string? meterDraftProjectId;
+    public string ElectricalMeterChoice{get=>electricalMeterChoice;set{if(Set(ref electricalMeterChoice,string.IsNullOrWhiteSpace(value)?"Ei mittaria":value)){meterDraftDirty=true;Changed(nameof(ShellyHostEditorVisible));}}}
+    public string ShellyHostDraft{get=>shellyHostDraft;set{if(Set(ref shellyHostDraft,value??""))meterDraftDirty=true;}}
+    public bool ShellyHostEditorVisible=>ProjectConfiguration.ElectricalMeterCode(ElectricalMeterChoice)=="shelly_pro_3em";
+    public ObservableCollection<string> FoundShellyHosts {get;}=new();
+    public string ShellyScanStatus {get;private set;}="";
+    public bool ElectricalPhaseEstimate=>DisplayReading?.payload.GetValueOrDefault("_status_electrical_phase_estimate")==1;
+    public string ElectricalPhaseNote=>ElectricalPhaseEstimate?Measurement.PhaseEstimateNote:"";
     /// <summary>Syöttövaiheen kuvaus käyttöliittymää varten.</summary>
     public string SupplyPhaseLabel=>SelectedProjectConfiguration?.SupplyPhase!=null
         ? $"{SelectedProjectConfiguration!.SupplyPhase} vaihetta (projektista)"
@@ -414,17 +430,15 @@ public sealed class Station : Notify, IDisposable {
     private bool PowerFresh=>lastPower is {} p && DateTimeOffset.UtcNow-p<TimeSpan.FromSeconds(15);
     /// <summary>Shellyn osoite projektista (null, jos mittaria ei ole valittu).</summary>
     public string? ShellyHost=>SelectedProjectConfiguration?.ElectricalMeterHost;
-    /// <summary>Käytössä oleva Shelly Pro 3EM -mittari.</summary>
-    private bool ShellySelected=>EffectiveElectricalMeter=="shelly_pro_3em"&&!string.IsNullOrWhiteSpace(ShellyHost);
     /// <summary>Onko Shellylta tuore lukema.</summary>
     private bool ShellyFresh=>lastShelly is {} s&&DateTimeOffset.UtcNow-s<TimeSpan.FromSeconds(15);
-    /// <summary>Mittarin lukemat: Shelly valitseessa se, muuten ESP32-mittasalkku.</summary>
-    private PowerData? EffectivePower=>ShellySelected?(ShellyFresh?shelly?.ToPowerData():null):(PowerFresh?power:null);
+    /// <summary>Mittarin lukemat valitun mittarin mukaan. Testo ei käytä ESP32-pakettia.</summary>
+    private PowerData? EffectivePower=>UseShelly?(ShellyFresh?shelly?.ToPowerData():null):UseEsp32?(PowerFresh?power:null):null;
     /// <summary>Onko käytössä olevalta sähkömittarilta tuore lukema.</summary>
-    private bool MeterFresh=>ShellySelected?ShellyFresh:PowerFresh;
+    private bool MeterFresh=>UseShelly?ShellyFresh:UseEsp32&&PowerFresh;
     public string PowerStatus=>MeterFresh ? (MeterHasElectricalReading ? "Yhdistetty · "+(!HasSupplyPhase ? "syöttövaihetta ei ole asetettu" : IsThreePhase ? "3 vaihetta" : "L1") : "Yhdistetty · mittari lukee 0 A") : "Ei tuoretta mittausta";
     private string powerError="";
-    public string PowerDetail=>shellyError!="" ? shellyError! : powerError!="" ? powerError : MeterFresh ? (MeterHasElectricalReading ? $"Lähde {(ShellySelected?(ShellyHost??"ei osoitetta"):(powerRemote??"ei lähdettä"))} · {Format(EffectivePower?.EffectiveKw(EffectiveThreePhase))} kW" : "Mittari lukee 0 A: laite on todennäköisesti pois päältä tai mittari ei ole asennettu mittaamaan. Syötä sähköteho käsin.") : ShellySelected?"Odotetaan Shelly Pro 3EM:n HTTP-vastausta":"Odotetaan ESP32:n broadcast-lähetystä";
+    public string PowerDetail=>(UseShelly&&shellyError!="" ? shellyError! : !UseShelly&&powerError!="" ? powerError : MeterFresh ? (MeterHasElectricalReading ? $"Lähde {(UseShelly?(ShellyHost??"ei osoitetta"):(powerRemote??"ei lähdettä"))} · {Format(EffectivePower?.EffectiveKw(EffectiveThreePhase&&!ElectricalPhaseEstimate))} kW" : "Mittari lukee 0 A: laite on todennäköisesti pois päältä tai mittari ei ole asennettu mittaamaan. Syötä sähköteho käsin.") : UseShelly?"Odotetaan Shelly Pro 3EM:n HTTP-vastausta":EffectiveElectricalMeter=="testo"?"Odotetaan Teston pihtiamperimittaria":"Odotetaan ESP32:n broadcast-lähetystä")+(ElectricalPhaseEstimate?" · "+Measurement.PhaseEstimateNote:"");
     private string cloudStatus="Paritus puuttuu";public string CloudStatus {get=>cloudStatus;private set=>Set(ref cloudStatus,value);}
     private string cloudDetail="Kirjaudu tai syötä PC:n oma laiteavain";public string CloudDetail {get=>cloudDetail;private set=>Set(ref cloudDetail,value);}
     private string message="Valitse lämpötila-antureiden roolit ennen tulosten tulkintaa.";public string Message {get=>message;set=>Set(ref message,value);}
@@ -498,7 +512,7 @@ public sealed class Station : Notify, IDisposable {
         while(!life.IsCancellationRequested) {
             var pollClock=System.Diagnostics.Stopwatch.StartNew();
             try {
-                var host=ShellyHost;
+                var host=UseShelly?ShellyHost:null;
                 if(!string.IsNullOrWhiteSpace(host)) {
                     var data=await shellyClient.Read(host,life.Token);
                     if(host!=ShellyHost)continue;
@@ -553,7 +567,7 @@ public sealed class Station : Notify, IDisposable {
         var now=DateTimeOffset.UtcNow;
         if(!diagnostics && !refreshingSession && HasUser && (lastSessionCheck==null || now-lastSessionCheck>TimeSpan.FromMinutes(1)))_ = RestoreSession();
         foreach(var r in Rows){r.Link.Expire(now);r.Refresh();}
-        Current=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)),ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter);Current.payload["_status_electrical_enabled"]=ElectricalEnabled?1:0;analysisReading=Current;
+        Current=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)),ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter);analysisReading=Current;
         var manual=ActiveManualInputs.ToArray();var manualCalculated=ActiveManualCalculated.ToArray();
         // Käsinarvot koskevat vain analyysiä. Lähetettava näyte (Current) pidetään
         // puhtaana, jotta käsinarvo ei päätyisi anturimittauksena pilveen.
@@ -562,6 +576,8 @@ public sealed class Station : Notify, IDisposable {
         var projectManual=ProjectManualInputs(now);projectInputs=projectManual;
         if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)).Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&MeterFresh&&(!HasProject||SupplyPhase!=null)?EffectivePower:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter);
         if(manualCalculated.Length>0)ManualCalculated.Apply(analysisReading,manualCalculated.ToDictionary(m=>m.Key,m=>m.Value));
+        if(HasProject&&string.IsNullOrEmpty(EffectiveElectricalMeter))Measurement.HideElectricalCard(Current.payload);
+        else Current.payload["_status_electrical_enabled"]=ElectricalEnabled?1:0;
         Hint=partial;Refresh();
         if(RecordingActive&&LiveMeasurementPolicy.CanCapture(paused,diagnostics,HasFreshSource && ProjectReady) && sampleCadence.IsDue(sampleClock.Elapsed)) {
             try {
@@ -874,6 +890,41 @@ public sealed class Station : Notify, IDisposable {
         } finally {assessing=false;Refresh();}
     }
 
+    private void ApplyMeterDraft(ProjectConfiguration configuration) {
+        if(meterDraftDirty&&meterDraftProjectId==configuration.Id)return;
+        electricalMeterChoice=ProjectConfiguration.ElectricalMeterChoiceLabel(configuration.ElectricalMeter);
+        shellyHostDraft=configuration.ElectricalMeterHost??"";
+        meterDraftDirty=false;meterDraftProjectId=configuration.Id;
+        Changed(nameof(ElectricalMeterChoice));Changed(nameof(ShellyHostDraft));Changed(nameof(ShellyHostEditorVisible));
+    }
+    /// <summary>Kirjoittaa mittarin ja Shellyn osoitteen projektiin. Syöttövaihetta ei muuteta.</summary>
+    public async Task SaveElectricalMeter() {
+        var project=ChosenMeasurement;
+        if(project==null){Message="Valitse projekti ennen sähkömittarin tallennusta.";Refresh();return;}
+        var meter=ProjectConfiguration.ElectricalMeterCode(ElectricalMeterChoice);
+        string? host=null;
+        if(meter=="shelly_pro_3em"){try{host=ShellyClient.ValidateHost(ShellyHostDraft);}catch(Exception e){Message=e.Message;Refresh();return;}}
+        try {
+            var token=await AccessToken();
+            await cloud.Request(HttpMethod.Patch,"/rest/v1/r1_projects?id=eq."+Uri.EscapeDataString(project.Id),new Dictionary<string,string?>{["electrical_meter"]=meter,["electrical_meter_host"]=host},token,ct:life.Token,writeNulls:true);
+            meterDraftDirty=false;Message="Sähkömittari tallennettu projektiin.";
+            await LoadProjectConfiguration(project.Id);
+        }catch(Exception e){Message="Sähkömittarin tallennus epäonnistui: "+e.Message;Refresh();}
+    }
+    /// <summary>Etsii Shelly Pro 3EM:n valitusta lähiverkosta.</summary>
+    public async Task ScanShelly() {
+        shellyScan?.Cancel();shellyScan=CancellationTokenSource.CreateLinkedTokenSource(life.Token);
+        var prefix=subnet;FoundShellyHosts.Clear();ShellyScanStatus="Haetaan Shelly Pro 3EM verkosta "+prefix+".0/24…";Refresh();
+        try {
+            var found=await shellyClient.Scan(prefix,shellyScan.Token);
+            FoundShellyHosts.Clear();foreach(var host in found)FoundShellyHosts.Add(host);
+            if(found.Length==1)ShellyHostDraft=found[0];
+            ShellyScanStatus=found.Length==0?"Shellyä ei löytynyt. Kirjoita IP-osoite käsin.":"Löytyi "+found.Length+" Shellyä.";
+        }catch(OperationCanceledException){ShellyScanStatus="Haku peruttiin.";}
+        catch(Exception e){ShellyScanStatus=e.Message;}
+        Refresh();
+    }
+    public void ChooseShellyHost(string? host){if(!string.IsNullOrWhiteSpace(host))ShellyHostDraft=host;}
     private async Task LoadProjectConfiguration(string id) {
         try {
             var token=await AccessToken();var rows=await cloud.Request(HttpMethod.Get,"/rest/v1/r1_projects?select=*&id=eq."+Uri.EscapeDataString(id)+"&limit=1",token:token,ct:life.Token);
@@ -881,7 +932,7 @@ public sealed class Station : Notify, IDisposable {
             if(!HasUser||ChosenMeasurement?.Id!=id)return;
             var configuration=ProjectConfiguration.Parse(rows[0]);
             await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;sampleCadence.Reset();Refresh();
+            SelectedProjectConfiguration=configuration;ApplyMeterDraft(configuration);sampleCadence.Reset();Refresh();
         }catch(Exception e){OpenMeasurementStatus="Projektin asetuksia ei voitu lukea: "+e.Message;Message=OpenMeasurementStatus;Refresh();}
     }
 
@@ -965,5 +1016,5 @@ public sealed class Station : Notify, IDisposable {
         foreach(var x in new[]{c.MassFlowCoefficients,c.PowerCoefficients,c.CapacityCoefficients})if(x!=null && (x.Length!=10 || x.Any(v=>!double.IsFinite(v))))throw new FormatException("EN12900-sarjassa on oltava 10 äärellistä kerrointa.");
         Settings.Compressor=c;Settings.Fluid=c.Refrigerant;Save();Refresh();Message="Kompressorin tiedot tuotiin. Tarkista valmistajan mittausalue ja yksiköt.";
     }
-    public void Dispose() {life.Cancel();timer.Stop();scan?.Cancel();udp?.Dispose();testo.Dispose();cloud.Dispose();life.Dispose();}
+    public void Dispose() {life.Cancel();timer.Stop();scan?.Cancel();shellyScan?.Cancel();udp?.Dispose();testo.Dispose();shellyClient.Dispose();cloud.Dispose();life.Dispose();}
 }

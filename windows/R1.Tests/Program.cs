@@ -23,19 +23,15 @@ Test("Stale link, dropout only once and reconnect",()=>{var l=new Link();l.Obser
 Test("Invalid packet cannot fabricate zero power",()=>{try{PowerData.Parse("{\"hello\":1}");throw new Exception("accepted unrelated packet");}catch(FormatException){}});
 var power=PowerData.Parse("{\"tp\":3,\"p1\":1,\"p2\":1,\"p3\":1,\"u1\":230}");
 Test("1 phase / 3 phase",()=>{Near(power.EffectiveKw(true),3);Near(power.EffectiveKw(false),1);});
-Test("3 phase line voltage 400 V uses sqrt(3)",()=>{
-    var v=new Dictionary<string,double?> {["ElectricalCurrent"]=6.1,["ElectricalVoltage"]=400};
-    Near(Measurement.TestoPowerKw(v,null,true),3.5922734,.0001);
-    Near(Measurement.TestoPowerKw(v,null,false),2.074,.001);
-});
-Test("3 phase phase voltage 230 V uses the phase count",()=>{
-    var v=new Dictionary<string,double?> {["ElectricalCurrent"]=6.1,["ElectricalVoltage"]=230};
-    Near(Measurement.TestoPowerKw(v,null,true),3.57765,.0001);
-});
-Test("measured phase power is tripled in 3 phase",()=>{
-    var v=new Dictionary<string,double?> {["ElectricalPower"]=1000};
-    Near(Measurement.TestoPowerKw(v,null,true),3);
-    Near(Measurement.TestoPowerKw(v,null,false),1);
+Test("Clamp power stays one phase and is not multiplied",()=>{
+    var line=new Dictionary<string,double?> {["ElectricalCurrent"]=6.1,["ElectricalVoltage"]=400};
+    Near(Measurement.TestoPowerKw(line,null,true),2.074,.001);
+    Near(Measurement.TestoPowerKw(line,null,false),2.074,.001);
+    var phase=new Dictionary<string,double?> {["ElectricalCurrent"]=6.1,["ElectricalVoltage"]=230};
+    Near(Measurement.TestoPowerKw(phase,null,true),1.19255,.001);
+    var measured=new Dictionary<string,double?> {["ElectricalPower"]=1000};
+    Near(Measurement.TestoPowerKw(measured,null,true),1);
+    Near(Measurement.TestoPowerKw(measured,null,false),1);
 });
 var engine=new Measurement();
 var input=data.Channels.Select(c=>new Input(c,c.DefaultRole,true)).ToArray();
@@ -227,10 +223,10 @@ Test("Käsilaskettu arvo ohittaa lasketun arvon analyysissa eikä lähde lähete
     Assert(ManualCalculated.IsKnown("cop") && ManualCalculated.IsKnown("cooling_capacity_kw"));
     Assert(!ManualCalculated.IsKnown("p_low_barg"));
 });
-Test("Teston yhden vaiheen mittaus on 3-vaiheessa arvio kolminkertaisena",()=>{
+Test("Teston yhden vaiheen mittaus pysyy vaiheen watteina myös 3-vaiheessa",()=>{
     var values=new Dictionary<string,double?>{["ElectricalPower"]=2500.0};
     Near(Measurement.TestoPowerKw(values,null,false)!.Value,2.5);
-    Near(Measurement.TestoPowerKw(values,null,true)!.Value,7.5);
+    Near(Measurement.TestoPowerKw(values,null,true)!.Value,2.5);
     // Ilman omaa tehokanavaa teho lasketaan vaiheen arvoista: P = U * I * cos fi.
     var current=new Dictionary<string,double?>{["ElectricalCurrent"]=10.0,["ElectricalVoltage"]=230.0,["ElectricalPowerFactor"]=0.9};
     Near(Measurement.TestoPowerKw(current,null,false)!.Value,2.07);
@@ -242,10 +238,11 @@ Test("Teston yhden vaiheen mittaus on 3-vaiheessa arvio kolminkertaisena",()=>{
 Test("Projektin sähkömittari määrää tehon lähteen ja arvio-lipun",()=>{
     var pzem=PowerData.Parse("{\"tp\":3,\"u1\":230,\"pf1\":0.9}");
     var testo=new Input(new Channel("t","T770","Power","1",Kind.Power,2500,"W"),"ElectricalPower",true);
-    // Testo mittaa yhden vaiheen: 3-vaiheessa kokonaisteho on arvio.
+    // Testo mittaa yhden vaiheen: tehoa ei kerrota, arvio-lippu kertoo sen webille.
     var withTesto=engine.Build("PC-T",new[]{testo},pzem,true,"R410A",new(),time,out _,electricalMeter:"testo");
-    Near(withTesto.payload["electrical_power_w"],7500);
+    Near(withTesto.payload["electrical_power_w"],2500);
     Near(withTesto.payload["_status_electrical_phase_estimate"],1);
+    Assert(!withTesto.payload.ContainsKey("electrical_total_current_a"),"pihti ei lähetä kokonaisvirtaa");
     // ESP32 mittaa kaikki vaiheet: tulos on tarkka eikä arvio-lippua laiteta.
     var withEsp32=engine.Build("PC-T",new[]{testo},pzem,true,"R410A",new(),time,out _,electricalMeter:"esp32");
     Near(withEsp32.payload["electrical_power_w"],3000);
@@ -294,9 +291,60 @@ Test("Shelly on sähkön päälähde ja sen vaiheet julkaistaan",()=>{
     Near(reading.payload["electrical_l1_voltage_v"],236.1);
     Near(reading.payload["electrical_l3_power_w"],715.4);
     Near(reading.payload["electrical_total_current_a"],11.086);
+    Assert(!reading.payload.ContainsKey("_status_electrical_phase_estimate"),"2-3 vaihetta ei ole arvio");
+    Near(reading.payload["electrical_l1_power_factor"],1);
     var source=R1ElectricalSource.Resolve("shelly_pro_3em",2617.7,false,null,data.ToPowerData(),true,4);
     Assert(source.Meter=="shelly_pro_3em","Shelly on lähde");
     Near(source.CurrentA!.Value,11.086);
+});
+Test("Yksi Shelly-vaihe 3-vaiheprojektissa lähetetään kertomatta",()=>{
+    var data=ShellyData.Parse("{\"a_current\":4.029,\"a_voltage\":236.1,\"a_act_power\":951.2,\"a_pf\":1,\"b_current\":0.02,\"b_voltage\":236.2,\"b_act_power\":0,\"b_pf\":1,\"c_current\":0,\"c_voltage\":236.4,\"c_act_power\":0,\"c_pf\":1,\"total_current\":4.049,\"total_act_power\":951.2}");
+    var reading=engine.Build("PC-S",new Input[0],data.ToPowerData(),true,"R410A",new(),time,out _,electricalMeter:"shelly_pro_3em");
+    Near(reading.payload["electrical_power_w"],951.2);
+    Near(reading.payload["electrical_current_a"],4.029);
+    Near(reading.payload["electrical_l1_voltage_v"],236.1);
+    Near(reading.payload["_status_electrical_phase_estimate"],1);
+    Near(reading.payload["_status_electrical_connected"],1);
+    Assert(!reading.payload.ContainsKey("electrical_total_current_a"),"yhtä vaihetta ei lähetetä kokonaisvirtana");
+});
+Test("Shellyn nollalukema lukitsee avaimella eikä arvioi vaihetta",()=>{
+    var data=ShellyData.Parse("{\"a_current\":0,\"a_voltage\":230,\"a_act_power\":0,\"a_pf\":1,\"b_current\":0,\"b_voltage\":230,\"b_act_power\":0,\"b_pf\":1,\"c_current\":0,\"c_voltage\":230,\"c_act_power\":0,\"c_pf\":1,\"total_current\":0,\"total_act_power\":0}");
+    var reading=engine.Build("PC-S",new Input[0],data.ToPowerData(),true,"R410A",new(),time,out _,electricalMeter:"shelly_pro_3em");
+    Near(reading.payload["electrical_power_w"],0);
+    Near(reading.payload["electrical_total_current_a"],0);
+    Near(reading.payload["_status_electrical_connected"],1);
+    Assert(!reading.payload.ContainsKey("_status_electrical_phase_estimate"),"nolla ei ole yhden vaiheen arvio");
+});
+Test("Ei mittaria piilottaa sähkökortin ja poistaa mittausavaimet",()=>{
+    var reading=engine.Build("PC-H",new Input[0],PowerData.Parse("{\"tp\":1,\"p1\":1}"),false,"R410A",new(),time,out _);
+    Measurement.HideElectricalCard(reading.payload);
+    Near(reading.payload["_status_electrical_enabled"],0);
+    Near(reading.payload["_status_electrical_connected"],0);
+    Assert(!reading.payload.Keys.Any(k=>k.StartsWith("electrical_")),"mittausavaimet puuttuvat");
+});
+Test("Lämmitystila vain ilmalämpöpumpulla",()=>{
+    using var ilp=JsonDocument.Parse("{\"equipment_type\":\"air_to_water_hp\"}");
+    using var split=JsonDocument.Parse("{\"equipment_type\":\"air_to_air_hp\"}");
+    using var mlp=JsonDocument.Parse("{\"equipment_type\":\"ground_source_hp\"}");
+    Assert(ProjectConfiguration.Parse(ilp.RootElement).AllowsHeatingMode);
+    Assert(!ProjectConfiguration.Parse(split.RootElement).AllowsHeatingMode);
+    Assert(!ProjectConfiguration.Parse(mlp.RootElement).AllowsHeatingMode);
+});
+Test("PC kirjoittaa mittarin ja tyhjentää osoitteen nullina",()=>{
+    Assert(ProjectConfiguration.ElectricalMeterCode("Shelly Pro 3EM")=="shelly_pro_3em");
+    Assert(ProjectConfiguration.ElectricalMeterCode("Ei mittaria")==null);
+    Assert(ShellyClient.StatusUrl("192.168.50.61")=="http://192.168.50.61/rpc/EM.GetStatus?id=0");
+    using var cloud=new Cloud(new StubHandler(req=>{
+        Assert(req.Method==HttpMethod.Patch);
+        Assert(req.RequestUri!.AbsolutePath=="/rest/v1/r1_projects");
+        Assert(req.RequestUri.Query.Contains("id=eq.p1"));
+        var body=req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+        using var json=JsonDocument.Parse(body);
+        Assert(json.RootElement.GetProperty("electrical_meter").ValueKind==JsonValueKind.Null);
+        Assert(json.RootElement.GetProperty("electrical_meter_host").ValueKind==JsonValueKind.Null);
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent("{}")});
+    }));
+    cloud.Request(HttpMethod.Patch,"/rest/v1/r1_projects?id=eq.p1",new Dictionary<string,string?>{["electrical_meter"]=null,["electrical_meter_host"]=null},token:"saved-test-session",writeNulls:true).GetAwaiter().GetResult();
 });
 Test("Mittarin nolla ei estä käsinsyötettyä sähkötehoa",()=>{
     // Laite on pois päältä: mittari lukee 0 A, joten käsinsyötetty teho

@@ -341,6 +341,9 @@ public partial class MainWindow : Window {
     private async void ScanNetwork(object sender,RoutedEventArgs e)=>await Guard(station.Scan);
     private void CancelScan(object sender,RoutedEventArgs e)=>station.CancelScan();
     private void ChooseHost(object sender,SelectionChangedEventArgs e) {if(sender is ListBox {SelectedItem:string host}){station.Host=host;ConnectHost(sender,e);}}
+    private async void SaveElectricalMeterClick(object sender,RoutedEventArgs e)=>await Guard(station.SaveElectricalMeter);
+    private async void ScanShellyClick(object sender,RoutedEventArgs e)=>await Guard(station.ScanShelly);
+    private void ChooseShellyHost(object sender,SelectionChangedEventArgs e){if(sender is ListBox {SelectedItem:string host})station.ChooseShellyHost(host);}
     /// <summary>
     /// Avaa kirjautumisikkunan Asetukset-näkymän napista.
     ///
