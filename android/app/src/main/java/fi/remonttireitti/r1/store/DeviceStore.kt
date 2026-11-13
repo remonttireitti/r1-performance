@@ -39,6 +39,7 @@ class DeviceStore(private val context: Context) : SessionStore {
     private val emailKey = stringPreferencesKey(SessionKeys.EMAIL)
     private val testoHostKey = stringPreferencesKey(SessionKeys.TESTO_HOST)
     private val lastTestoHostKey = stringPreferencesKey(SessionKeys.LAST_TESTO_HOST)
+    private val themeModeKey = stringPreferencesKey("theme_mode")
 
     /** Onko käyttäjä kirjautunut. */
     val isLoggedIn: Flow<Boolean> = context.deviceDataStore.data
@@ -52,6 +53,24 @@ class DeviceStore(private val context: Context) : SessionStore {
 
     /** Aktiivisen projektin id bc-smartappissa. */
     val activeProjectId: Flow<String?> = context.deviceDataStore.data.map { it[projectIdKey] }
+
+    /**
+     * Tallennettu teeman valinta.
+     *
+     * Tyhjä arvo tulkitaan vaaleana teemana.
+     */
+    val themeMode: Flow<String> = context.deviceDataStore.data.map { it[themeModeKey].orEmpty() }
+
+    /**
+     * Tallentaa teeman valinnan.
+     *
+     * @param mode teeman nimi (`LIGHT` tai `DARK`)
+     */
+    suspend fun setThemeMode(mode: String) {
+        context.deviceDataStore.edit { prefs ->
+            prefs[themeModeKey] = mode
+        }
+    }
 
     /** Tallentaa kirjautumistiedot. */
     suspend fun saveAuth(email: String, response: SupabaseAuthResponse) {

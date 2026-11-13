@@ -194,6 +194,7 @@ private fun TrendCanvas(group: TrendGroup) {
     val textMeasurer = rememberTextMeasurer()
     val axisStyle = MaterialTheme.typography.labelSmall.copy(color = R1Colors.TextSubtle)
     val timeStyle = MaterialTheme.typography.labelSmall.copy(color = R1Colors.TextSubtle)
+    val gridColor = R1Colors.Border
 
     val points = group.allPoints()
     val scale = TrendScale.of(points.map { it.value })
@@ -220,7 +221,7 @@ private fun TrendCanvas(group: TrendGroup) {
         for (index in 0..TrendScale.GRIDLINES) {
             val y = plotTop + (plotBottom - plotTop) * index / TrendScale.GRIDLINES
             drawLine(
-                color = R1Colors.Border,
+                color = gridColor,
                 start = Offset(plotLeft, y),
                 end = Offset(plotRight, y),
                 strokeWidth = 1f,

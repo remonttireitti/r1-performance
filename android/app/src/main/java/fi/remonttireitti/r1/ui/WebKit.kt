@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,13 +26,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import fi.remonttireitti.r1.ui.theme.R1Colors
+import kotlin.math.floor
 
 /**
  * Yhteiset käyttöliittymäelementit bc-smartappin verkkokäyttöliittymän mukaan.
@@ -46,7 +49,10 @@ import fi.remonttireitti.r1.ui.theme.R1Colors
 val WebCardShape = RoundedCornerShape(18.dp)
 
 /**
- * Verkkokäyttöliittymän kortti: valkoinen pinta, ohut ääriviiva ja hienovarainen varjo.
+ * Verkkokäyttöliittymän kortti: vaalea pinta, näkyvä ääriviiva ja hienovarainen varjo.
+ *
+ * Tausta on tummempi kuin kortti ja kortissa on selkeä reunaviiva, joten
+ * kortit erottuvat toisistaan myös kirkkaassa valossa.
  *
  * @param modifier sijainti ja koko
  * @param padding sisällön sisäinen marginaali
@@ -61,12 +67,56 @@ fun WebCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .shadow(3.dp, WebCardShape, clip = false)
             .clip(WebCardShape)
-            .background(Brush.verticalGradient(listOf(R1Colors.BgSurface, R1Colors.BgMuted)))
+            .background(R1Colors.BgSurface)
             .border(1.dp, R1Colors.Border, WebCardShape)
             .padding(padding),
         content = content,
     )
+}
+
+/**
+ * Mukautuva ruudukko.
+ *
+ * Sarakkeiden määrä määräytyy käytettävissä olevan leveyden mukaan, joten
+ * sisältö täyttää tilan systemaattisesti: kapealla puhelimella yksi sarake,
+ * tabletilla kolme ja leveällä näytöllä enemmän. Näin kortit eivät jää
+ * harvoiksi eivätkä lue liian tiukasti.
+ *
+ * @param items näytettävät kohteet
+ * @param minColumnWidth yhden sarakkeen vähimmäisleveys
+ * @param gap rivien ja sarakkeiden väli
+ * @param content yhden kohteen sisältö
+ */
+@Composable
+fun <T> WebResponsiveGrid(
+    items: List<T>,
+    minColumnWidth: Dp,
+    gap: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable (T) -> Unit,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val widthColumns = floor((maxWidth + gap) / (minColumnWidth + gap)).toInt().coerceAtLeast(1)
+        // Tyhjät solut näyttävät epätasaisilta, joten sarakkeita ei ole
+        // enempää kuin kohteita on.
+        val columns = minOf(widthColumns, items.size.coerceAtLeast(1))
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            items.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { item ->
+                        Box(modifier = Modifier.weight(1f)) { content(item) }
+                    }
+                    // Viimeisen rivin tyhjät solut täytetään, jotta rivin
+                    // kortit eivät veny päätä leveiksi.
+                    repeat(columns - row.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**

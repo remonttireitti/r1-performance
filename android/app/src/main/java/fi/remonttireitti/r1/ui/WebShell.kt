@@ -6,16 +6,24 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,17 +53,24 @@ import fi.remonttireitti.r1.ui.theme.R1Colors
 /**
  * Yläreuna: brändi, mittausprojekti, tilan pillerit ja tallennuksen kytkin.
  *
+ * Projektin nimi toimii itse valintana, joten sama tieto ei näy kahdessa
+ * paikassa. Tilan pillerit rikkovat seuraavalle riville, joten ne eivät
+ * karkaa ruudulta kapealla näytöllä.
+ *
  * @param state sovelluksen tila
  * @param onSelectProject mittausprojektin valinta
  * @param onToggleRecording tallennuksen aloitus tai lopetus
  * @param onHeatingModeChange lämmitystoiminnon valinta
+ * @param onToggleTheme teeman vaihto
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WebTopBar(
     state: AppState,
     onSelectProject: (String?) -> Unit = {},
     onToggleRecording: () -> Unit = {},
     onHeatingModeChange: (Boolean) -> Unit = {},
+    onToggleTheme: () -> Unit = {},
 ) {
     val project = state.projects.firstOrNull { it.id == state.projectId }
     Column(
@@ -71,12 +86,10 @@ fun WebTopBar(
             Column(modifier = Modifier.weight(1f)) {
                 WebKicker("BESTCOOL · KYLMÄÄPIRIIN ANALYSAATTORI")
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = project?.name ?: "R1 Mittari",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = R1Colors.Text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                ProjectTitle(
+                    projects = state.projects,
+                    selectedId = state.projectId,
+                    onSelect = onSelectProject,
                 )
                 val details = listOfNotNull(
                     project?.siteLabel?.takeIf { it.isNotBlank() },
@@ -93,25 +106,22 @@ fun WebTopBar(
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            ThemeToggleButton(dark = state.themeMode.isDark, onToggle = onToggleTheme)
+            Spacer(modifier = Modifier.width(8.dp))
             HeaderChip(
                 label = if (state.recordingActive) "TALLENNUS" else "EI TALLENNETA",
-                detail = if (state.recordingActive) "käynnissä" else "aloita",
+                detail = if (state.recordingActive) elapsedText(state.recordingStartedAt) else "aloita",
                 ok = state.recordingActive,
                 onClick = onToggleRecording,
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ProjectSelector(
-                projects = state.projects,
-                selectedId = state.projectId,
-                onSelect = onSelectProject,
-            )
             // Lämmitystoiminto vain ilmalämpöpumpuissa, kuten PC-sovelluksessa.
             if (project?.supportsHeatingMode() == true) {
                 HeaderChip(
@@ -133,6 +143,31 @@ fun WebTopBar(
                 ok = state.cloudConnected,
             )
         }
+    }
+}
+
+/**
+ * Teemanvaihtonappi yläreunassa.
+ *
+ * @param dark onko teema tumma
+ * @param onToggle teeman vaihto
+ */
+@Composable
+private fun ThemeToggleButton(dark: Boolean, onToggle: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(R1Colors.BgSubtle)
+            .clickable { onToggle() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = if (dark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+            contentDescription = if (dark) "Vaihda vaaleaan teemaan" else "Vaihda tummaan teemaan",
+            tint = R1Colors.PrimaryText,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -179,16 +214,17 @@ private fun HeaderChip(
 }
 
 /**
- * Mittausprojektin valinta yläreunassa.
+ * Mittausprojektin nimi ja valinta yläreunassa.
  *
- * Valinta on aina näkyvissä, joten mittaus ei mene väärään projektiin.
+ * Nimi on itse valinta, joten projektin nimi ei näy kahdessa paikassa ja
+ * mittaus ei mene väärään projektiin.
  *
  * @param projects käyttäjän mittausprojektit
  * @param selectedId valittu projekti
  * @param onSelect valinnan vaihto
  */
 @Composable
-private fun ProjectSelector(
+private fun ProjectTitle(
     projects: List<R1Project>,
     selectedId: String?,
     onSelect: (String?) -> Unit,
@@ -198,20 +234,24 @@ private fun ProjectSelector(
     Box {
         Row(
             modifier = Modifier
-                .clip(CircleShape)
-                .background(R1Colors.BgSubtle)
+                .clip(RoundedCornerShape(8.dp))
                 .clickable { open = true }
-                .padding(horizontal = 12.dp, vertical = 7.dp),
+                .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            WebKicker("PROJEKTI", color = R1Colors.TextMuted)
             Text(
                 text = selected?.name ?: "Ei mittausprojektia",
-                style = MaterialTheme.typography.labelLarge,
-                color = R1Colors.Text,
+                style = MaterialTheme.typography.titleLarge,
+                color = if (selected == null) R1Colors.TextMuted else R1Colors.Text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = Icons.Filled.ExpandMore,
+                contentDescription = "Valitse mittausprojekti",
+                tint = R1Colors.TextMuted,
+                modifier = Modifier.size(20.dp),
             )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

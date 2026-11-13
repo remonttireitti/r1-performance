@@ -2,29 +2,33 @@ package fi.remonttireitti.r1.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProjectRequirements
@@ -33,6 +37,8 @@ import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.ui.theme.R1Colors
 import java.time.Duration
 import java.time.Instant
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Tablet-sovelluksen etusivu.
@@ -91,8 +97,6 @@ fun LivePage(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        LiveHeader(state = state)
-
         if (gauges.isNotEmpty()) {
             WebCard {
                 WebSectionHead(
@@ -134,91 +138,35 @@ fun LivePage(
 }
 
 /**
- * Etusivun yläreuna: projektin nimi, tallennuksen tila ja yhteydet.
- *
- * @param state sovelluksen tila
- */
-@Composable
-private fun LiveHeader(state: AppState) {
-    val project = state.projects.firstOrNull { it.id == state.projectId }
-    WebCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                WebKicker("Live-mittaus")
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    project?.name ?: "Ei valittua projektia",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = R1Colors.Text,
-                )
-                val details = listOfNotNull(
-                    project?.siteLabel?.takeIf { it.isNotBlank() },
-                    project?.equipmentType?.takeIf { it.isNotBlank() },
-                    project?.refrigerant?.takeIf { it.isNotBlank() } ?: state.refrigerant,
-                )
-                if (details.isNotEmpty()) {
-                    Text(
-                        details.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = R1Colors.TextMuted,
-                    )
-                }
-            }
-            if (state.recordingActive) {
-                WebPill("TALLENNUS ${elapsedText(state.recordingStartedAt)}", WebTone.Ok)
-            } else {
-                WebPill("VALMIINA", WebTone.Neutral)
-            }
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            WebPill(
-                text = "TESTO · ${state.testoStatusText}",
-                tone = if (state.testoConnected) WebTone.Ok else WebTone.Warn,
-            )
-            WebPill(
-                text = if (state.powerConnected) "SÄHKÖ · kytketty" else "SÄHKÖ · ei yhteyttä",
-                tone = if (state.powerConnected) WebTone.Ok else WebTone.Neutral,
-            )
-            WebPill(
-                text = if (state.cloudConnected) "PILVI · yhteydessä" else "PILVI · ei yhteyttä",
-                tone = if (state.cloudConnected) WebTone.Ok else WebTone.Neutral,
-            )
-        }
-    }
-}
-
-/**
  * Painemittareiden ruudukka.
+ *
+ * Sarakkeiden määrä määräytyy käytettävissä olevan leveyden mukaan, joten
+ * mittarit täyttävät tilan systemaattisesti eivätkä jää harvoiksi.
  *
  * @param points näytettävät painepisteet
  */
 @Composable
 private fun GaugeGrid(points: List<LivePoint>) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        points.chunked(2).forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                row.forEach { point ->
-                    GaugeCard(point = point, modifier = Modifier.weight(1f))
-                }
-                if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
-            }
-        }
+    WebResponsiveGrid(items = points, minColumnWidth = 158.dp, gap = 10.dp) { point ->
+        GaugeCard(point = point)
     }
 }
 
 /**
+ * Mittarin koko.
+ *
+ * Mittari täyttää kortin leveysasemansa, mutta ei kasva liian suureksi:
+ * kaikki mittarit näyttävät samankokoisilta samalla ruudukolla.
+ */
+private val GaugeSizeMin = 104.dp
+private val GaugeSizeMax = 168.dp
+
+/**
  * Yksi painemittari.
  *
- * Väritys on Testo Smart -sovelluksen tapaan: matalapaine sinisenä ja
- * korkeapaine oranssina, arvo mittarin keskellä.
+ * Kaari on 270 asteen ympyränkaari, joka piirtyy neliön sisään. Aiemmin
+ * kaari piirtyi 1,25-laatuiseen ruutuun neliön korkuisella canvaksella,
+ * jolloin se leikkasi otsikon päälle.
  *
  * @param point näytettävä piste
  * @param modifier asettelu
@@ -239,82 +187,118 @@ private fun GaugeCard(point: LivePoint, modifier: Modifier = Modifier) {
     }
     val hasValue = point.value != null
 
-    Column(
-        modifier = modifier
-            .background(R1Colors.BgMuted, WebCardShape)
-            .padding(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            point.label.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            color = R1Colors.TextMuted,
-            maxLines = 1,
-        )
-        if (point.channel.isNotBlank()) {
+    // Piirrosvärit nostetaan ennen canvasia: piirroslohko ei ole @Composable.
+    val trackColor = R1Colors.BorderStrong
+    val knobFill = R1Colors.BgSurface
+
+    BoxWithConstraints(modifier = modifier) {
+        // Mittari täyttää kortin leveysasemansa, mutta pysyy koossa.
+        val gaugeSize = (maxWidth - 26.dp).coerceIn(GaugeSizeMin, GaugeSizeMax)
+        Column(
+            modifier = Modifier
+                .clip(WebCardShape)
+                .background(R1Colors.BgSurface)
+                .border(1.dp, R1Colors.Border, WebCardShape)
+                .padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Text(
-                point.channel,
+                text = point.label,
+                style = MaterialTheme.typography.titleSmall,
+                color = R1Colors.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            // Anturin tunniste varataan aina, jotta mittarit ovat saman
+            // korkuisia vaikka jollain pisteellä ei olisi tunnistetta.
+            Text(
+                text = point.channel.ifBlank { " " },
                 style = MaterialTheme.typography.labelSmall,
                 color = R1Colors.TextSubtle,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1.25f),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
-                val stroke = 11.dp.toPx()
-                val inset = stroke / 2f
-                val arcSize = Size(size.width - stroke, size.height - stroke)
-                drawArc(
-                    color = R1Colors.BgSubtle,
-                    startAngle = 135f,
-                    sweepAngle = 270f,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round),
-                )
-                if (hasValue) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+                modifier = Modifier.size(gaugeSize),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val stroke = 12.dp.toPx()
+                    val inset = stroke / 2f
+                    val arcSize = Size(size.width - stroke, size.height - stroke)
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val radius = arcSize.width / 2f
+
+                    // Kisko: 135° -> 405°, eli 270 asteen kaari, jonka ala aukko
+                    // on suorakulmion alapuolella.
                     drawArc(
-                        color = accent,
+                        color = trackColor,
                         startAngle = 135f,
-                        sweepAngle = 270f * shown,
+                        sweepAngle = 270f,
                         useCenter = false,
                         topLeft = Offset(inset, inset),
                         size = arcSize,
                         style = Stroke(width = stroke, cap = StrokeCap.Round),
                     )
+                    if (hasValue && shown > 0.002f) {
+                        drawArc(
+                            color = accent,
+                            startAngle = 135f,
+                            sweepAngle = 270f * shown,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round),
+                        )
+                        // Nappi osoittaa arvon kohdan kaaressa.
+                        val angle = Math.toRadians((135f + 270f * shown).toDouble())
+                        val knob = Offset(
+                            x = center.x + radius * cos(angle).toFloat(),
+                            y = center.y + radius * sin(angle).toFloat(),
+                        )
+                        drawCircle(color = knobFill, radius = stroke * 0.62f, center = knob)
+                        drawCircle(color = accent, radius = stroke * 0.36f, center = knob)
+                    }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = point.value?.let { fiNumber(it, 2) } ?: "—",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = if (hasValue) R1Colors.Text else R1Colors.TextSubtle,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                    )
+                    if (point.unit.isNotBlank()) {
+                        Text(
+                            text = point.unit,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = R1Colors.TextMuted,
+                        )
+                    }
                 }
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Text(
-                    point.value?.let { fiNumber(it, 2) } ?: "—",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = if (hasValue) R1Colors.Text else R1Colors.TextSubtle,
-                    fontFamily = FontFamily.Monospace,
+                    text = fiNumber(range.first, 0),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.TextMuted,
+                    maxLines = 1,
                 )
-                Text(point.unit, style = MaterialTheme.typography.labelSmall, color = R1Colors.TextMuted)
+                Text(
+                    text = fiNumber(range.second, 0),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = R1Colors.TextMuted,
+                    maxLines = 1,
+                    textAlign = TextAlign.End,
+                )
             }
-        }
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                fiNumber(range.first, 0),
-                style = MaterialTheme.typography.labelSmall,
-                color = R1Colors.TextSubtle,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                fiNumber(range.second, 0),
-                style = MaterialTheme.typography.labelSmall,
-                color = R1Colors.TextSubtle,
-                textAlign = TextAlign.End,
-                modifier = Modifier.weight(1f),
-            )
         }
     }
 }
@@ -326,18 +310,8 @@ private fun GaugeCard(point: LivePoint, modifier: Modifier = Modifier) {
  */
 @Composable
 private fun NumberGrid(points: List<LivePoint>) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        points.chunked(2).forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                row.forEach { point ->
-                    NumberCard(point = point, modifier = Modifier.weight(1f))
-                }
-                if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
-            }
-        }
+    WebResponsiveGrid(items = points, minColumnWidth = 132.dp, gap = 10.dp) { point ->
+        NumberCard(point = point)
     }
 }
 
@@ -351,28 +325,39 @@ private fun NumberGrid(points: List<LivePoint>) {
 private fun NumberCard(point: LivePoint, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .background(R1Colors.BgMuted, WebCardShape)
+            .clip(WebCardShape)
+            .background(R1Colors.BgSurface)
+            .border(1.dp, R1Colors.Border, WebCardShape)
             .padding(12.dp),
     ) {
         Text(
             point.label,
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
+            minLines = 2,
             maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
-        if (point.channel.isNotBlank()) {
-            Text(
-                point.channel,
-                style = MaterialTheme.typography.labelSmall,
-                color = R1Colors.TextSubtle,
-                maxLines = 1,
-            )
-        }
+        // Anturin tunniste varataan aina, jotta kortit ovat saman
+        // korkuisia vaikka jollain pisteellä ei olisi tunnistetta.
+        Text(
+            point.channel.ifBlank { " " },
+            style = MaterialTheme.typography.labelSmall,
+            color = R1Colors.TextSubtle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Spacer(modifier = Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.Bottom) {
+            // Puuttuvan arvon korvike on pienempi, jotta yksikkö ei jää
+            // irtolukuisesti arvon alle.
             Text(
                 point.value?.let { fiNumber(it, 2) } ?: "—",
-                style = MaterialTheme.typography.headlineSmall,
+                style = if (point.value == null) {
+                    MaterialTheme.typography.titleLarge
+                } else {
+                    MaterialTheme.typography.headlineSmall
+                },
                 color = if (point.value == null) R1Colors.TextSubtle else R1Colors.Text,
                 fontFamily = FontFamily.Monospace,
             )
@@ -460,7 +445,7 @@ private fun channelLabel(state: AppState, role: ProbeRole): String {
  *
  * @param started aloitusaika
  */
-private fun elapsedText(started: Instant?): String {
+fun elapsedText(started: Instant?): String {
     if (started == null) return "00:00:00"
     val seconds = Duration.between(started, Instant.now()).seconds.coerceAtLeast(0)
     return "%02d:%02d:%02d".format(seconds / 3600, (seconds % 3600) / 60, seconds % 60)

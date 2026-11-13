@@ -14,7 +14,6 @@ import fi.remonttireitti.r1.ui.MeasurementViewModel
 import fi.remonttireitti.r1.ui.R1AppScreen
 import fi.remonttireitti.r1.ui.theme.R1Theme
 import java.io.File
-
 /**
  * Sovelluksen ainoa Activity.
  *
@@ -32,21 +31,21 @@ class MainActivity : ComponentActivity() {
         val app = application as R1Application
 
         setContent {
-            R1Theme {
-                val viewModel: MeasurementViewModel = viewModel(
-                    factory = object : ViewModelProvider.Factory {
-                        @Suppress("UNCHECKED_CAST")
-                        override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                            MeasurementViewModel(
-                                context = applicationContext,
-                                deviceStore = app.deviceStore,
-                                supabase = app.supabaseClient,
-                                deviceIdentity = app.deviceIdentity,
-                            ) as T
-                    },
-                )
-                val state by viewModel.state.collectAsStateWithLifecycle()
+            val viewModel: MeasurementViewModel = viewModel(
+                factory = object : ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                        MeasurementViewModel(
+                            context = applicationContext,
+                            deviceStore = app.deviceStore,
+                            supabase = app.supabaseClient,
+                            deviceIdentity = app.deviceIdentity,
+                        ) as T
+                },
+            )
+            val state by viewModel.state.collectAsStateWithLifecycle()
 
+            R1Theme(dark = state.themeMode.isDark) {
                 R1AppScreen(
                     state = state,
                     onLogin = viewModel::login,
@@ -60,7 +59,6 @@ class MainActivity : ComponentActivity() {
                     onChannelRoleChange = viewModel::setChannelRole,
                     onAirDuctChange = viewModel::setAirDuct,
                     onRefrigerantChange = viewModel::setRefrigerant,
-                    onDeviceTypeChange = viewModel::setDeviceType,
                     onSupplyPhaseChange = viewModel::setSupplyPhase,
                     onElectricalSourceChange = viewModel::setElectricalSource,
                     onManualElectricalChange = viewModel::setManualElectrical,
@@ -70,6 +68,7 @@ class MainActivity : ComponentActivity() {
                     onScaleZeroChange = viewModel::setScaleZero,
                     onChargeChange = viewModel::addCharge,
                     onTestoHostChange = viewModel::setTestoHost,
+                    onThemeModeChange = viewModel::setThemeMode,
                     onReportKindChange = viewModel::setReportKind,
                     onReportConfigChange = viewModel::setReportConfig,
                     onStartReport = viewModel::startReport,

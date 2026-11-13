@@ -391,8 +391,12 @@ fun DiagnosticsPanel(
 /**
  * Muuntaa heksavärin Compose-väriksi.
  *
+ * Varaväri luetaan aktiivisesta paletista, joten se toimii sekä vaaleassa
+ * että tummassa teemassa.
+ *
  * @param hex heksaväri, esimerkiksi "#D3A176"
  */
+@Composable
 fun parseHex(hex: String): Color = try {
     Color(android.graphics.Color.parseColor(hex))
 } catch (error: IllegalArgumentException) {
@@ -402,11 +406,15 @@ fun parseHex(hex: String): Color = try {
 /**
  * Muotoilee luvun suomalaisella tavalla (pilkku desimaalierottimena).
  *
+ * Nolla desimaalia ei tuota desimaalipilkua, joten luvut näkyvät "0"
+ * eivätkä "0." -muodossa.
+ *
  * @param value arvo
  * @param digits desimaalit
  */
 fun fiNumber(value: Double, digits: Int): String {
     val symbols = DecimalFormatSymbols(Locale("fi", "FI"))
-    val format = DecimalFormat("0." + "0".repeat(digits), symbols)
+    val pattern = if (digits <= 0) "0" else "0." + "0".repeat(digits)
+    val format = DecimalFormat(pattern, symbols)
     return format.format(value)
 }

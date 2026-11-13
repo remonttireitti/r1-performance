@@ -55,7 +55,6 @@ import fi.remonttireitti.r1.measurement.AirDuct
 import fi.remonttireitti.r1.measurement.AirFlowDirection
 import fi.remonttireitti.r1.measurement.AirFlowShape
 import fi.remonttireitti.r1.measurement.ChargeAction
-import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.ProbeRole
@@ -79,6 +78,7 @@ import fi.remonttireitti.r1.testo.MeasuredChannel
 import fi.remonttireitti.r1.testo.TestoChannelKeys
 import fi.remonttireitti.r1.testo.TestoLiveParser
 import fi.remonttireitti.r1.ui.theme.R1Colors
+import fi.remonttireitti.r1.ui.theme.ThemeMode
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -104,7 +104,6 @@ fun R1AppScreen(
     onChannelRoleChange: (String, ProbeRole) -> Unit,
     onAirDuctChange: (String, AirDuct) -> Unit,
     onRefrigerantChange: (String) -> Unit,
-    onDeviceTypeChange: (DeviceType) -> Unit,
     onSupplyPhaseChange: (SupplyPhase) -> Unit,
     onElectricalSourceChange: (ElectricalSource) -> Unit,
     onManualElectricalChange: (Double?, Double?, Double?, Double?) -> Unit,
@@ -114,6 +113,7 @@ fun R1AppScreen(
     onScaleZeroChange: (Double?) -> Unit,
     onChargeChange: (ChargeAction, Double) -> Unit,
     onTestoHostChange: (String?) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onReportKindChange: (ReportKind) -> Unit,
     onReportConfigChange: (ReportConfig) -> Unit,
     onStartReport: () -> Unit,
@@ -147,6 +147,9 @@ fun R1AppScreen(
             onSelectProject = onSelectProject,
             onToggleRecording = { if (state.recordingActive) onStopRecording() else onStartRecording() },
             onHeatingModeChange = onHeatingModeChange,
+            onToggleTheme = {
+                onThemeModeChange(if (state.themeMode.isDark) ThemeMode.LIGHT else ThemeMode.DARK)
+            },
         )
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -201,7 +204,6 @@ fun R1AppScreen(
                             ConfigPanel(
                                 state = state,
                                 onRefrigerantChange = onRefrigerantChange,
-                                onDeviceTypeChange = onDeviceTypeChange,
                                 onSupplyPhaseChange = onSupplyPhaseChange,
                             )
                         }
@@ -221,7 +223,10 @@ fun R1AppScreen(
                             onDelete = onDeleteReport,
                             onExport = onExportReport,
                         )
-                        SettingsTab.User -> DeviceInfoCard(state = state, onSwitchUser = onLogout)
+                        SettingsTab.User -> {
+                            ThemeCard(state = state, onThemeModeChange = onThemeModeChange)
+                            DeviceInfoCard(state = state, onSwitchUser = onLogout)
+                        }
                     }
                 }
             }
@@ -349,6 +354,56 @@ private fun MeasurementActions(
 
 
 /**
+ * Teeman valinta asetusnäkymässä.
+ *
+ * Vaalea teema on tarkoitettu kirkkaaseen työtilaan ja tumma hämärään.
+ * Valinta tallennetaan laitteelle, joten se säilyy käynnistysten yli.
+ *
+ * @param state sovelluksen tila
+ * @param onThemeModeChange teeman vaihto
+ */
+@Composable
+private fun ThemeCard(
+    state: AppState,
+    onThemeModeChange: (ThemeMode) -> Unit,
+) {
+    WebCard {
+        WebSectionHead(
+            kicker = "Ulkoasu",
+            title = "Teema",
+            subtitle = "Vaalea näyttää parhaiten kirkkaassa, tumma hämärässä",
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ThemeMode.entries.forEach { mode ->
+                val selected = state.themeMode == mode
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) R1Colors.BgSubtle else R1Colors.BgMuted)
+                        .border(
+                            1.dp,
+                            if (selected) R1Colors.Primary else R1Colors.Border,
+                            RoundedCornerShape(12.dp),
+                        )
+                        .clickable { onThemeModeChange(mode) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    WebDot(selected, size = 8)
+                    Text(
+                        text = if (mode == ThemeMode.LIGHT) "Vaalea" else "Tumma",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) R1Colors.Text else R1Colors.TextMuted,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * Laitteen tunnukset ja käyttäjähallinta.
  *
  * Oletukseltaan tiivistetty: laitteen nimi, kirjautunut käyttäjä ja
@@ -356,8 +411,7 @@ private fun MeasurementActions(
  *
  * @param state sovelluksen tila
  * @param onSwitchUser vaihda käyttäjä (poistaa vain kirjautumistiedot)
- */
-@Composable
+ */@Composable
 private fun DeviceInfoCard(
     state: AppState,
     onSwitchUser: () -> Unit,
@@ -1577,6 +1631,10 @@ private fun PressureChart(points: List<Double>) {
     val maxP = points.maxOrNull() ?: 1.0
     val span = (maxP - minP).coerceAtLeast(0.0001)
 
+    // Piirrosvärit nostetaan ennen canvasia: piirroslohko ei ole @Composable.
+    val lineColor = R1Colors.Primary
+    val markerColor = R1Colors.Danger
+
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
@@ -1589,10 +1647,10 @@ private fun PressureChart(points: List<Double>) {
             val y = size.height * (1f - ((value - minP) / span).toFloat())
             if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        drawPath(path, color = R1Colors.Primary, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+        drawPath(path, color = lineColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
         val last = points.last()
         val y = size.height * (1f - ((last - minP) / span).toFloat())
-        drawCircle(color = R1Colors.Danger, radius = 5f, center = Offset(size.width, y))
+        drawCircle(color = markerColor, radius = 5f, center = Offset(size.width, y))
     }
 }
 
@@ -1602,11 +1660,9 @@ private fun PressureChart(points: List<Double>) {
 private fun ConfigPanel(
     state: AppState,
     onRefrigerantChange: (String) -> Unit,
-    onDeviceTypeChange: (DeviceType) -> Unit,
     onSupplyPhaseChange: (SupplyPhase) -> Unit,
 ) {
     var refrigerantExpanded by remember { mutableStateOf(false) }
-    var deviceTypeExpanded by remember { mutableStateOf(false) }
     var supplyExpanded by remember { mutableStateOf(false) }
     var refrigerant by remember { mutableStateOf(state.refrigerant) }
 
@@ -1642,40 +1698,6 @@ private fun ConfigPanel(
                                     refrigerant = option
                                     onRefrigerantChange(option)
                                     refrigerantExpanded = false
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Laitetyyppi", style = MaterialTheme.typography.labelSmall)
-                Spacer(modifier = Modifier.height(4.dp))
-                ExposedDropdownMenuBox(
-                    expanded = deviceTypeExpanded,
-                    onExpandedChange = { deviceTypeExpanded = it },
-                ) {
-                    OutlinedTextField(
-                        value = state.deviceType.label,
-                        onValueChange = {},
-                        readOnly = true,
-                        singleLine = true,
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = deviceTypeExpanded)
-                        },
-                        modifier = Modifier.fillMaxWidth().menuAnchor(),
-                    )
-                    ExposedDropdownMenu(
-                        expanded = deviceTypeExpanded,
-                        onDismissRequest = { deviceTypeExpanded = false },
-                    ) {
-                        DeviceType.entries.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(option.label) },
-                                onClick = {
-                                    onDeviceTypeChange(option)
-                                    deviceTypeExpanded = false
                                 },
                             )
                         }

@@ -170,6 +170,7 @@ private fun TrendCombinedCanvas(series: List<TrendCombinedSeries>, focus: String
     val axisStyle = MaterialTheme.typography.labelSmall
     val nameStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
     val timeStyle = MaterialTheme.typography.labelSmall.copy(color = R1Colors.TextSubtle)
+    val gridColor = R1Colors.Border
 
     Canvas(
         modifier = Modifier
@@ -203,7 +204,7 @@ private fun TrendCombinedCanvas(series: List<TrendCombinedSeries>, focus: String
         for (level in 0..3) {
             val y = plotTop + plotHeight * level / 3f
             drawLine(
-                color = R1Colors.Border,
+                color = gridColor,
                 start = Offset(plotLeft, y),
                 end = Offset(plotRight, y),
                 strokeWidth = 1f,

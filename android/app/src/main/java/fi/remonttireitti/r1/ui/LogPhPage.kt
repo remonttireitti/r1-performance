@@ -214,6 +214,11 @@ private fun LogPhCanvas(
     val logMin = log10(pMin)
     val logMax = log10(pMax.coerceAtLeast(pMin * 1.5))
 
+    // Värit nostetaan ennen piirrostä: piirroslohko ei ole @Composable.
+    val domeColor = R1Colors.BgSubtle
+    val superheatColor = R1Colors.Border
+    val cycleColor = R1Colors.PrimaryText
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -245,7 +250,7 @@ private fun LogPhCanvas(
                     dome.lineTo(xOf(pair[1].enthalpyKjKg), yOf(pair[1].pressureBarAbs))
                 }
                 dome.close()
-                drawPath(dome, color = R1Colors.BgSubtle)
+                drawPath(dome, color = domeColor)
             }
 
             // Ylikuuma käyrä.
@@ -256,7 +261,7 @@ private fun LogPhCanvas(
                     val y = yOf(point.pressureBarAbs)
                     if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
-                drawPath(path, color = R1Colors.Border, style = Stroke(width = 2f))
+                drawPath(path, color = superheatColor, style = Stroke(width = 2f))
             }
 
             // Mitattu kierto: 1 -> 2 -> 3 -> 4.
@@ -268,10 +273,10 @@ private fun LogPhCanvas(
                     if (index == 0) cycle.moveTo(x, y) else cycle.lineTo(x, y)
                 }
                 cycle.close()
-                drawPath(cycle, color = R1Colors.PrimaryText, style = Stroke(width = 4f, cap = StrokeCap.Round))
+                drawPath(cycle, color = cycleColor, style = Stroke(width = 4f, cap = StrokeCap.Round))
                 measured.forEach { point ->
                     drawCircle(
-                        color = R1Colors.PrimaryText,
+                        color = cycleColor,
                         radius = 7f,
                         center = Offset(xOf(point.enthalpyKjKg), yOf(point.pressureBarAbs)),
                     )

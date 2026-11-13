@@ -61,6 +61,7 @@ import fi.remonttireitti.r1.report.ServiceReport
 import fi.remonttireitti.r1.testo.TestoHttpClient
 import fi.remonttireitti.r1.testo.TestoConnectionState
 import fi.remonttireitti.r1.testo.TestoLiveParser
+import fi.remonttireitti.r1.ui.theme.ThemeMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -109,6 +110,14 @@ data class AppState(
      * katoa näkyvistä datan tullessa.
      */
     val sessionMessage: String? = null,
+
+    /**
+     * Käytettävä teema.
+     *
+     * Vaalea on oletus, koska tabletti on tarkoitettu kirkkaaseen työtilaan;
+     * tumman voi valita asetusnäkymästä.
+     */
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
 
     /** Testo Smart -yhteyden tila. */
     val testoConnected: Boolean = false,
@@ -861,6 +870,25 @@ class MeasurementViewModel(
 
     /** Palauttaa Testo Smart -osoitteen automaattiseen hakuun. */
     fun clearTestoHost() = setTestoHost(null)
+
+    /**
+     * Vaihtaa teeman.
+     *
+     * Valinta tallennetaan laitteelle, joten se säilyy käynnistysten yli.
+     *
+     * @param mode uusi teema
+     */
+    fun setThemeMode(mode: ThemeMode) {
+        if (_state.value.themeMode == mode) return
+        _state.value = _state.value.copy(themeMode = mode)
+        viewModelScope.launch { deviceStore.setThemeMode(mode.name) }
+    }
+
+    /** Palauttaa tallennetun teeman valinnan. */
+    private suspend fun restoreThemeMode() {
+        val stored = deviceStore.themeMode.firstOrNull().orEmpty()
+        _state.value = _state.value.copy(themeMode = ThemeMode.fromName(stored))
+    }
 
     /** Palauttaa tallennetut kanavakohtaiset roolit. */
     private suspend fun restoreChannelRoles() {
@@ -1829,6 +1857,7 @@ class MeasurementViewModel(
             restoreSession()
             restoreTestoSource()
             restoreChannelRoles()
+            restoreThemeMode()
             observeSources()
             startStatusLoop()
             startAssessmentLoop()
