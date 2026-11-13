@@ -14,6 +14,38 @@ public sealed record Assessment(AssessmentLevel Level,string Title,string Explan
     /// </summary>
     public string ProblemKind=>Kind switch {"measurement"=>"MITTAUSONGELMA","functional"=>"TOIMINNALLINEN VIKA",_=>""};
     /// <summary>
+    /// Viitearvo omana rivinään, jos sitä ei ole jo selityksen tekstissä.
+    ///
+    /// Mittausaseman oma pikakartoitus liittää viitearvon selitykseen, mutta
+    /// palvelimen analyysi välittää sen omana kenttänään. Näin molemmat
+    /// näkyvät kerran eikä teksti toistu.
+    /// </summary>
+    public string ReferenceLine=>string.IsNullOrWhiteSpace(Reference)||(Explanation?.Contains(Reference)??false)?"":Reference;
+    /// <summary>
+    /// Korjausehdotus omana rivinään, jos sitä ei ole jo selityksen tekstissä.
+    /// </summary>
+    public string ActionLine=>string.IsNullOrWhiteSpace(Action)||(Explanation?.Contains(Action)??false)?"":Action;
+    /// <summary>
+    /// Tyhjä työkaluvihje, joka näyttää otsikon, selityksen, viitearvon ja
+    /// korjausehdotuksen omilla riveillään.
+    /// </summary>
+    public string TooltipText=>string.Join("\n",new[]{Title,Explanation,ReferenceLine,ActionLine}.Where(s=>!string.IsNullOrWhiteSpace(s)));
+    /// <summary>
+    /// Lyhyt tiivistelmä näytölle.
+    ///
+    /// Kortti näyttää vain oleellisen alun, jotta huomautukset mahtuvat
+    /// ruutuun. Koko teksti, viitearvo ja korjausehdotus näkyvät työkaluvihjeessä.
+    /// </summary>
+    public string ShortText {
+        get {
+            var text=(Explanation??"").Trim();
+            if(text.Length<=150)return text;
+            var cut=text.LastIndexOf(' ',Math.Min(150,text.Length)-1);
+            if(cut<60)cut=Math.Min(150,text.Length);
+            return text[..cut].TrimEnd()+'…';
+        }
+    }
+    /// <summary>
     /// Palvelimen laskeman analyysin jäsennys.
     ///
     /// Palvelin käyttää samaa analyysikoodia kuin verkkokäyttöliittymä, joten

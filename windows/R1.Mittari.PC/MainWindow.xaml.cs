@@ -257,10 +257,6 @@ public partial class MainWindow : Window {
     // Piirikaavion ympärillä olevat paneelit voi piilottaa, jotta kaavio saa
     // enemmän tilaa. Tila pidetään vain täällä, ei ViewModelissa.
     private bool headerHidden;
-    private bool resultsHidden;
-    private bool diagnosisHidden;
-    // Tulospaneelin käyttäjän vetämä leveys säilyy piilottamisen yli.
-    private double resultsWidth = 240;
 
     /// <summary>
     /// Päivittää pienen nuolen suunnan.
@@ -278,43 +274,57 @@ public partial class MainWindow : Window {
     }
 
     /// <summary>Piilottaa tai palauttaa yläreunan (logo, mittausvalitsin, tilapainikkeet).</summary>
+    /// <summary>
+    /// Piilottaa tai palauttaa koko yläalueen.
+    ///
+    /// Yksi nuoli riittää: supistettu näkymä piilottaa otsikon, tilapainikkeet,
+    /// Testo-varoituksen ja mittausprofiilin tiedot, jolloin vain mittausnäkymä
+    /// jää näkyviin.
+    /// </summary>
     private void ToggleHeaderClick(object sender,RoutedEventArgs e) {
         headerHidden=!headerHidden;
         HeaderPanel.Visibility=headerHidden?Visibility.Collapsed:Visibility.Visible;
+        ProfilePanel.Visibility=headerHidden?Visibility.Collapsed:Visibility.Visible;
+        TestoBannerHost.Visibility=headerHidden?Visibility.Collapsed:Visibility.Visible;
         // Yläreuna kutistuu pieneksi nuoliriviksi, joten riviä ei piiloteta kokonaan.
         HeaderRow.Height=GridLength.Auto;
         SetChevron(HeaderToggleButton,headerHidden?"down":"up");
     }
 
-    /// <summary>Piilottaa tai palauttaa laskentatulosten paneelin.</summary>
-    private void ToggleResultsClick(object sender,RoutedEventArgs e) {
-        if(!resultsHidden) {
-            // Muistetaan vetäämällä saatu leveys, jos sellainen on olemassa.
-            if(ResultsColumn.Width.IsAbsolute && ResultsColumn.Width.Value>0)resultsWidth=ResultsColumn.Width.Value;
-        }
-        resultsHidden=!resultsHidden;
-        if(resultsHidden) {
-            ResultsPanel.Visibility=Visibility.Collapsed;
-            ResultsSplitter.Visibility=Visibility.Collapsed;
-            ResultsColumn.Width=new GridLength(0);
-        }
-        else {
-            ResultsPanel.Visibility=Visibility.Visible;
-            ResultsSplitter.Visibility=Visibility.Visible;
-            ResultsColumn.Width=new GridLength(resultsWidth);
-        }
-        // Jakokohta pysyy auki, jotta pieni nuoli näkyy myös suljetussa tilassa.
-        SplitterColumn.Width=new GridLength(6);
-        SetChevron(ResultsToggleButton,resultsHidden?"left":"right");
+
+
+    /// <summary>
+    /// Laskentatulokset avataan erillisenä ikkunana.
+    ///
+    /// Tulokset eivät vie kaavion tilaa, ja sama painike sulkee ikkunan.
+    /// </summary>
+    private LaskentaWindow? resultsWindow;
+    private void OpenResultsClick(object sender,RoutedEventArgs e) {
+        if(resultsWindow is {}) {resultsWindow.Close();resultsWindow=null;return;}
+        var window=new LaskentaWindow {DataContext=station};
+        window.Owner=this;
+        window.Closed+=(_,_)=>resultsWindow=null;
+        resultsWindow=window;
+        window.Show();
+    }
+
+    /// <summary>
+    /// Arvio ja diagnoosi avataan erillisenä ikkunana.
+    ///
+    /// Painikkeen teksti kertoo huomautusten määrän, joten käyttäjä näkee
+    /// heti, onko analyysissa löydöksiä.
+    /// </summary>
+    private ArvioWindow? arvioWindow;
+    private void OpenAssessmentClick(object sender,RoutedEventArgs e) {
+        if(arvioWindow is {}) {arvioWindow.Close();arvioWindow=null;return;}
+        var window=new ArvioWindow {DataContext=station};
+        window.Owner=this;
+        window.Closed+=(_,_)=>arvioWindow=null;
+        arvioWindow=window;
+        window.Show();
     }
 
     /// <summary>Piilottaa tai palauttaa arvio- ja diagnoosirivin.</summary>
-    private void ToggleDiagnosisClick(object sender,RoutedEventArgs e) {
-        diagnosisHidden=!diagnosisHidden;
-        DiagnosisPanel.Visibility=diagnosisHidden?Visibility.Collapsed:Visibility.Visible;
-        DiagnosisRow.Height=diagnosisHidden?new GridLength(0):GridLength.Auto;
-        SetChevron(DiagnosisToggleButton,diagnosisHidden?"up":"down");
-    }
     private void ClearManualValues(object sender,RoutedEventArgs e){foreach(var entry in station.ManualInputs)entry.Text="";foreach(var entry in station.ManualCalculatedInputs)entry.Text="";}
     private void OpenSensorSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=1;}
     private async void RemoveSavedUser(object sender,RoutedEventArgs e){

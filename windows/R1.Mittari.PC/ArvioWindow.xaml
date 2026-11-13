@@ -1,0 +1,39 @@
+<Window x:Class="R1.PC.ArvioWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Arvio ja diagnoosi" Width="760" Height="620" MinWidth="520" MinHeight="300" Background="Transparent" AllowsTransparency="True" WindowStyle="None" ResizeMode="CanResizeWithGrip" Foreground="#E5EBEF" FontFamily="Segoe UI" FontSize="12" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+ <Border Background="#10161B" BorderBrush="#48545D" BorderThickness="1">
+  <Grid>
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+   <Border Grid.Row="0" x:Name="DragBar" Background="#141B21" Padding="14,8" MouseLeftButtonDown="DragBarMouseDown" Cursor="SizeAll">
+    <DockPanel>
+     <Button DockPanel.Dock="Right" Content="Sulje" Click="CloseClick" Padding="10,4" Margin="10,0,0,0"/>
+     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+      <TextBlock Text="Näkyvyys" FontSize="9" Foreground="#8DA0AD" VerticalAlignment="Center" Margin="0,0,6,0"/>
+      <Slider x:Name="OpacitySlider" Width="110" Minimum="0.4" Maximum="1" Value="1" ValueChanged="OpacityChanged" VerticalAlignment="Center"/>
+     </StackPanel>
+     <StackPanel>
+      <TextBlock Text="ARVIO JA DIAGNOOSI" FontSize="13" FontWeight="SemiBold"/>
+      <TextBlock Text="{Binding AssessmentSource}" FontSize="9" Foreground="#8DA0AD" Margin="0,2,0,0" TextWrapping="Wrap"/>
+     </StackPanel>
+    </DockPanel>
+   </Border>
+   <TextBlock Grid.Row="1" Text="Suuntaa antava · ei valmistajan säätö- tai täyttöohje" FontSize="9" Foreground="#6E7F8C" Margin="14,10,14,4"/>
+   <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="14,4,14,14" Padding="0,0,8,0">
+    <ItemsControl ItemsSource="{Binding Assessments}">
+     <ItemsControl.ItemTemplate>
+      <DataTemplate>
+       <Border Background="#191F25" BorderBrush="{Binding Accent}" BorderThickness="3,0,0,0" Padding="12,10" Margin="0,0,0,10">
+        <StackPanel>
+         <TextBlock Text="{Binding Severity}" Foreground="{Binding Accent}" FontSize="9"/>
+         <TextBlock Text="{Binding ProblemKind}" Foreground="#8DA0AD" FontSize="9" Margin="0,2,0,0" TextWrapping="Wrap"/>
+         <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" Margin="0,4,0,0" TextWrapping="Wrap"/>
+         <TextBlock Text="{Binding Explanation}" FontSize="11" Foreground="#B1BEC7" TextWrapping="Wrap" Margin="0,6,0,0"/>
+         <TextBlock Text="{Binding ReferenceLine}" FontSize="10" Foreground="#94BEB3" TextWrapping="Wrap" Margin="0,8,0,0"/>
+         <TextBlock Text="{Binding ActionLine}" FontSize="10" Foreground="#D3A176" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        </StackPanel>
+       </Border>
+      </DataTemplate>
+     </ItemsControl.ItemTemplate>
+    </ItemsControl>
+   </ScrollViewer>
+  </Grid>
+ </Border>
+</Window>

@@ -225,6 +225,15 @@ public sealed class Station : Notify, IDisposable {
         ?"Analyysi laskettu palvelimella "+(lastAssessmentSync?.ToLocalTime().ToString("HH:mm:ss")??"")+" · sama moottori kuin bc-smartappissa"
         :"Analyysi ei ole saatavilla palvelimelta · näytetään mittausaseman pikakartoitus";
     /// <summary>
+    /// Arvioiden määrä painikkeessa.
+    ///
+    /// Käyttäjä näkee painikkeen tekstistä, onko analyysissa huomautuksia, ja
+    /// avaa ne erilliseen ikkunaan.
+    /// </summary>
+    public int AssessmentCount=>Assessments.Count;
+    /// <summary>Arviopainikkeen teksti kertoo huomautusten määrän.</summary>
+    public string AssessmentButtonLabel=>"ARVIO ("+AssessmentCount+")";
+    /// <summary>
     /// Mittauspääteen omat tarkistukset mittausdatan luotettavuudesta.
     ///
     /// Nämä koskevat yhteyttä ja anturin vakautta, eivät kylmäainepiirin tilaa.
