@@ -774,9 +774,9 @@ fun ResultsPanel(state: AppState, modifier: Modifier = Modifier) {
         "Ilmapuolen teho" to (state.evapCapacityKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
         "Ilmapuolen COP" to (state.sideCop?.let { fiNumber(it, 2) } ?: "—"),
         "Lauhdutinpuolen teho" to (state.condCapacityKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
-        "Lähestymislämpötila (höyrystin)" to
+        "Lähestymislämpö höyrystin" to
             (state.analysis.approach.evaporatorK?.let { "${fiNumber(it, 1)} K" } ?: "—"),
-        "Lähestymislämpötila (lauhdutin)" to
+        "Lähestymislämpö lauhdutin" to
             (state.analysis.approach.condenserK?.let { "${fiNumber(it, 1)} K" } ?: "—"),
         "Energiatasapainon poikkeama" to
             (state.analysis.balance.deviationPct?.let { "${fiNumber(it, 1)} %" } ?: "—"),

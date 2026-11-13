@@ -89,6 +89,14 @@ data class AssessmentInput(
     val liquidTempC: Double? = null,
     val evapSaturationC: Double? = null,
     val condSaturationC: Double? = null,
+    /** Höyrystimen väliaineen nimi (keruuliuos, vesi, ilma). */
+    val evapMedium: String = "väliaine",
+    /** Lauhduttimen väliaineen nimi. */
+    val condMedium: String = "väliaine",
+    /** Höyrystimestä poistuva mitattu lämpötila (°C). */
+    val evapOutC: Double? = null,
+    /** Lauhduttimesta poistuva mitattu lämpötila (°C). */
+    val condOutC: Double? = null,
     val superheatK: Double? = null,
     val subcoolingK: Double? = null,
     val cop: Double? = null,
@@ -162,14 +170,23 @@ object AssessmentEngine {
         }
 
         // Lähestymislämpötilat: pieni lämpötilaero kylläislämpötilaan tarkoittaa,
-        // ettei mitattua lämpötilaa voi pitää luotettavana.
+        // ettei mitattua lämpötilaa voi pitää luotettavana. Kumpikin lämmönvaihtimi
+        // nimetään omalla nimellään ja väliaine mainitaan, jottei havainto jää
+        // geneeriseksi: sama teksti löytyy verkkokäyttöliittymästä.
         val approach = input.analysis.approach
         if (approach.evaporatorTooSmall) {
             result.add(
                 Assessment(
                     AssessmentLevel.Warning,
-                    "Lähestymislämpötila on pieni (höyrystin)",
-                    approachWarning(approach.evaporatorK!!),
+                    "Höyrystimen lähestymislämpö on pieni",
+                    approachWarning(
+                        approach.evaporatorK!!,
+                        "höyrystimen",
+                        input.evapMedium,
+                        input.evapOutC,
+                        input.evapSaturationC,
+                        "höyrystymislämpö",
+                    ),
                 ),
             )
         }
@@ -177,8 +194,15 @@ object AssessmentEngine {
             result.add(
                 Assessment(
                     AssessmentLevel.Warning,
-                    "Lähestymislämpötila on pieni (lauhdutin)",
-                    approachWarning(approach.condenserK!!),
+                    "Lauhduttimen lähestymislämpö on pieni",
+                    approachWarning(
+                        approach.condenserK!!,
+                        "lauhduttimen",
+                        input.condMedium,
+                        input.condOutC,
+                        input.condSaturationC,
+                        "lauhdumislämpö",
+                    ),
                 ),
             )
         }
@@ -190,8 +214,8 @@ object AssessmentEngine {
             result.add(
                 Assessment(
                     AssessmentLevel.Warning,
-                    "Lämpötilaero on pieni (höyrystin)",
-                    fluidDeltaWarning(fluidDelta.evaporatorK!!),
+                    "Höyrystimen lämpötilaero on pieni",
+                    fluidDeltaWarning(fluidDelta.evaporatorK!!, "höyrystimen", input.evapMedium),
                 ),
             )
         }
@@ -199,8 +223,8 @@ object AssessmentEngine {
             result.add(
                 Assessment(
                     AssessmentLevel.Warning,
-                    "Lämpötilaero on pieni (lauhdutin)",
-                    fluidDeltaWarning(fluidDelta.condenserK!!),
+                    "Lauhduttimen lämpötilaero on pieni",
+                    fluidDeltaWarning(fluidDelta.condenserK!!, "lauhduttimen", input.condMedium),
                 ),
             )
         }
@@ -420,19 +444,40 @@ object AssessmentEngine {
      * lämpötila on käytännössä kylmäaineen kylläislämpötila: yhden asteen virhe
      * on moninkertainen itse lämpötilaeroon nähden.
      *
+     * Teksti nimeää lämmönvaihtimen, väliaineen ja lämpötilaparin, jotta
+     * lukija tietää mistä lukemasta on kyse.
+     *
      * @param deltaK lähestymislämpötila (K)
+     * @param genitive lämmönvaihtimen genetiivi (höyrystimen/lauhduttimen)
+     * @param medium väliaineen nimi
+     * @param outC mitattu lähtölämpötila (°C)
+     * @param saturationC kylmäaineen kylläislämpötila (°C)
+     * @param saturationName kylläislämpötilan nimi (höyrystymislämpö/lauhdumislämpö)
      */
-    private fun approachWarning(deltaK: Double): String {
+    private fun approachWarning(
+        deltaK: Double,
+        genitive: String,
+        medium: String,
+        outC: Double?,
+        saturationC: Double?,
+        saturationName: String,
+    ): String {
         val shown = roundedDelta(deltaK)
         val impact = if (shown < 1.0) {
             "on noin ${roundPercent(1.0 / shown)}-kertainen"
         } else {
             "on noin ${roundPercent(100.0 / shown)} %"
         }
-        return "Lähestymislämpötila on pieni (${deltaText(shown)} K): yhden asteen mittausvirhe " +
-            "$impact itse lämpötilaeroon nähden, joten mitattua lämpötehoa ei voi pitää " +
-            "luotettavana. Varmista antureiden eristäminen, asennus lämpötahnalla ja " +
-            "eristyksellä putken pinnalle sekä painemittauksen tarkkuus."
+        return "${capitalize(genitive)} lähestymislämpö on pieni (${deltaText(shown)} K): " +
+            "mitattu lähtölämpötila ${outC?.let { tempText(it) } ?: "—"} °C " +
+            "(${medium.lowercase()}) ja kylmäaineen $saturationName " +
+            "${saturationC?.let { tempText(it) } ?: "—"} °C. " +
+            "Lähestymislämpö kertoo, kuinka lähellä lämmönvaihtimen toinen puoli pääsee " +
+            "kylmäaineen kylläispisteeseen. Pieni arvo tarkoittaa, ettei mitattua lämpötilaa " +
+            "voi erottaa kylläislämpötilasta: yhden asteen mittausvirhe $impact itse " +
+            "lämpötilaeroon nähden, joten $genitive lämpötehoa ei voi pitää luotettavana. " +
+            "Varmista antureiden eristäminen, asennus lämpötahnalla ja eristyksellä " +
+            "putken pinnalle sekä painemittauksen tarkkuus."
     }
 
     /**
@@ -443,14 +488,34 @@ object AssessmentEngine {
      * suhteellisesti noin 100 / ΔT prosenttia.
      *
      * @param deltaK liuospuolen lämpötilaero (K)
+     * @param genitive lämmönvaihtimen genetiivi (höyrystimen/lauhduttimen)
+     * @param medium väliaineen nimi
      */
-    private fun fluidDeltaWarning(deltaK: Double): String {
+    private fun fluidDeltaWarning(deltaK: Double, genitive: String, medium: String): String {
         val shown = roundedDelta(deltaK)
         val percent = roundPercent(100.0 / shown).coerceIn(1, 9999)
-        return "Lämpötilaero on pieni (${deltaText(shown)} K): yhden asteen mittausvirhe muuttaa " +
-            "lämpötehoa noin $percent %:lla. Varmista antureiden eristäminen ja asennus " +
-            "lämpötahnalla ja eristyksellä putken pinnalle."
+        return "${capitalize(genitive)} lämpötilaero on pieni (${deltaText(shown)} K, " +
+            "${medium.lowercase()}): lämpöteho lasketaan tästä lämpötilaerosta " +
+            "(Q = m_dot · cp · ΔT), joten yhden asteen mittausvirhe muuttaa lämpötehoa " +
+            "noin $percent %:lla. Varmista antureiden eristäminen ja asennus lämpötahnalla " +
+            "ja eristyksellä putken pinnalle."
     }
+
+    /**
+     * Lämpötila yhden desimaalin tarkkuudella suomalaisella desimaalipilkulla.
+     *
+     * @param value lämpötila (°C)
+     */
+    private fun tempText(value: Double): String =
+        String.format(java.util.Locale("fi", "FI"), "%.1f", value)
+
+    /**
+     * Iso alkkiraha suomalaiseen lauseeseen.
+     *
+     * @param value teksti
+     */
+    private fun capitalize(value: String): String =
+        if (value.isEmpty()) value else value[0].uppercase() + value.substring(1)
 
     /**
      * Pyöristää luvun puolilukua ylöspäin samaan tapaa kuin PC ja web.

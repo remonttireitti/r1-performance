@@ -295,19 +295,28 @@ Test("Small approach temperature warns about the one degree error",()=>{
     var reading=new Reading("t","t",new(){["evap_out_c"]=7.0},new(){["evap_saturation_c"]=5.0});
     var analysis=PerformanceAnalysis.Evaluate(reading,false,"R410A");
     Assert(analysis.Approach.EvaporatorTooSmall);
-    var warning=new AssessmentEngine().Evaluate(reading,"R410A","txv",new(),Array.Empty<string>()).Single(a=>a.Title=="Lähestymislämpötila on pieni (höyrystin)");
+    var warning=new AssessmentEngine().Evaluate(reading,"R410A","txv",new(),Array.Empty<string>()).Single(a=>a.Title=="Höyrystimen lähestymislämpö on pieni");
     Assert(warning.Level==AssessmentLevel.Warning);
     Assert(warning.Explanation.Contains("2,0 K")&&warning.Explanation.Contains("50 %"));
     // Lähestymislämpö ei esiinny lämpötehon laskennassa, joten siitä ei sanota
     // lämpötehon muuttuvan prosentteina.
     Assert(!warning.Explanation.Contains("muuttaa lämpötehoa"));
     Assert(warning.Explanation.Contains("ei voi pitää luotettavana"));
+    // Havainto nimeää lämmönvaihtimen, väliaineen ja lämpötilaparin.
+    Assert(warning.Explanation.Contains("Höyrystimen lähestymislämpö"));
+    Assert(warning.Explanation.Contains("mitattu lähtölämpötila 7,0 °C"));
+    Assert(warning.Explanation.Contains("höyrystymislämpö 5,0 °C"));
+});
+Test("Lähestymislämpö nimeää projektin väliaineen",()=>{
+    var reading=new Reading("t","t",new(){["evap_out_c"]=7.0},new(){["evap_saturation_c"]=5.0});
+    var warning=new AssessmentEngine().Evaluate(reading,"R410A","txv",new(),Array.Empty<string>(),true,false,null,"brine","water").Single(a=>a.Title=="Höyrystimen lähestymislämpö on pieni");
+    Assert(warning.Explanation.Contains("keruuliuos"),"väliaine puuttuu: "+warning.Explanation);
 });
 Test("Sub kelvin approach temperature is reported as a multiple",()=>{
     var reading=new Reading("t","t",new(){["evap_out_c"]=5.0},new(){["evap_saturation_c"]=5.16});
     var analysis=PerformanceAnalysis.Evaluate(reading,false,"R410A");
     Assert(analysis.Approach.EvaporatorTooSmall);
-    var warning=new AssessmentEngine().Evaluate(reading,"R410A","txv",new(),Array.Empty<string>()).Single(a=>a.Title=="Lähestymislämpötila on pieni (höyrystin)");
+    var warning=new AssessmentEngine().Evaluate(reading,"R410A","txv",new(),Array.Empty<string>()).Single(a=>a.Title=="Höyrystimen lähestymislämpö on pieni");
     Assert(warning.Explanation.Contains("0,16 K")&&warning.Explanation.Contains("6-kertainen"));
 });
 Test("Small fluid side delta makes the heat output sensitive",()=>{
@@ -315,7 +324,7 @@ Test("Small fluid side delta makes the heat output sensitive",()=>{
     var analysis=PerformanceAnalysis.Evaluate(reading,false,"R410A");
     Near(analysis.FluidDelta.EvaporatorK,.16);
     Assert(analysis.FluidDelta.EvaporatorTooSmall);
-    var warning=new AssessmentEngine().Evaluate(reading,"R410A","txv",new(),Array.Empty<string>()).Single(a=>a.Title=="Lämpötilaero on pieni (höyrystin)");
+    var warning=new AssessmentEngine().Evaluate(reading,"R410A","txv",new(),Array.Empty<string>()).Single(a=>a.Title=="Höyrystimen lämpötilaero on pieni");
     Assert(warning.Level==AssessmentLevel.Warning);
     Assert(warning.Explanation.Contains("0,16 K")&&warning.Explanation.Contains("625 %"));
 });

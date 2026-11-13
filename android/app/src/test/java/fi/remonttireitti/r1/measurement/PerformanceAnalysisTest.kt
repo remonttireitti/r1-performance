@@ -135,14 +135,23 @@ class PerformanceAnalysisTest {
         assertTrue(!analysis.approach.condenserTooSmall)
 
         val assessments = AssessmentEngine.evaluate(
-            AssessmentInput(analysis = analysis),
+            AssessmentInput(
+                analysis = analysis,
+                evapOutC = 2.0,
+                evapSaturationC = 0.0,
+                evapMedium = "Vesi",
+            ),
             properties,
         )
-        val warning = assessments.first { it.title == "Lähestymislämpötila on pieni (höyrystin)" }
+        val warning = assessments.first { it.title == "Höyrystimen lähestymislämpö on pieni" }
         assertEquals(AssessmentLevel.Warning, warning.level)
         assertEquals(
-            "Lähestymislämpötila on pieni (2,0 K): yhden asteen mittausvirhe on noin 50 % " +
-                "itse lämpötilaeroon nähden, joten mitattua lämpötehoa ei voi pitää " +
+            "Höyrystimen lähestymislämpö on pieni (2,0 K): mitattu lähtölämpötila 2,0 °C " +
+                "(vesi) ja kylmäaineen höyrystymislämpö 0,0 °C. Lähestymislämpö kertoo, " +
+                "kuinka lähellä lämmönvaihtimen toinen puoli pääsee kylmäaineen " +
+                "kylläispisteeseen. Pieni arvo tarkoittaa, ettei mitattua lämpötilaa voi " +
+                "erottaa kylläislämpötilasta: yhden asteen mittausvirhe on noin 50 % itse " +
+                "lämpötilaeroon nähden, joten höyrystimen lämpötehoa ei voi pitää " +
                 "luotettavana. Varmista antureiden eristäminen, asennus lämpötahnalla ja " +
                 "eristyksellä putken pinnalle sekä painemittauksen tarkkuus.",
             warning.explanation,
@@ -160,15 +169,24 @@ class PerformanceAnalysisTest {
         assertTrue(analysis.approach.evaporatorTooSmall)
 
         val assessments = AssessmentEngine.evaluate(
-            AssessmentInput(analysis = analysis),
+            AssessmentInput(
+                analysis = analysis,
+                evapOutC = 5.0,
+                evapSaturationC = 5.16,
+                evapMedium = "Vesi",
+            ),
             properties,
         )
-        val warning = assessments.first { it.title == "Lähestymislämpötila on pieni (höyrystin)" }
+        val warning = assessments.first { it.title == "Höyrystimen lähestymislämpö on pieni" }
         assertEquals(
-            "Lähestymislämpötila on pieni (0,16 K): yhden asteen mittausvirhe on noin " +
-                "6-kertainen itse lämpötilaeroon nähden, joten mitattua lämpötehoa ei voi " +
-                "pitää luotettavana. Varmista antureiden eristäminen, asennus lämpötahnalla ja " +
-                "eristyksellä putken pinnalle sekä painemittauksen tarkkuus.",
+            "Höyrystimen lähestymislämpö on pieni (0,16 K): mitattu lähtölämpötila 5,0 °C " +
+                "(vesi) ja kylmäaineen höyrystymislämpö 5,2 °C. Lähestymislämpö kertoo, " +
+                "kuinka lähellä lämmönvaihtimen toinen puoli pääsee kylmäaineen " +
+                "kylläispisteeseen. Pieni arvo tarkoittaa, ettei mitattua lämpötilaa voi " +
+                "erottaa kylläislämpötilasta: yhden asteen mittausvirhe on noin " +
+                "6-kertainen itse lämpötilaeroon nähden, joten höyrystimen lämpötehoa ei " +
+                "voi pitää luotettavana. Varmista antureiden eristäminen, asennus " +
+                "lämpötahnalla ja eristyksellä putken pinnalle sekä painemittauksen tarkkuus.",
             warning.explanation,
         )
     }
@@ -184,15 +202,16 @@ class PerformanceAnalysisTest {
         assertTrue(analysis.fluidDelta.evaporatorTooSmall)
 
         val assessments = AssessmentEngine.evaluate(
-            AssessmentInput(analysis = analysis),
+            AssessmentInput(analysis = analysis, evapMedium = "Keruuliuos"),
             properties,
         )
-        val warning = assessments.first { it.title == "Lämpötilaero on pieni (höyrystin)" }
+        val warning = assessments.first { it.title == "Höyrystimen lämpötilaero on pieni" }
         assertEquals(AssessmentLevel.Warning, warning.level)
         assertEquals(
-            "Lämpötilaero on pieni (0,16 K): yhden asteen mittausvirhe muuttaa lämpötehoa " +
-                "noin 625 %:lla. Varmista antureiden eristäminen ja asennus lämpötahnalla ja " +
-                "eristyksellä putken pinnalle.",
+            "Höyrystimen lämpötilaero on pieni (0,16 K, keruuliuos): lämpöteho lasketaan " +
+                "tästä lämpötilaerosta (Q = m_dot · cp · ΔT), joten yhden asteen mittausvirhe " +
+                "muuttaa lämpötehoa noin 625 %:lla. Varmista antureiden eristäminen ja " +
+                "asennus lämpötahnalla ja eristyksellä putken pinnalle.",
             warning.explanation,
         )
     }

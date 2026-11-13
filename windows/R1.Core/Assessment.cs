@@ -38,7 +38,7 @@ public sealed class AssessmentEngine {
         var values=new List<double>();foreach(var evap in new[]{0,3,5,7})foreach(var cond in new[]{35,40,45,50,55})if(Pressure(evap,false) is {} low&&Pressure(cond,true) is {} high&&low>0)values.Add(high/low);
         return ranges[fluid]=values.Count>0?(values.Min(),values.Max()):null;
     }
-    public IReadOnlyList<Assessment> Evaluate(Reading? reading,string fluid,string expansion,Compressor compressor,IReadOnlyCollection<string> manualRoles,bool electricalEnabled=true,bool heatingMode=false,IReadOnlyCollection<(string Key,string Label)>? requiredMeasurements=null) {
+    public IReadOnlyList<Assessment> Evaluate(Reading? reading,string fluid,string expansion,Compressor compressor,IReadOnlyCollection<string> manualRoles,bool electricalEnabled=true,bool heatingMode=false,IReadOnlyCollection<(string Key,string Label)>? requiredMeasurements=null,string evapSide="",string condSide="") {
         var result=new List<Assessment>();if(reading==null)return new[]{new Assessment(AssessmentLevel.Limitation,"Odotetaan mittausarvoja","Arvio muodostetaan käytettävissä olevista anturi- ja käsinarvoista.")};
         var p=reading.payload;var c=reading.calculated;
         // Puuttuvat mittauspisteet luetellaan suoraan: analyysi on osittainen,
@@ -51,14 +51,17 @@ public sealed class AssessmentEngine {
         if(p.GetValueOrDefault("p_low_barg")!=null&&c.GetValueOrDefault("evap_saturation_c")==null||p.GetValueOrDefault("p_high_barg")!=null&&c.GetValueOrDefault("cond_saturation_c")==null)result.Add(new(AssessmentLevel.Warning,"Kyllästyslämpöä ei voida laskea","Paine on kylmäaineen taulukkoalueen ulkopuolella tai kylmäaine puuttuu. Tarkista valinta ja bar(g)/bar(a); arvoa ei ekstrapoloida."));
         if(manualRoles.Count>0)result.Add(new(AssessmentLevel.Note,$"Analyysissä {manualRoles.Count} käsinarvoa","Käsinarvot täydentävät vain puuttuvia anturiarvoja. Ne ovat tämän käynnistyskerran analyysiarvoja, eivät todiste anturiyhteydestä eikä niitä lähetetä anturidatana."));
         // Lähestymislämpötilat: pieni lämpötilaero kylläislämpötilaan tarkoittaa,
-        // ettei mitattua lämpötilaa voi pitää luotettavana.
+        // ettei mitattua lämpötilaa voi pitää luotettavana. Kumpikin lämmönvaihtimi
+        // nimetään omalla nimellään ja väliaine mainitaan, jottei havainto jää
+        // geneeriseksi: sama teksti löytyy verkkokäyttöliittymästä.
         var analysis=PerformanceAnalysis.Evaluate(reading,heatingMode,fluid);
-        if(analysis.Approach.EvaporatorTooSmall)result.Add(new(AssessmentLevel.Warning,"Lähestymislämpötila on pieni (höyrystin)",ApproachWarning(analysis.Approach.EvaporatorK!.Value)));
-        if(analysis.Approach.CondenserTooSmall)result.Add(new(AssessmentLevel.Warning,"Lähestymislämpötila on pieni (lauhdutin)",ApproachWarning(analysis.Approach.CondenserK!.Value)));
+        var evapMedium=MediumLabel(evapSide);var condMedium=MediumLabel(condSide);
+        if(analysis.Approach.EvaporatorTooSmall)result.Add(new(AssessmentLevel.Warning,"Höyrystimen lähestymislämpö on pieni",ApproachWarning(analysis.Approach.EvaporatorK!.Value,"höyrystimen",evapMedium,p.GetValueOrDefault("evap_out_c")??p.GetValueOrDefault("evap_air_out_c"),c.GetValueOrDefault("evap_saturation_c"),"höyrystymislämpö")));
+        if(analysis.Approach.CondenserTooSmall)result.Add(new(AssessmentLevel.Warning,"Lauhduttimen lähestymislämpö on pieni",ApproachWarning(analysis.Approach.CondenserK!.Value,"lauhduttimen",condMedium,p.GetValueOrDefault("cond_out_c")??p.GetValueOrDefault("cond_air_out_c"),c.GetValueOrDefault("cond_saturation_c"),"lauhdumislämpö")));
         // Liuospuolen lämpötilaerot: lämpöteho lasketaan näistä, joten pieni
         // lämpötilaero tekee lämpötehosta herkän yhden asteen mittausvirheelle.
-        if(analysis.FluidDelta.EvaporatorTooSmall)result.Add(new(AssessmentLevel.Warning,"Lämpötilaero on pieni (höyrystin)",FluidDeltaWarning(analysis.FluidDelta.EvaporatorK!.Value)));
-        if(analysis.FluidDelta.CondenserTooSmall)result.Add(new(AssessmentLevel.Warning,"Lämpötilaero on pieni (lauhdutin)",FluidDeltaWarning(analysis.FluidDelta.CondenserK!.Value)));
+        if(analysis.FluidDelta.EvaporatorTooSmall)result.Add(new(AssessmentLevel.Warning,"Höyrystimen lämpötilaero on pieni",FluidDeltaWarning(analysis.FluidDelta.EvaporatorK!.Value,"höyrystimen",evapMedium)));
+        if(analysis.FluidDelta.CondenserTooSmall)result.Add(new(AssessmentLevel.Warning,"Lauhduttimen lämpötilaero on pieni",FluidDeltaWarning(analysis.FluidDelta.CondenserK!.Value,"lauhduttimen",condMedium)));
         // Energiatasapainon ristiintarkistus: kylmäainepuolen ja liuospuolen
         // lämpötehojen erotus.
         var balance=analysis.Balance;
@@ -88,14 +91,27 @@ public sealed class AssessmentEngine {
     /// ei voi päätellä lämpötehon virheriskiä. Pieni ero tarkoittaa, että mitattu
     /// lämpötila on käytännössä kylmäaineen kylläislämpötila: yhden asteen virhe
     /// on moninkertainen itse lämpötilaeroon nähden.
+    ///
+    /// Teksti nimeää lämmönvaihtimen, väliaineen ja lämpötilaparin, jotta
+    /// lukija tietää mistä lukemasta on kyse.
     /// </summary>
-    private static string ApproachWarning(double deltaK) {
+    /// <param name="deltaK">lähestymislämpö (K)</param>
+    /// <param name="genitive">lämmönvaihtimen genetiivi (höyrystimen/lauhduttimen)</param>
+    /// <param name="medium">väliaineen nimi</param>
+    /// <param name="outC">mitattu lähtölämpötila (°C)</param>
+    /// <param name="saturationC">kylmäaineen kylläislämpötila (°C)</param>
+    /// <param name="saturationName">kylläislämpötilan nimi (höyrystymislämpö/lauhdumislämpö)</param>
+    private static string ApproachWarning(double deltaK,string genitive,string medium,double? outC,double? saturationC,string saturationName) {
         var shown=RoundedDelta(deltaK);
         var impact=shown<1
             ? "on noin "+RoundPercent(1.0/shown)+"-kertainen"
             : "on noin "+RoundPercent(100.0/shown)+" %";
-        return "Lähestymislämpötila on pieni ("+DeltaText(shown)+" K): yhden asteen mittausvirhe "
-            +impact+" itse lämpötilaeroon nähden, joten mitattua lämpötehoa ei voi pitää luotettavana. "
+        return Capitalize(genitive)+" lähestymislämpö on pieni ("+DeltaText(shown)+" K): "
+            +"mitattu lähtölämpötila "+(outC is {} o?F(o)+" °C":"—")+" ("+medium+") "
+            +"ja kylmäaineen "+saturationName+" "+(saturationC is {} s?F(s)+" °C":"—")+". "
+            +"Lähestymislämpö kertoo, kuinka lähellä lämmönvaihtimen toinen puoli pääsee kylmäaineen kylläispisteeseen. "
+            +"Pieni arvo tarkoittaa, ettei mitattua lämpötilaa voi erottaa kylläislämpötilasta: yhden asteen mittausvirhe "
+            +impact+" itse lämpötilaeroon nähden, joten "+genitive+" lämpötehoa ei voi pitää luotettavana. "
             +"Varmista antureiden eristäminen, asennus lämpötahnalla ja eristyksellä putken pinnalle sekä painemittauksen tarkkuus.";
     }
 
@@ -106,13 +122,35 @@ public sealed class AssessmentEngine {
     /// (Q = m_dot · cp · ΔT), joten yhden asteen mittausvirhe muuttaa lämpötehoa
     /// suhteellisesti noin 100 / ΔT prosenttia.
     /// </summary>
-    private static string FluidDeltaWarning(double deltaK) {
+    /// <param name="deltaK">lämpötilaero (K)</param>
+    /// <param name="genitive">lämmönvaihtimen genetiivi (höyrystimen/lauhduttimen)</param>
+    /// <param name="medium">väliaineen nimi</param>
+    private static string FluidDeltaWarning(double deltaK,string genitive,string medium) {
         var shown=RoundedDelta(deltaK);
         var percent=Math.Clamp(RoundPercent(100.0/shown),1,9999);
-        return "Lämpötilaero on pieni ("+DeltaText(shown)+" K): yhden asteen mittausvirhe muuttaa "
-            +"lämpötehoa noin "+percent+" %:lla. Varmista antureiden eristäminen ja asennus "
+        return Capitalize(genitive)+" lämpötilaero on pieni ("+DeltaText(shown)+" K, "+medium+"): "
+            +"lämpöteho lasketaan tästä lämpötilaerosta (Q = m_dot · cp · ΔT), joten yhden asteen "
+            +"mittausvirhe muuttaa lämpötehoa noin "+percent+" %:lla. Varmista antureiden eristäminen ja asennus "
             +"lämpötahnalla ja eristyksellä putken pinnalle.";
     }
+
+    /// <summary>
+    /// Väliaineen nimi suomeksi.
+    ///
+    /// Sama nimitys kuin verkkokäyttöliittymässä, jotta havainnot lukevat
+    /// samalla tavalla kaikilla alustoilla.
+    /// </summary>
+    public static string MediumLabel(string side)=>side switch {
+        "water"=>"vesi",
+        "glycol"=>"vesi/glykoli",
+        "brine"=>"keruuliuos",
+        "air"=>"ilma",
+        "direct"=>"suora kylmäaine–ilma",
+        _=>"väliaine",
+    };
+
+    /// <summary>Iso alkkiraha suomalaiseen lauseeseen.</summary>
+    private static string Capitalize(string value)=>value.Length>0?char.ToUpper(value[0])+value.Substring(1):value;
 
     /// <summary>
     /// Pyöristää luvun puolilukua ylöspäin samaan tapaa kuin Android ja web.

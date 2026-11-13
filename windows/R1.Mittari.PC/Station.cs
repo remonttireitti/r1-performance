@@ -153,7 +153,7 @@ public sealed class Station : Notify, IDisposable {
             // ääneen, jotta tulosta ei luettaisi täydellisenä analysinä.
             var analysis=serverAssessments.Count>0
                 ? serverAssessments
-                : assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements);
+                : assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements,SelectedProjectConfiguration?.EvapSide??"",SelectedProjectConfiguration?.CondSide??"");
             var items=new List<Assessment>(analysis);
             if(serverAssessments.Count==0)items.Insert(0,new(AssessmentLevel.Limitation,"Analyysi ei ole palvelimelta",(assessmentError!=""?assessmentError:"Palvelinta ei ole tavoitettu")+". Alla on mittausaseman oma pikakartoitus, ei täydellinen analyysi."));
             items.AddRange(DataQualityAssessments);
@@ -318,8 +318,10 @@ public sealed class Station : Notify, IDisposable {
             // Mittauksen luotettavuus: lähestymislämpötila, energiatasapainon
             // ristiintarkistus ja kylmäaineen määrän tila.
             var analysis=PerformanceAnalysis.Evaluate(DisplayReading,HeatingMode,EffectiveFluid);
-            yield return new("Lähestymislämpö (höyrystin)",Format(analysis.Approach.EvaporatorK)+" K");
-            yield return new("Lähestymislämpö (lauhdutin)",Format(analysis.Approach.CondenserK)+" K");
+            var evapMedium=AssessmentEngine.MediumLabel(SelectedProjectConfiguration?.EvapSide??"");
+            var condMedium=AssessmentEngine.MediumLabel(SelectedProjectConfiguration?.CondSide??"");
+            yield return new($"Lähestymislämpö höyrystin ({evapMedium})",Format(analysis.Approach.EvaporatorK)+" K");
+            yield return new($"Lähestymislämpö lauhdutin ({condMedium})",Format(analysis.Approach.CondenserK)+" K");
             yield return new("Energiatasapainon poikkeama",analysis.Balance.DeviationPct is {} deviation?Format(deviation,"0.0")+" %":"—");
             yield return new("Kylmäaineen määrä",analysis.Charge.Undercharged?"vajaa":analysis.Charge.Overcharged?"ylitäyttynä":"tasossa");
         }

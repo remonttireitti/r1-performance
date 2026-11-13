@@ -14,6 +14,7 @@ import fi.remonttireitti.r1.data.R1PayloadMapper
 import fi.remonttireitti.r1.data.R1Customer
 import fi.remonttireitti.r1.data.R1Project
 import fi.remonttireitti.r1.data.R1Reading
+import fi.remonttireitti.r1.data.R1SideType
 import fi.remonttireitti.r1.data.SessionManager
 import fi.remonttireitti.r1.data.SessionState
 import fi.remonttireitti.r1.data.SupabaseClient
@@ -1142,12 +1143,16 @@ class MeasurementViewModel(
     /**
      * Kerää arvioita varten tarvittavat arvot.
      *
-     * Syöttövaihe on oletukseltaan TXV, koska Android-sovellus ei vielä
-     * valitse projektia.
+     * Väliaineet ja lähtölämpötilat otetaan projektista ja antureista, jotta
+     * lähestymislämpötilan havainto nimeää saman lämmönvaihtimen ja väliaineen
+     * kuin verkkokäyttöliittymä.
      */
     private fun assessmentInput(): AssessmentInput {
         val engineState = engine.state.value
         val cop = engineState.cop
+        val project = _state.value.projects.firstOrNull { it.id == _state.value.projectId }
+        val evapSide = R1SideType.fromValue(project?.evapSideType)
+        val condSide = R1SideType.fromValue(project?.condSideType)
         return AssessmentInput(
             fluid = engineState.refrigerant.ifBlank { "R410A" },
             expansion = "txv",
@@ -1161,6 +1166,10 @@ class MeasurementViewModel(
             liquidTempC = engineState.sensors.tLiquidC,
             evapSaturationC = cop?.evaporationTempC,
             condSaturationC = cop?.condensingTempC,
+            evapMedium = evapSide.label,
+            condMedium = condSide.label,
+            evapOutC = engineState.sensors.evapOutC ?: engineState.sensors.evapAirOutC,
+            condOutC = engineState.sensors.condOutC ?: engineState.sensors.condAirOutC,
             superheatK = cop?.superheatK,
             subcoolingK = cop?.subcoolingK,
             cop = cop?.cop ?: engineState.sideCop ?: engineState.condSideCop,
