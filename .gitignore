@@ -37,3 +37,4 @@ android/keystore.properties
 __pycache__/
 *.pyc
 .venv/
+release/
