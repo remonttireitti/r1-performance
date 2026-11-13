@@ -49,6 +49,16 @@ public sealed class ProjectConfiguration {
     };
     /// Mitataanko kylmäaineen korkeapaine. null = ei asetettu.
     public bool? HighPressureMeasured {get;init;}
+    /// <summary>
+    /// Mittausprofiili, joka on valittu verkkokäyttöliittymässä.
+    ///
+    /// Mittausasema seuraa valintaa eikä voi muuttaa sitä. Tyhjä arvo
+    /// tarkoittaa, ettei valintaa ole tehty: silloin laite määrää profiilin
+    /// laitetyypin mukaan.
+    /// </summary>
+    public string? MeasurementProfileId {get;init;}
+    /// <summary>Mittausprofiili, jota tässä mittauksessa käytetään.</summary>
+    public MeasurementProfile MeasurementProfile=>MeasurementProfiles.For(Equipment,HighPressureMeasured,MeasurementProfileId);
     /// Onko laite ilmalämpöpumppu (ILP), jossa korkeapaine jää usein
     /// mittaamatta ja lämmitystoiminto voidaan mitata.
     public bool IsAirHeatPump=>Equipment is "air_to_water_hp";
@@ -116,6 +126,10 @@ public sealed class ProjectConfiguration {
         var phase=S("supply_phase");int? supply=phase is "1" or "single_phase" or "single" ? 1 : phase is "3" or "three_phase" or "three" ? 3 : null;
         var meter=S("electrical_meter");string? electricalMeter=meter is "esp32" or "testo"?meter:null;
         bool? highPressure=row.TryGetProperty("high_pressure_measured",out var high)&&high.ValueKind==JsonValueKind.True?true:high.ValueKind==JsonValueKind.False?false:null;
+        // Mittausprofiili luetaan projektista. Puuttuva sarake (migraatio ei
+        // ole ajettu) ei saa kaata projektin lukea, joten arvo jätetään
+        // tyhjäksi ja laite määrää profiilin itse.
+        var profile=S("measurement_profile");string? measurementProfile=profile is "full_circuit" or "refrigeration_plant" or "split_cooling"?profile:null;
         var fluid=S("refrigerant");
         // Kompressorin laskentatiedot haetaan katalogista projektin
         // `compressor_model_id` -tunnisteen perusteella.
@@ -125,7 +139,7 @@ public sealed class ProjectConfiguration {
         var manualPoints=new Dictionary<string,double>();
         if(row.TryGetProperty("manual_points",out var points)&&points.ValueKind==JsonValueKind.Object)foreach(var point in points.EnumerateObject())if(point.Value.ValueKind==JsonValueKind.Number&&point.Value.TryGetDouble(out var number)&&double.IsFinite(number))manualPoints[point.Name]=number;
         var hydronic=row.TryGetProperty("hydronic",out var hydronicRow)?HydronicAnchored.ParseOptions(hydronicRow):HydronicOptions.Default;
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,HighPressureMeasured=highPressure,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,HighPressureMeasured=highPressure,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {

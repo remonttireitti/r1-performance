@@ -27,6 +27,12 @@ public sealed record MeasurementProfile(
     IReadOnlyList<string> Points) {
     /// <summary>Kuuluuko rooli tähän profiiliin.</summary>
     public bool Includes(string role)=>Roles.Contains(role);
+    /// <summary>
+    /// Näytettävä nimi.
+    ///
+    /// Valikossa profiili näytetään nimellä, ei koko tietueena.
+    /// </summary>
+    public override string ToString()=>Label;
 }
 
 public static class MeasurementProfiles {
@@ -135,7 +141,12 @@ public static class MeasurementProfiles {
     /// </summary>
     /// <param name="equipment">laitetyyppi</param>
     /// <param name="highPressure">mitataanko korkeapaine projektissa</param>
-    public static MeasurementProfile For(string equipment,bool? highPressure){
+    /// <param name="profileId">verkkokäyttöliittymässä valittu profiili</param>
+    public static MeasurementProfile For(string equipment,bool? highPressure,string? profileId=null){
+        if(!string.IsNullOrWhiteSpace(profileId)){
+            var stored=All.FirstOrDefault(p=>p.Id==profileId);
+            if(stored!=null)return stored;
+        }
         if(equipment is "cold_room" or "freezer" or "air_conditioner")return RefrigerationPlant;
         if(equipment=="air_to_air_hp"||highPressure==false)return SplitCooling;
         return FullCircuit;

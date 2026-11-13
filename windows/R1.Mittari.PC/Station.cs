@@ -16,7 +16,7 @@ public sealed class Station : Notify, IDisposable {
     private Secrets secrets; private readonly IProbeRoleStore roleStore;
     private readonly IOpenMeasurementProvider measurementProvider; private readonly IMeasurementSelectionStore measurementSelection;
     public ObservableCollection<OpenMeasurement> OpenMeasurements {get;}=new(); private OpenMeasurement? chosenMeasurement;
-    public OpenMeasurement? ChosenMeasurement {get=>chosenMeasurement;set{if(!Set(ref chosenMeasurement,value))return;if(value!=null){SelectedProjectConfiguration=null;measurementProfileChanged=false;measurementSelection.ProjectId=value.Id;_ = LoadProjectConfiguration(value.Id);_ = RefreshRecordingState();}else{SelectedProjectConfiguration=null;RecordingActive=false;recordingSessionId=null;Refresh();}}}
+    public OpenMeasurement? ChosenMeasurement {get=>chosenMeasurement;set{if(!Set(ref chosenMeasurement,value))return;if(value!=null){SelectedProjectConfiguration=null;measurementSelection.ProjectId=value.Id;_ = LoadProjectConfiguration(value.Id);_ = RefreshRecordingState();}else{SelectedProjectConfiguration=null;RecordingActive=false;recordingSessionId=null;Refresh();}}}
     public string OpenMeasurementStatus {get;private set;}="Ladataan tallennetun käyttäjän avoimet mittaukset…";
     public ProjectConfiguration? SelectedProjectConfiguration {get;private set;}
     public bool HasProject=>ChosenMeasurement!=null;
@@ -40,37 +40,17 @@ public sealed class Station : Notify, IDisposable {
     /// olisi määritellyt sen mitattavaksi.
     public bool MeasuresHighPressure=>ChosenMeasurementProfile?.HighPressure
         ??(SelectedProjectConfiguration?.MeasuresHighPressure??true);
-    /// Mittausprofiilit, joista tekniko valitsee mittauksen aloitusnäkymässä.
-    public ObservableCollection<MeasurementProfile> MeasurementProfileOptions {get;}=new();
-    private MeasurementProfile? chosenMeasurementProfile;
     /// <summary>
-    /// Valittu mittausprofiili.
+    /// Mittausprofiili, jota tässä mittauksessa käytetään.
     ///
-    /// Profiili määrää, mitä mittauspisteitä mittauksessa käytetään ja
-    /// kysytään. Kun projekti ladataan, profiili asetetaan laitetyypin mukaan.
+    /// Profiili valitaan verkkokäyttöliittymässä projektin asetuksena, ja
+    /// mittausasema seuraa sitä. Sitä ei voi muuttaa mittausasemasta.
     /// </summary>
-    public MeasurementProfile? ChosenMeasurementProfile{get=>chosenMeasurementProfile;set{
-        if(!Set(ref chosenMeasurementProfile,value))return;
-        measurementProfileChanged=true;
-        Refresh();
-    }}
-    private bool measurementProfileChanged;
+    public MeasurementProfile? ChosenMeasurementProfile=>SelectedProjectConfiguration?.MeasurementProfile;
     /// Mittausprofiilin kuvaus käyttöliittymää varten.
     public string MeasurementProfileSummary=>ChosenMeasurementProfile is {} profile
         ?profile.Label+" · "+profile.Requirements
         :"Ei mittausprofiilia valittu";
-    /// <summary>
-    /// Asettaa mittausprofiilin projektin laitetyypin mukaan.
-    ///
-    /// Käyttäjän oma valinta säilyy, joten profiilin vaihto ei pyyhkö yhtään
-    /// omaa valintaa hiljaa pois.
-    /// </summary>
-    /// <param name="configuration">projektin kokoonpano</param>
-    private void ApplyDerivedMeasurementProfile(ProjectConfiguration configuration) {
-        if(measurementProfileChanged)return;
-        var derived=MeasurementProfiles.For(configuration.Equipment,configuration.MeasuresHighPressure);
-        if(!Set(ref chosenMeasurementProfile,derived))Refresh();
-    }
 
     /// <summary>
     /// Onko valittu profiili yhteensopiva projektin laitetyypin kanssa.
@@ -414,8 +394,6 @@ public sealed class Station : Notify, IDisposable {
         Settings=Store.LoadSettings();Settings.SampleIntervalSeconds=Math.Clamp(Settings.SampleIntervalSeconds,.5,60);secrets=Store.LoadSecrets();pairedKeyAtStartup=secrets.DeviceKey;if(secrets.DeviceOwnerUserId=="" && secrets.UserId!="")secrets.DeviceOwnerUserId=secrets.UserId;intervalInput=new IntervalInput(Settings.SampleIntervalSeconds);measurementProvider=new UserOpenMeasurementProvider(cloud,()=>AccessToken());pending=Store.LoadQueue();HardwareId=Store.HardwareId;
         foreach(var role in Roles.All.Where(r=>r.Id!="None"))ManualInputs.Add(new ManualInput(role,Refresh));
         foreach(var value in ManualCalculated.All)ManualCalculatedInputs.Add(new ManualCalculatedInput(value,Refresh));
-        foreach(var profile in MeasurementProfiles.All)MeasurementProfileOptions.Add(profile);
-        chosenMeasurementProfile=MeasurementProfiles.FullCircuit;
         activeHost=Settings.Host; roleStore=new LocalProbeRoleStore(Path.Combine(Store.Root,"probe-roles.json"));measurementSelection=new LocalMeasurementSelectionStore(Path.Combine(Store.Root,"measurement-selection.json"));
         Subnets=TestoClient.LocalPrefixes();subnet=Subnets.FirstOrDefault(p=>Settings.Host.StartsWith(p+"."))??Subnets.FirstOrDefault()??"192.168.50";
         if(!Subnets.Contains(subnet)) Subnets=Subnets.Append(subnet).ToArray();
@@ -772,7 +750,7 @@ public sealed class Station : Notify, IDisposable {
             if(current!=null&&current.CompressorModelId==configuration.CompressorModelId) {
                 var compressor=current.Compressor;compressor.Refrigerant=configuration.Fluid;configuration.Compressor=compressor;
             } else await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;lastProjectSync=DateTimeOffset.UtcNow;projectError="";ApplyDerivedMeasurementProfile(configuration);Refresh();
+            SelectedProjectConfiguration=configuration;lastProjectSync=DateTimeOffset.UtcNow;projectError="";Refresh();
         } catch(Exception e) {
             // Verkkohäiriö ei pysäytä mittausta: vanhat asetukset pysyvät voimassa.
             projectError=e.Message;
@@ -808,7 +786,7 @@ public sealed class Station : Notify, IDisposable {
             if(!HasUser||ChosenMeasurement?.Id!=id)return;
             var configuration=ProjectConfiguration.Parse(rows[0]);
             await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;sampleCadence.Reset();ApplyDerivedMeasurementProfile(configuration);Refresh();
+            SelectedProjectConfiguration=configuration;sampleCadence.Reset();Refresh();
         }catch(Exception e){OpenMeasurementStatus="Projektin asetuksia ei voitu lukea: "+e.Message;Message=OpenMeasurementStatus;Refresh();}
     }
 

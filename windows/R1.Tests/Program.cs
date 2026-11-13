@@ -520,6 +520,19 @@ Test("Maalampopumpun profiili sisaltaa energiatasapainon pisteet",()=>{
     Assert(MeasurementProfiles.PointLabels.ContainsKey("evap_air_humidity_in_pct"),"pisteen nimi");
     Assert(MeasurementProfiles.PointUnits["evap_airflow_m3h"]=="m³/h","yksikko");
 });
+Test("Mittausprofiili tulee projektista eikä mittausasema voi muuttaa sitä",()=>{
+    using var json=JsonDocument.Parse("{\"id\":\"p\",\"equipment_type\":\"ground_source_hp\",\"measurement_profile\":\"split_cooling\"}");
+    var project=ProjectConfiguration.Parse(json.RootElement);
+    Assert(project.MeasurementProfileId=="split_cooling","profiili luettu projektista");
+    Assert(project.MeasurementProfile.Id=="split_cooling","verkkovalinta ohittaa laitetyypin");
+    Assert(!project.MeasurementProfile.HighPressure,"korkeapainetta ei mitata");
+    using var none=JsonDocument.Parse("{\"id\":\"p2\",\"equipment_type\":\"freezer\"}");
+    var other=ProjectConfiguration.Parse(none.RootElement);
+    Assert(other.MeasurementProfileId==null,"ilman valintaa");
+    Assert(other.MeasurementProfile.Id=="refrigeration_plant","laitetyyppi määrää profiilin");
+    using var broken=JsonDocument.Parse("{\"id\":\"p3\",\"equipment_type\":\"chiller\",\"measurement_profile\":\"mystery\"}");
+    Assert(ProjectConfiguration.Parse(broken.RootElement).MeasurementProfileId==null,"tuntematon arvo hylatään");
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);
