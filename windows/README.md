@@ -27,6 +27,14 @@ Avoimet projektit luetaan tallennetun käyttäjän bearer-istunnolla ja Supabase
 
 Ingest käyttää edelleen nykyistä laitereititystä, ei projektivalintaa: `x-device-key`, `{hardware_id, firmware_version, readings:[{sample_id,recorded_at,payload,calculated}]}`. Näytteitä 1–100/pyyntö, enintään 64 numeerista/null-payloadkenttää. Uutta device-key-projektilista-/project_id-sopimusta ei ole arvattu. `IOpenMeasurementProvider` erottaa nykyisen käyttäjä-RLS-sovittimen myöhemmästä laiteavainsovittimesta. Projektivalinta ei muuta webin laitelinkkejä.
 
+## Projektin automaattinen päivitys (13.11.2026)
+
+Mittausasema hakee valitun projektin rivin pilvestä noin **viiden sekunnin** välein (`projectTimer`). Näin verkkokäyttöliittymässä syötetyt käsinarvot ja asetukset näkyvät PC:ssa ilman käyttäjän toimia. Web ei voi pakottaa päivitystä, koska mittausasema avaa yhteyden ulospäin eikä palvelin lähetä sille käskyjä. Päivityksen tila näkyy kohdassa ASETUKSET → MITTAUS: "Projekti päivitetty HH:mm:ss · väli 5 s".
+
+Projektin `manual_points`-avaimet ovat samat kuin verkkokäyttöliittymässä, ja ne mappautuvat mittausrooleiksi: `evap_flow` → Nestevirtaus (höyrystin), `cond_flow` → Nestevirtaus (lauhdutin), `heat_supply_c` ja `heat_return_c` → lämmityspiiri, `heat_circuit_flow` ja `heat_flow` → lämmitys- ja keruupiirin virtaama, `dhw_supply_c` → käyttövesi. Käsinarvot täydentävät antureita: mitattu arvo on aina ensisijainen, ja kaaviossa arvo on merkitty **KÄSIN** tai tähdellä. Lämmitys- ja keruupiirin pisteet huomioidaan vain piireissä, jotka kuuluvat kohteen kokoonpanoon.
+
+Nestevirtaus on kaikilla alustoilla **l/min** (samoin kuin verkkokäyttöliittymässä ja Android-sovelluksessa). Teston tilavirtakanavat raportoivat m³/h, joten kanavan yksikkö normalisoidaan roolin mukaan (×60). Vesipuolen lämpöteho lasketaan näin: l/min / 60 (kg/s) · 4,18 kJ/kgK · ΔT.
+
 ## Arvio ja käsinarvot
 
 Arvio käyttää saatavilla olevia mittauksia: tulistus, alijäähdytys, absoluuttipaineista laskettu painesuhde ja puuttuvien tietojen rajoitukset. EEV/TXV:n tulistusvertailut erotetaan. Nämä ovat **suuntaa antavia tarkistuksia, eivät valmistajan säätö- tai täyttöohjeita**, eivätkä yksin osoita komponenttivikaa tai oikeaa kylmäainetäyttöä.

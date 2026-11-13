@@ -407,6 +407,44 @@ Test("Testo-lämpötila-antureilla tuloksen luotettavuus on yli 80 %",()=>{
     Assert(Reliability.TestoTemperatureConnected(new Reading("t","t",new(){["_status_air_temp_connected"]=1},new())),"ilman lämpötila-anturit");
     Assert(Reliability.TestoNotice.Contains("80 %"),"ilmoitus kertoo luotettavuuden");
 });
+Test("Verkkokäyttöliittymän käsinarvot mappautuvat mittausrooleiksi",()=>{
+    Assert(Measurement.RoleForField("evap_flow")=="WaterFlow","evap_flow");
+    Assert(Measurement.RoleForField("cond_flow")=="CondWaterFlow","cond_flow");
+    Assert(Measurement.RoleForField("evap_in_c")=="EvapInTemperature","evap_in_c");
+    Assert(Measurement.RoleForField("evap_out_c")=="EvapOutTemperature","evap_out_c");
+    Assert(Measurement.RoleForField("cond_in_c")=="CondInTemperature","cond_in_c");
+    Assert(Measurement.RoleForField("heat_supply_c")=="HeatSupplyTemperature","heat_supply_c");
+    Assert(Measurement.RoleForField("heat_return_c")=="HeatReturnTemperature","heat_return_c");
+    Assert(Measurement.RoleForField("heat_circuit_flow")=="HeatCircuitFlow","heat_circuit_flow");
+    Assert(Measurement.RoleForField("heat_flow")=="HeatFlow","heat_flow");
+    Assert(Measurement.RoleForField("dhw_supply_c")=="DhwSupplyTemperature","dhw_supply_c");
+    Assert(Measurement.FieldUnit("WaterFlow")=="l/min","nestevirtaus");
+    Assert(Measurement.FieldUnit("CondWaterFlow")=="l/min","lauhduttimen nestevirtaus");
+    Assert(Measurement.FieldUnit("HeatCircuitFlow")=="l/min","lämmityspiirin virtaama");
+    Assert(Measurement.FieldUnit("AirVolumeFlow")=="m³/h","ilmavirtaus");
+});
+Test("Nestevirtaus on l/min ja lämpöteho lasketaan kuten verkkokäyttöliittymässä",()=>{
+    var inputs=new[]{
+        new Input(new Channel("e","T115i","Temperature","1",Kind.Temperature,7,"°C"),"EvapInTemperature",true),
+        new Input(new Channel("e2","T115i","Temperature","2",Kind.Temperature,2.2,"°C"),"EvapOutTemperature",true),
+        new Input(new Channel("f","T405i","VolumeFlow","1",Kind.VolumeFlow,25,"l/min"),"WaterFlow",true)};
+    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,highPressureMeasured:false);
+    // 25 l/min = 0,4167 kg/s ja 0,4167 * 4,18 * 4,8 K = 8,36 kW
+    Near(reading.payload["evap_air_capacity_kw"],8.36,.01);
+    Near(reading.payload["evap_flow"],25);
+});
+Test("Lämmitys- ja keruupiirin pisteet kuuluvat vain oikeaan piiriin",()=>{
+    using var mlp=JsonDocument.Parse("{\"equipment_type\":\"ground_source_hp\",\"hydronic\":{\"dhw_tank\":true}}");
+    var p=ProjectConfiguration.Parse(mlp.RootElement);
+    Assert(p.IsRelevantRole("HeatSupplyTemperature")&&p.IsRelevantRole("HeatReturnTemperature"),"lämmityspiiri");
+    Assert(p.IsRelevantRole("HeatFlow")&&p.IsRelevantRole("HeatCircuitFlow"),"keruu- ja lämmitysvirtaama");
+    Assert(p.IsRelevantRole("DhwSupplyTemperature"),"käyttövesi");
+    using var ilp=JsonDocument.Parse("{\"equipment_type\":\"air_to_water_hp\"}");
+    var q=ProjectConfiguration.Parse(ilp.RootElement);
+    Assert(q.IsRelevantRole("HeatSupplyTemperature"),"ILP:n lämmityspiiri");
+    Assert(!q.IsRelevantRole("HeatFlow"),"ILP:llä ei ole keruupiiriä");
+    Assert(!q.IsRelevantRole("DhwSupplyTemperature"),"ilman käyttövesivaraajaa");
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

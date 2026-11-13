@@ -154,7 +154,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.23";
+    public const string AppVersion="1.0.24";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -168,6 +168,9 @@ public sealed class Measurement {
         ["EvapInTemperature"]="evap_in_c",["EvapOutTemperature"]="evap_out_c",["CondInTemperature"]="cond_in_c",["CondOutTemperature"]="cond_out_c",
         ["EvapAirInTemperature"]="evap_air_in_c",["EvapAirOutTemperature"]="evap_air_out_c",["CondAirInTemperature"]="cond_air_in_c",["CondAirOutTemperature"]="cond_air_out_c",
         ["AirVolumeFlow"]="evap_airflow_m3h",["CondAirVolumeFlow"]="cond_airflow_m3h",["Humidity"]="humidity_pct",["DewPoint"]="dew_point_c",
+        ["WaterFlow"]="evap_flow",["CondWaterFlow"]="cond_flow",
+        ["HeatSupplyTemperature"]="heat_supply_c",["HeatReturnTemperature"]="heat_return_c",["DhwSupplyTemperature"]="dhw_supply_c",
+        ["HeatCircuitFlow"]="heat_circuit_flow",["HeatFlow"]="heat_flow",
         ["ExpansionOutTemperature"]="t_expansion_out_c",
         ["EvapAirInHumidity"]="evap_air_humidity_in_pct",["EvapAirOutHumidity"]="evap_air_humidity_out_pct",["CondAirInHumidity"]="cond_air_humidity_in_pct",["CondAirOutHumidity"]="cond_air_humidity_out_pct",
         ["EvapAirInDewPoint"]="evap_air_dewpoint_in_c",["EvapAirOutDewPoint"]="evap_air_dewpoint_out_c",["CondAirInDewPoint"]="cond_air_dewpoint_in_c",["CondAirOutDewPoint"]="cond_air_dewpoint_out_c",
@@ -194,10 +197,7 @@ public sealed class Measurement {
         return null;
     }
     /// <summary>Mittausavaimen yksikkö roolin perusteella.</summary>
-    public static string FieldUnit(string role) => Roles.Find(role).Kind switch {
-        Kind.Pressure=>"bar(g)",Kind.Temperature or Kind.DewPoint=>"°C",Kind.Velocity=>"m/s",
-        Kind.VolumeFlow=>role.Contains("WaterFlow")?"l/min":"m³/h",Kind.Humidity=>"%",Kind.Power=>"W",
-        Kind.Current=>"A",Kind.Voltage=>"V",Kind.PowerFactor=>"",_=>""};
+    public static string FieldUnit(string role) => RoleUnits.Unit(role);
     /// Anturit, joiden rooli on mitattu ja jolla on mittausavain.
     /// Yhdelle anturille (malli + sarja) raportoidaan yksi rooli: sama
     /// anturi muistaa roolinsa myös pilvessä.
@@ -267,8 +267,10 @@ public sealed class Measurement {
         double? Capacity(string prefix) {
             var water=values.GetValueOrDefault(prefix=="Evap" ? "WaterFlow" : "CondWaterFlow");
             var tin=values.GetValueOrDefault(prefix+"InTemperature");var tout=values.GetValueOrDefault(prefix+"OutTemperature");
-            // Android maps normalized m3/h to its water-role convention with factor 60.
-            if(water!=null && tin!=null && tout!=null) return water*60/60*4.18*(tin-tout);
+            // Nestevirtaus on l/min (samoin kuin verkkokäyttöliittymässä ja
+            // Android-sovelluksessa): massa on l/min jaettuna 60:lla (kg/s) ja
+            // lämpöteho on massa * 4,18 kJ/kgK * lämpötilaero.
+            if(water!=null && tin!=null && tout!=null) return water/60*4.18*(tin-tout);
             var flow=values.GetValueOrDefault(prefix=="Evap" ? "AirVolumeFlow" : "CondAirVolumeFlow");
             tin=values.GetValueOrDefault(prefix+"AirInTemperature"); tout=values.GetValueOrDefault(prefix+"AirOutTemperature");
             if(flow==null || tin==null || tout==null) return null;

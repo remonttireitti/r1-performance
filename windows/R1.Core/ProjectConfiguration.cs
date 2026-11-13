@@ -75,6 +75,12 @@ public sealed class ProjectConfiguration {
         if((role.StartsWith("CondAir")||role=="CondAirVelocity")&&!condAir)return false;
         if((role is "EvapInTemperature" or "EvapOutTemperature" or "WaterFlow")&&evapAir)return false;
         if((role is "CondInTemperature" or "CondOutTemperature" or "CondWaterFlow")&&condAir)return false;
+        // Lämmitys- ja keruupiirin pisteet ovat vain niissä piireissä, jotka
+        // kyseiselle laiteelle kuuluvat (sama politiikka kuin webissä).
+        var policy=HydronicAnchored.Policy(Equipment);
+        if((role is "HeatSupplyTemperature" or "HeatReturnTemperature" or "HeatCircuitFlow")&&!policy.Heating)return false;
+        if(role=="HeatFlow"&&!policy.Collection)return false;
+        if(role=="DhwSupplyTemperature"&&!Hydronic.DhwTank)return false;
         return true;
     }
     public static ProjectConfiguration Parse(JsonElement row) {

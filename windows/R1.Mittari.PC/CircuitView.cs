@@ -186,7 +186,7 @@ public sealed class CircuitView : FrameworkElement {
         Text(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x,414,10,Muted);Text(dc,coil==null?"ei mitattu":F(coil)+" °C",x,430,coil==null?12:15,coil==null?Muted:Ink,true);
         var velocity=Role(prefix=="Evap"?"AirVelocity":"CondAirVelocity");var flow=air?V(prefix=="Evap"?"evap_airflow_m3h":"cond_airflow_m3h"):Role(prefix=="Evap"?"WaterFlow":"CondWaterFlow");
         if(air)Text(dc,"v  "+(velocity==null?"ei mitattu":F(velocity,2)+" m/s"),x,463,12,velocity==null?Muted:Ink,true);
-        Text(dc,"qv  "+(flow==null?"ei mitattu":F(flow)+" m³/h"),x,air?482:463,12,flow==null?Muted:Ink,true);
+        Text(dc,"qv  "+(flow==null?"ei mitattu":F(flow)+" "+(air?"m³/h":"l/min")),x,air?482:463,12,flow==null?Muted:Ink,true);
     }
     /// <summary>
     /// Lämmitys- ja keruupiiri kiinni lauhduttimessa ja höyrystimessä.
@@ -277,32 +277,22 @@ public sealed class CircuitView : FrameworkElement {
             }
         }
     }
-    /// <summary>Piirin arvolaatikon arvo anturin roolista.</summary>
-    private double? BoxValue(string key)=>key switch {
-        "cond_out_c"=>Role("CondOutTemperature"),
-        "cond_in_c"=>Role("CondInTemperature"),
-        "cond_flow"=>Role("CondWaterFlow"),
-        "evap_out_c"=>Role("EvapOutTemperature"),
-        "evap_in_c"=>Role("EvapInTemperature"),
-        "evap_flow"=>Role("WaterFlow"),
-        "heat_circuit_flow"=>Role("CondWaterFlow"),
-        "dhw_supply_c"=>V("dhw_supply_c"),
-        _=>null,
+    /// <summary>
+    /// Kaavion arvolaatikkojen avaimet ja niitä vastaavat mittausroolit.
+    ///
+    /// Avaimet ovat samat kuin verkkokäyttöliittymässä, joten lämpötilat,
+    /// virtaamat ja lämmityspiirin arvot näkyvät molemmissa samalla tavalla.
+    /// </summary>
+    private static readonly Dictionary<string,string> BoxRoles=new(){
+        ["cond_out_c"]="CondOutTemperature",["cond_in_c"]="CondInTemperature",["cond_flow"]="CondWaterFlow",
+        ["evap_out_c"]="EvapOutTemperature",["evap_in_c"]="EvapInTemperature",["evap_flow"]="WaterFlow",
+        ["heat_supply_c"]="HeatSupplyTemperature",["heat_return_c"]="HeatReturnTemperature",["heat_flow"]="HeatFlow",
+        ["heat_circuit_flow"]="HeatCircuitFlow",["dhw_supply_c"]="DhwSupplyTemperature",
     };
+    /// <summary>Piirin arvolaatikon arvo anturin roolista.</summary>
+    private double? BoxValue(string key)=>BoxRoles.TryGetValue(key,out var role)?Role(role):null;
     /// <summary>Onko arvo syötetty käsin.</summary>
-    private bool IsManualBox(string key){
-        var role=key switch {
-            "cond_out_c"=>"CondOutTemperature",
-            "cond_in_c"=>"CondInTemperature",
-            "cond_flow"=>"CondWaterFlow",
-            "evap_out_c"=>"EvapOutTemperature",
-            "evap_in_c"=>"EvapInTemperature",
-            "evap_flow"=>"WaterFlow",
-            "heat_circuit_flow"=>"CondWaterFlow",
-            _=>"",
-        };
-        return role!=""&&ManualRoles?.Contains(role)==true;
-    }
+    private bool IsManualBox(string key)=>BoxRoles.TryGetValue(key,out var role)&&ManualRoles?.Contains(role)==true;
     private void Electrical(DrawingContext dc,double cx) {
         var current=V("electrical_current_a");
         var estimate=V("_status_electrical_phase_estimate")!=null;

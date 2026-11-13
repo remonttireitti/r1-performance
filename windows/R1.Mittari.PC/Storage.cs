@@ -98,5 +98,27 @@ public sealed class SensorRow : Notify {
     public SensorRow(Channel c,string role,string area,Action<SensorRow> edited) {Channel=c;this.role=role;this.area=area;this.edited=edited;}
     public void Update(Channel c,DateTimeOffset now) {Channel=c;Link.Observe(c.Value!=null,now);Refresh();}
     public Input Input(DateTimeOffset now)=>new(Channel,Role,Link.Fresh(now),ParseNumber(Area));
+    /// <summary>
+    /// Yksikkö normalisoidaan roolin mukaan.
+    ///
+    /// Nestevirtausroolissa arvo on l/min (samoin kuin verkkokäyttöliittymässä
+    /// ja Android-sovelluksessa), vaikka laite raportoi tilavirtauksen m3/h.
+    /// Ilmavirtausroolissa arvo on m3/h.
+    /// </summary>
+    public static Channel Normalize(Channel channel,string role) {
+        if(channel.Kind!=Kind.VolumeFlow)return channel;
+        var water=RoleUnits.IsWaterFlow(role);var air=RoleUnits.IsAirFlow(role);
+        if(!water&&!air)return channel;
+        var unit=channel.Unit??"";
+        if(water&&RoleUnits.IsCubicMetresPerHour(unit))return channel with {Value=channel.Value is {} value?value*RoleUnits.LitresPerMinutePerCubicMetrePerHour:null,Unit="l/min"};
+        if(air&&unit.StartsWith("l/min",StringComparison.OrdinalIgnoreCase))return channel with {Value=channel.Value is {} value?value/RoleUnits.LitresPerMinutePerCubicMetrePerHour:null,Unit="m³/h"};
+        if(water&&unit=="")return channel with {Unit="l/min"};
+        return channel;
+    }
+    /// <summary>Normalisoi kanavan yksikön valitun roolin mukaan.</summary>
+    public void NormalizeChannel() {
+        var normalized=Normalize(Channel,Role);
+        if(normalized.Value!=Channel.Value||normalized.Unit!=Channel.Unit){Channel=normalized;Refresh();}
+    }
     public static double? ParseNumber(string? text)=>double.TryParse(text?.Replace(',','.'),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var d) && double.IsFinite(d) ? d : null;
 }

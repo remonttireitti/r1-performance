@@ -93,6 +93,18 @@ public sealed class Station : Notify, IDisposable {
     private readonly TestoClient testo=new();private readonly Cloud cloud=new();private readonly Measurement engine=new();
     private readonly CancellationTokenSource life=new();private CancellationTokenSource? scan;
     private UdpClient? udp;private readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(500)};
+    /// <summary>
+    /// Mittausprojektin automaattinen haku.
+    ///
+    /// Verkkokäyttöliittymässä syötetyt käsinarvot ja asetukset päivittyvät
+    /// mittausasemaan noin viiden sekunnin välein. Web ei voi pakottaa
+    /// päivitystä, koska mittausasema avaa yhteyden ulospäin eikä palvelin
+    /// lähetä sille käskyjä.
+    /// </summary>
+    private readonly DispatcherTimer projectTimer=new(){Interval=TimeSpan.FromSeconds(5)};
+    private bool refreshingProject;private DateTimeOffset lastProjectSync;private string projectError="";
+    /// <summary>Projektin automaattisen haun tila käyttöliittymää varten.</summary>
+    public string ProjectSyncStatus=>projectError!=""?"Projektin päivitys epäonnistui: "+projectError:lastProjectSync==default?"Projektia ei ole vielä päivitetty":$"Projekti päivitetty {lastProjectSync.ToLocalTime():HH:mm:ss} · väli 5 s";
     private readonly SampleCadence sampleCadence=new(); private readonly System.Diagnostics.Stopwatch sampleClock=System.Diagnostics.Stopwatch.StartNew();
     private DateTimeOffset? lastTesto,lastPower,lastCapture,lastUpload,lastSuccessfulUpload,lastLiveUpload;
     /// Live-lähetyksen väli tallennusjakson ulkopuolella.
@@ -114,7 +126,14 @@ public sealed class Station : Notify, IDisposable {
     /// </summary>
     private IEnumerable<ManualInput> ActiveManualInputs=>ManualInputs.Where(m=>m.Value!=null && (m.Role.Id=="ElectricalPower" || (SelectedProjectConfiguration?.IsRelevantRole(m.Role.Id)??true)) && !(m.Role.Id=="ElectricalPower"&&PowerFresh&&(!HasProject||SupplyPhase!=null)) && !Rows.Any(r=>r.Role==m.Role.Id && r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow)));
     private IEnumerable<ManualCalculatedInput> ActiveManualCalculated=>ManualCalculatedInputs.Where(m=>m.Value!=null);
-    public string[] ManualRoles=>ActiveManualInputs.Select(m=>m.Role.Id).ToArray();
+    /// <summary>
+    /// Projektin käsinsyötetyt arvot, jotka ovat tällä hetkellä käytössä.
+    ///
+    /// Ne täydentävät antureita: arvoa käytetään vain, kun mittarilta ei tule
+    /// lukemaa. Arvot päivittyvät, kun mittausasema hakee projektin pilvestä.
+    /// </summary>
+    private List<Input> projectInputs=new();
+    public string[] ManualRoles=>ActiveManualInputs.Select(m=>m.Role.Id).Concat(projectInputs.Select(i=>i.Role)).Distinct().ToArray();
     public string ManualSummary=>ActiveManualInputs.Any()||ActiveManualCalculated.Any()?$"Analyysissä {ActiveManualInputs.Count()+ActiveManualCalculated.Count()} käsinarvoa":"Käsinarvot";
     public IReadOnlyList<Assessment> Assessments=>assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode);
     /// <summary>Sovelluksen versio näytettäväksi.</summary>
@@ -242,7 +261,7 @@ public sealed class Station : Notify, IDisposable {
     public string Low=>Value("p_low_barg");public string High=>Value("p_high_barg");public string Suction=>Value("t_suction_c");public string Liquid=>Value("t_liquid_c");
     public string Watts=>Format(DisplayReading?.payload.GetValueOrDefault("electrical_power_w")/1000);
     public string Cop=>Format(DisplayReading?.calculated.GetValueOrDefault("cop"));
-    public Dictionary<string,double?> LiveRoles=>Rows.Where(r=>r.Role!="None" && (SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true) && r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>new KeyValuePair<string,double?>(r.Role,r.Channel.Value)).Concat(ActiveManualInputs.Select(m=>new KeyValuePair<string,double?>(m.Role.Id,m.Value))).GroupBy(r=>r.Key).ToDictionary(g=>g.Key,g=>g.Last().Value);
+    public Dictionary<string,double?> LiveRoles=>Rows.Where(r=>r.Role!="None" && (SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true) && r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>new KeyValuePair<string,double?>(r.Role,r.Channel.Value)).Concat(projectInputs.Select(i=>new KeyValuePair<string,double?>(i.Role,i.Channel.Value))).Concat(ActiveManualInputs.Select(m=>new KeyValuePair<string,double?>(m.Role.Id,m.Value))).GroupBy(r=>r.Key).ToDictionary(g=>g.Key,g=>g.Last().Value);
     public PowerData? LivePower=>PowerFresh?power:null;
     public int? SupplyPhase=>EffectiveSupplyPhase;
     public bool ElectricalEnabled=>SelectedProjectConfiguration?.ElectricalEnabled??true;
@@ -273,8 +292,9 @@ public sealed class Station : Notify, IDisposable {
         if(!Subnets.Contains(subnet)) Subnets=Subnets.Append(subnet).ToArray();
         if(IsPaired) {CloudStatus="Paritettu · automaattinen lähetys";CloudDetail=$"Jonossa {pending.Count} näytettä · mittaus alkaa anturidatasta";}
         timer.Tick+=async(_,_)=>await Tick();
+        projectTimer.Tick+=async(_,_)=>await RefreshProject();
     }
-    public void Start() {if(started)return;started=true;timer.Start();_ = PollTesto();_ = ListenPower();if(HasUser&&!diagnostics)_ = RestoreSession();else _ = RefreshOpenMeasurements();}
+    public void Start() {if(started)return;started=true;timer.Start();projectTimer.Start();_ = PollTesto();_ = ListenPower();if(HasUser&&!diagnostics)_ = RestoreSession();else _ = RefreshOpenMeasurements();}
     private void Save() {try{Store.SaveSettings(Settings);}catch(Exception e){Message="Asetusten tallennus epäonnistui: "+e.Message;}}
     public void ApplyHost() {activeHost=TestoClient.ValidateHost(Host);lastTesto=null;Save();Message="Testo-osoite vaihdettu: "+activeHost;}
     private async Task PollTesto() {
@@ -301,7 +321,7 @@ public sealed class Station : Notify, IDisposable {
                 // Default roles only fill unowned slots; never overwrite another serial.
                 if(stored==null && role!="None")roleStore.Assign(c,role);
             }
-            row.Update(c,now);
+            row.Update(SensorRow.Normalize(c,row.Role),now);
         }
         foreach(var r in Rows.Where(r=>!seen.Contains(r.Key)))r.Link.Observe(false,now);
     }
@@ -310,6 +330,8 @@ public sealed class Station : Notify, IDisposable {
         try {
             if(row.Role!="None")foreach(var other in Rows.Where(r=>r!=row && r.Role==row.Role)) {other.Role="None";}
             Settings.Areas[row.Key]=row.Area;roleStore.Assign(row.Channel,row.Role);
+            // Rooli määrää yksikön: nestevirtaus on l/min, ilmavirtaus m3/h.
+            row.NormalizeChannel();
             if(row.Area!="" && SensorRow.ParseNumber(row.Area) is not >0)Message="Ilmakanavan poikkipinta-alan on oltava positiivinen luku (m²).";
             Save();
         } finally{editing=false;}
@@ -337,7 +359,7 @@ public sealed class Station : Notify, IDisposable {
         // puhtaana, jotta käsinarvo ei päätyisi anturimittauksena pilveen.
         // Projektin käsin tallennetut arvot täydentävät antureita: ne tulevat
         // ensin, joten käyttäjän sovellukseen syöttämä arvo voittaa ne.
-        var projectManual=ProjectManualInputs(now);
+        var projectManual=ProjectManualInputs(now);projectInputs=projectManual;
         if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&(SelectedProjectConfiguration?.IsRelevantRole(r.Role)??true)).Select(r=>r.Input(now)).Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&PowerFresh&&(!HasProject||SupplyPhase!=null)?power:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter);
         if(manualCalculated.Length>0)ManualCalculated.Apply(analysisReading,manualCalculated.ToDictionary(m=>m.Key,m=>m.Value));
         Hint=partial;Refresh();
@@ -574,22 +596,57 @@ public sealed class Station : Notify, IDisposable {
     /// Arvot täydentävät antureita: mitattua arvoa ei korvata, vaan arvo
     /// otetaan vain, kun mittarilta ei tule lukemaa. Näin esimerkiksi
     /// sähköteho voidaan ottaa projektista, jos mittaria ei ole yhdistetty.
+    /// Avaimet ovat samat kuin verkkokäyttöliittymässä, joten lämpötilat,
+    /// virtaamat ja lämmityspiirin arvot tulevat kaikki mukaan.
     /// </summary>
     /// <param name="now">nykyinen aika</param>
     /// <returns>mittauspisteet analyysia varten</returns>
     private List<Input> ProjectManualInputs(DateTimeOffset now) {
         var result=new List<Input>();
-        var points=SelectedProjectConfiguration?.ManualPoints;
+        var project=SelectedProjectConfiguration;
+        var points=project?.ManualPoints;
         if(points==null||points.Count==0)return result;
         foreach(var point in points) {
             var role=Measurement.RoleForField(point.Key);
             if(role==null||!double.IsFinite(point.Value))continue;
+            // Kohteen kokoonpanoon kuulumaton piste jätetään pois.
+            if(!(project?.IsRelevantRole(role)??true))continue;
             // Anturin arvo on aina ensisijainen.
             if(Rows.Any(r=>r.Role==role&&r.Channel.Value!=null&&r.Link.Fresh(now)))continue;
             var unit=Measurement.FieldUnit(role);
             result.Add(new Input(new Channel("PROJEKTI-"+role,"Projekti",role,"1",Roles.Find(role).Kind,point.Value,unit),role,true));
         }
         return result;
+    }
+
+    /// <summary>
+    /// Hakee mittausprojektin asetukset ja käsinsyötetyt arvot pilvestä.
+    ///
+    /// Päivitys tehdään noin viiden sekunnin välein, jotta verkkokäyttöliittymässä
+    /// muutetut arvot näkyvät mittausasemassa ilman käyttäjän toimia. Verkkokäyttöliittymä
+    /// ei voi pakottaa päivitystä, koska mittausasema avaa yhteyden ulospäin eikä
+    /// palvelin lähetä sille käskyjä.
+    /// </summary>
+    private async Task RefreshProject() {
+        var project=ChosenMeasurement;
+        if(project==null||!HasUser||diagnostics||refreshingProject)return;
+        refreshingProject=true;
+        try {
+            var token=await AccessToken();
+            var rows=await cloud.Request(HttpMethod.Get,"/rest/v1/r1_projects?select=*&id=eq."+Uri.EscapeDataString(project.Id)+"&limit=1",token:token,ct:life.Token);
+            if(rows.GetArrayLength()!=1)return;
+            if(!HasUser||ChosenMeasurement?.Id!=project.Id)return;
+            var configuration=ProjectConfiguration.Parse(rows[0]);
+            var current=SelectedProjectConfiguration;
+            // Kompressorin laskentatiedot haetaan katalogista vain, kun valinta muuttuu.
+            if(current!=null&&current.CompressorModelId==configuration.CompressorModelId) {
+                var compressor=current.Compressor;compressor.Refrigerant=configuration.Fluid;configuration.Compressor=compressor;
+            } else await LoadProjectCompressor(configuration,token);
+            SelectedProjectConfiguration=configuration;lastProjectSync=DateTimeOffset.UtcNow;projectError="";Refresh();
+        } catch(Exception e) {
+            // Verkkohäiriö ei pysäytä mittausta: vanhat asetukset pysyvät voimassa.
+            projectError=e.Message;
+        } finally {refreshingProject=false;}
     }
 
     private async Task LoadProjectConfiguration(string id) {
