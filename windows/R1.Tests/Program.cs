@@ -453,11 +453,96 @@ Test("Lämmityspiirin valinnat ohjaavat kaaviota",()=>{
     Assert(drawing.Boxes.Any(b=>b.Key=="heat_circuit_flow"));
     Assert(drawing.Symbols.Any(s=>s.Kind=="three_way_valve"));
     // Ilman käyttövesivaraajaa ei ole teetä eikä venttiiliä.
-    var simple=HydronicAnchored.Layout(new HydronicLayoutInput(true,false,HydronicOptions.Default,
+    var simple=HydronicAnchored.Layout(new HydronicLayoutInput(true,false,new HydronicOptions(true,false,false,"stored_potable","series"),
         new HydronicPoint(134,348),new HydronicPoint(134,292),168,
         new HydronicPoint(870,348),new HydronicPoint(870,292),836,"VESI","VESI"));
     Assert(simple!=null&&!simple!.Symbols.Any(s=>s.Kind=="dhw_tank")&&!simple.Symbols.Any(s=>s.Kind=="three_way_valve"));
     Assert(simple.Symbols.Any(s=>s.Kind=="heat_emitter"));
+});
+// Kaavion yhteinen piirustusmoottori: koordinaatit ovat samat kuin
+// verkkokäyttöliittymässä, joten kaavio näyttää molemmissa alustoissa samalta.
+Test("Yhden laitteen kaavion koordinaatit ovat samat kuin webissä",()=>{
+    var nodes=new List<CircuitNode>{
+        new("evap","evaporator","evaporator",0),
+        new("comp","compressor","suction",50),
+        new("cond","condenser","condenser",0),
+        new("valve","expansion_valve","liquid",40,"txv")};
+    var layout=SchematicLayoutEngine.Layout(nodes);
+    Near(layout.Width,1004);Near(layout.Height,786);
+    Assert(layout.Segments.Count==5,"putkien määrä");
+    var evaporator=layout.Symbols.First(s=>s.Kind=="evaporator");
+    var compressor=layout.Symbols.First(s=>s.Kind=="compressor");
+    var condenser=layout.Symbols.First(s=>s.Kind=="condenser");
+    var valve=layout.Symbols.First(s=>s.Kind=="expansion_valve");
+    Near(evaporator.X,168);Near(evaporator.Y,240);
+    Near(compressor.X,472);Near(compressor.Y,282);
+    Near(condenser.X,700);Near(condenser.Y,240);
+    Near(valve.X,496);Near(valve.Y,468);
+    SchematicInstrument Instrument(string key)=>layout.Instruments.First(i=>i.MetricKey==key);
+    Near(Instrument("p_low_barg").X,236);Near(Instrument("p_low_barg").Y,112);
+    Near(Instrument("p_high_barg").X,768);Near(Instrument("p_high_barg").Y,112);
+    Near(Instrument("t_suction_c").X,362);Near(Instrument("t_suction_c").Y,318);Assert(Instrument("t_suction_c").Place=="below");
+    Near(Instrument("t_discharge_c").X,622);Near(Instrument("t_discharge_c").Y,318);Assert(Instrument("t_discharge_c").Place=="above");
+    Near(Instrument("t_liquid_c").X,606);Near(Instrument("t_liquid_c").Y,494);Assert(Instrument("t_liquid_c").Place=="below");
+    Near(Instrument("t_expansion_out_c").X,366);Near(Instrument("t_expansion_out_c").Y,494);Assert(Instrument("t_expansion_out_c").Place=="below");
+    var hydronic=layout.Hydronic;
+    Assert(hydronic!=null,"hydroniikan kiinnityskohdat");
+    Near(hydronic!.EvapOutX,134);Near(hydronic.EvapOutY,348);
+    Near(hydronic.EvapInX,134);Near(hydronic.EvapInY,292);
+    Near(hydronic.EvapFaceX,168);
+    Near(hydronic.CondOutX,870);Near(hydronic.CondOutY,348);
+    Near(hydronic.CondInX,870);Near(hydronic.CondInY,292);
+    Near(hydronic.CondFaceX,836);
+    Near(hydronic.SupplyY,578);Near(hydronic.ReturnY,746);
+    var electrical=layout.Electrical;
+    Assert(electrical!=null,"sähköalue");
+    Near(electrical!.X,376);Near(electrical.Y,40);Near(electrical.W,252);Near(electrical.H,92);
+});
+Test("Keskuskoneikon kaavion koordinaatit ovat samat kuin webissä",()=>{
+    var nodes=new List<CircuitNode>{
+        new("evap-1","evaporator","evaporator",0),
+        new("evap-2","evaporator","evaporator",1),
+        new("comp-1","compressor","suction",50),
+        new("comp-2","compressor","suction",51),
+        new("cond-1","condenser","condenser",0),
+        new("valve-1","expansion_valve","liquid",40,"txv"),
+        new("valve-2","expansion_valve","liquid",41,"txv")};
+    var layout=SchematicLayoutEngine.Layout(nodes);
+    Near(layout.Width,1510);Near(layout.Height,866);
+    Assert(layout.Segments.Count==17,"putkien määrä");
+    var evaporators=layout.Symbols.Where(s=>s.Kind=="evaporator").ToList();
+    var compressors=layout.Symbols.Where(s=>s.Kind=="compressor").ToList();
+    var valves=layout.Symbols.Where(s=>s.Kind=="expansion_valve").ToList();
+    Near(evaporators[0].X,168);Near(evaporators[0].Y,268);
+    Near(evaporators[1].X,348);Near(evaporators[1].Y,268);
+    Near(compressors[0].X,874);Near(compressors[0].Y,358);
+    Near(compressors[1].X,874);Near(compressors[1].Y,462);
+    Near(layout.Symbols.First(s=>s.Kind=="condenser").X,1206);
+    Near(valves[0].X,122);Near(valves[0].Y,704);
+    Near(valves[1].X,302);Near(valves[1].Y,704);
+    SchematicInstrument Instrument(string key)=>layout.Instruments.First(i=>i.MetricKey==key);
+    Near(Instrument("p_low_barg").X,236);Near(Instrument("p_low_barg").Y,112);
+    Near(Instrument("p_high_barg").X,1274);Near(Instrument("p_high_barg").Y,112);
+    Near(Instrument("evap_outlet_1_c").X,348);Near(Instrument("evap_outlet_1_c").Y,560);Assert(Instrument("evap_outlet_1_c").Place=="below");
+    Near(Instrument("t_suction_c").X,664);Near(Instrument("t_suction_c").Y,560);Assert(Instrument("t_suction_c").Place=="below");
+    Near(Instrument("evap_outlet_2_c").X,528);Near(Instrument("evap_outlet_2_c").Y,470);Assert(Instrument("evap_outlet_2_c").Place=="below");
+    Near(Instrument("t_suction_2_c").X,664);Near(Instrument("t_suction_2_c").Y,470);Assert(Instrument("t_suction_2_c").Place=="below");
+    Near(Instrument("t_discharge_c").X,986);Near(Instrument("t_discharge_c").Y,394);Assert(Instrument("t_discharge_c").Place=="above");
+    Near(Instrument("t_discharge_2_c").X,986);Near(Instrument("t_discharge_2_c").Y,498);Assert(Instrument("t_discharge_2_c").Place=="above");
+    Near(Instrument("t_suction_header_c").X,734);Near(Instrument("t_suction_header_c").Y,604);Assert(Instrument("t_suction_header_c").Place=="below");
+    Near(Instrument("t_liquid_c").X,614);Near(Instrument("t_liquid_c").Y,730);Assert(Instrument("t_liquid_c").Place=="below");
+    var hydronic=layout.Hydronic;
+    Assert(hydronic!=null,"hydroniikan kiinnityskohdat");
+    Near(hydronic!.EvapOutX,134);Near(hydronic.EvapOutY,376);
+    Near(hydronic.EvapInX,134);Near(hydronic.EvapInY,320);
+    Near(hydronic.EvapFaceX,168);
+    Near(hydronic.CondOutX,1376);Near(hydronic.CondOutY,376);
+    Near(hydronic.CondInX,1376);Near(hydronic.CondInY,320);
+    Near(hydronic.CondFaceX,1342);
+    Near(hydronic.SupplyY,606);Near(hydronic.ReturnY,826);
+    var electrical=layout.Electrical;
+    Assert(electrical!=null,"sähköalue");
+    Near(electrical!.X,629);Near(electrical.Y,40);Near(electrical.W,252);Near(electrical.H,92);
 });
 // Mittauksen luotettavuus: lähestymislämpötila, energiatasapainon
 // ristiintarkistus ja kylmäaineen määrän tila.
@@ -628,7 +713,12 @@ Test("Lämmitys- ja keruupiirin pisteet kuuluvat vain oikeaan piiriin",()=>{
     var q=ProjectConfiguration.Parse(vilp.RootElement);
     Assert(q.IsRelevantRole("HeatSupplyTemperature"),"VILP:n lämmityspiiri");
     Assert(!q.IsRelevantRole("HeatFlow"),"VILP:llä ei ole keruupiiriä");
-    Assert(!q.IsRelevantRole("DhwSupplyTemperature"),"ilman käyttövesivaraajaa");
+    // Oletuksena käyttövesivaraaja on, kuten webissä. Kun se pois kytketään,
+    // myös käyttöveden mittauspiste jää pois.
+    Assert(q.IsRelevantRole("DhwSupplyTemperature"),"oletuksena käyttövesivaraaja on");
+    using var noTank=JsonDocument.Parse("{\"equipment_type\":\"water_to_air_hp\",\"hydronic\":{\"dhw_tank\":false}}");
+    var r=ProjectConfiguration.Parse(noTank.RootElement);
+    Assert(!r.IsRelevantRole("DhwSupplyTemperature"),"ilman käyttövesivaraajaa");
 });
 Test("Arvio luettelee myös puuttuvat liuospuolen arvot",()=>{
     using var json=JsonDocument.Parse("{\"equipment_type\":\"ground_source_hp\"}");
@@ -875,6 +965,62 @@ Test("Sijoittelu puuttuu tai on virheellinen: kaavio ei kaatu",()=>{
     Assert(PortableLayout.Parse(broken.RootElement)==null,"virheellinen sijoittelu");
     using var empty=JsonDocument.Parse("{\"layout\":{\"width\":100,\"height\":100,\"symbols\":[]}}");
     Assert(PortableLayout.Parse(empty.RootElement)==null,"ilman symboleja");
+});
+Test("Kaavion tekstit eivät mene päällekkäin",()=>{
+    // Käyttäjän antamat paikannimet ovat pitkiä, joten ne antavat pahimman
+    // tapauksen: saman pituiset nimet eivät saa mennä päällekkäin.
+    var labels=new Dictionary<string,string>{
+        ["t_suction_c"]="Höyrystin 1 imu",
+        ["t_discharge_c"]="Kompressori 1 kuumakaasu",
+        ["t_discharge_2_c"]="Kompressori 2 kuumakaasu",
+        ["t_liquid_c"]="Nestelinja",
+        ["t_suction_header_c"]="Yhteinen imuputki (konehuone)",
+        ["evap_outlet_1_c"]="Höyrystin 1 ulostulo",
+        ["evap_outlet_2_c"]="Höyrystin 2 ulostulo"};
+    var single=new List<CircuitNode>{
+        new("evap","evaporator","evaporator",0),
+        new("comp","compressor","suction",50),
+        new("cond","condenser","condenser",0),
+        new("valve","expansion_valve","liquid",40,"txv")};
+    var rack=new List<CircuitNode>{
+        new("evap-1","evaporator","evaporator",0),
+        new("evap-2","evaporator","evaporator",1),
+        new("comp-1","compressor","suction",50),
+        new("comp-2","compressor","suction",51),
+        new("cond-1","condenser","condenser",0),
+        new("valve-1","expansion_valve","liquid",40,"txv"),
+        new("valve-2","expansion_valve","liquid",41,"txv")};
+    foreach(var nodes in new[]{single,rack}) {
+        var layout=SchematicLayoutEngine.Layout(nodes);
+        var h=layout.Hydronic!;
+        var drawing=HydronicAnchored.Layout(new HydronicLayoutInput(true,true,HydronicOptions.Default,
+            new HydronicPoint(h.EvapOutX,h.EvapOutY),new HydronicPoint(h.EvapInX,h.EvapInY),h.EvapFaceX,
+            new HydronicPoint(h.CondOutX,h.CondOutY),new HydronicPoint(h.CondInX,h.CondInY),h.CondFaceX,
+            "VESI","KERUULIUOS",h.SupplyY,h.ReturnY));
+        var texts=SchematicTexts.Plan(layout,drawing,labels).Texts;
+        for(var i=0;i<texts.Count;i++)for(var j=i+1;j<texts.Count;j++) {
+            var a=texts[i];var b=texts[j];
+            Assert(!a.Area.Hits(b.Area),$"tekstit päällekkäin: '{a.Text}' ja '{b.Text}'");
+        }
+    }
+});
+Test("Mittarilaatikon otsikot ovat samat kuin webissä",()=>{
+    Assert(SchematicTexts.CaptionFor("t_suction_c")=="IMUPUTKI");
+    Assert(SchematicTexts.CaptionFor("t_discharge_c")=="KUUMAKAASU");
+    Assert(SchematicTexts.CaptionFor("t_liquid_c")=="NESTE");
+    Assert(SchematicTexts.CaptionFor("t_expansion_out_c")=="TXV JÄLKEEN");
+    Assert(SchematicTexts.CaptionFor("t_suction_header_c")=="IMUKOLEKTORI");
+    Assert(SchematicTexts.CaptionFor("evap_coil_c")=="HÖYRYSTIN KENNO");
+    Assert(SchematicTexts.CaptionFor("cond_coil_c")=="LAUHDUTIN KENNO");
+    Assert(SchematicTexts.CaptionFor("t_suction_2_c")=="IMUPUTKI 2");
+    Assert(SchematicTexts.CaptionFor("t_discharge_2_c")=="KUUMAKAASU 2");
+    Assert(SchematicTexts.CaptionFor("evap_outlet_1_c")=="ULOSTULO 1");
+    Assert(SchematicTexts.CaptionFor("evap_coil_1_c")=="KENNO 1");
+    Assert(SchematicTexts.CaptionFor("cond_coil_2_c")=="KENNO 2");
+    // Käsinsyötetty arvo merkitään ja laatikko on leveämpi.
+    Assert(SchematicTexts.BoxCaption("t_suction_c",new HashSet<string>{"t_suction_c"})=="IMUPUTKI · KÄSIN");
+    Assert(SchematicTexts.BoxWidth("t_suction_c",new HashSet<string>{"t_suction_c"})==108);
+    Assert(SchematicTexts.BoxWidth("t_suction_c",null)==80);
 });
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {

@@ -5,3 +5,4 @@ dist-next/
 artifacts/
 *.user
 verification-v*/
+smoke-out*/

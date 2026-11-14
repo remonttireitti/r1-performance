@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
- <PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWPF>true</UseWPF><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AssemblyName>R1 Mittari PC</AssemblyName><Version>1.0.41</Version><ApplicationIcon>Assets/R1.ico</ApplicationIcon><IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract><DebugType>none</DebugType></PropertyGroup>
+ <PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWPF>true</UseWPF><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AssemblyName>R1 Mittari PC</AssemblyName><Version>1.0.42</Version><ApplicationIcon>Assets/R1.ico</ApplicationIcon><IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract><DebugType>none</DebugType></PropertyGroup>
  <ItemGroup><ProjectReference Include="../R1.Core/R1.Core.csproj" /></ItemGroup>
  <ItemGroup><Resource Include="Assets/R1.ico" /></ItemGroup>
 </Project>

@@ -7,8 +7,11 @@ namespace R1.Core;
 /// Sama lähde kuin verkkokäyttöliittymässä: projektin `hydronic`-sarake.
 /// </summary>
 public sealed record HydronicOptions(bool HeatingPump,bool FlowHeater,bool DhwTank,string DhwMode,string Buffer) {
-    /// <summary>Oletukset: kiertopumppu on, muut lisät eivät.</summary>
-    public static HydronicOptions Default=>new(true,false,false,"stored_potable","none");
+    /// <summary>
+    /// Oletukset kuten verkkokäyttöliittymässä: kiertopumppu on, käyttövesi-
+    /// varaaja on ja puskurivaraaja on sarjamallinen.
+    /// </summary>
+    public static HydronicOptions Default=>new(true,false,true,"stored_potable","series");
     /// <summary>Onko lämmityspiiri neliporainen puskurivaraaja.</summary>
     public bool FourPortBuffer=>Buffer=="four_port";
 }
@@ -29,7 +32,11 @@ public sealed record HydronicLayoutInput(
     bool Heating,bool Collection,HydronicOptions Options,
     HydronicPoint EvapOut,HydronicPoint EvapIn,double EvapFaceX,
     HydronicPoint CondOut,HydronicPoint CondIn,double CondFaceX,
-    string HeatingMedium,string CollectionMedium);
+    string HeatingMedium,string CollectionMedium,
+    /// <summary>Lämmin lähtölinjan korkeus kaavion koordinaateissa.</summary>
+    double? SupplyY=null,
+    /// <summary>Viileä paluulinjan korkeus kaavion koordinaateissa.</summary>
+    double? ReturnY=null);
 
 /// <summary>
 /// Lämmitys- ja keruupiiri kiinni lauhduttimessa ja höyrystimessä.
@@ -57,10 +64,12 @@ public static class HydronicAnchored {
     public static HydronicOptions ParseOptions(JsonElement element) {
         if(element.ValueKind!=JsonValueKind.Object)return HydronicOptions.Default;
         bool Flag(string key,bool fallback)=>element.TryGetProperty(key,out var value)&&value.ValueKind==JsonValueKind.True?true:value.ValueKind==JsonValueKind.False?false:fallback;
-        var buffer=element.TryGetProperty("buffer",out var b)&&b.ValueKind==JsonValueKind.String?b.ToString():"none";
-        if(buffer!="series"&&buffer!="four_port")buffer="none";
+        // Valinnat ovat samat kuin verkkokäyttöliittymässä: puuttuva arvo
+        // pitää kiertopumpun ja käyttövesivaraajan päällä, ja puskurivaraaja
+        // on sarjamallinen, ellei se ole neliporainen.
+        var buffer=element.TryGetProperty("buffer",out var b)&&b.ValueKind==JsonValueKind.String&&b.ToString()=="four_port"?"four_port":"series";
         var mode=element.TryGetProperty("dhw_mode",out var m)&&m.ValueKind==JsonValueKind.String&&m.ToString()=="fresh_water_coil"?"fresh_water_coil":"stored_potable";
-        return new HydronicOptions(Flag("heating_pump",true),Flag("flow_heater",false),Flag("dhw_tank",false),mode,buffer);
+        return new HydronicOptions(Flag("heating_pump",true),Flag("flow_heater",false),Flag("dhw_tank",true),mode,buffer);
     }
     /// <summary>
     /// Piirikaavion lämmitys- ja keruuosuus.
@@ -101,7 +110,9 @@ public static class HydronicAnchored {
             }
         }
         var outY=Math.Max(input.Heating?input.CondOut.Y:0,input.Collection?input.EvapOut.Y:0);
-        var supplyY=N(outY+230);var returnY=supplyY+168;
+        // Lähtö- ja paluulinjan korkeus tulee kaavion layoutista, jolloin piirit
+        // istuvat kylmäainepiirin alla eivätkä leikkaa sitä.
+        var supplyY=N(input.SupplyY??(outY+230));var returnY=N(input.ReturnY??(supplyY+168));
 
         if(input.Heating){
             var face=input.CondFaceX;var outp=input.CondOut;var inn=input.CondIn;
