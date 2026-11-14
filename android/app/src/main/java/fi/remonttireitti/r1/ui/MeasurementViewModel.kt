@@ -695,15 +695,15 @@ class MeasurementViewModel(
     /**
      * Aikatauluttaa automaattisen päivityksen tarkistuksen.
      *
-     * Tarkistus tehdään hetken kuluttua käynnistyksestä ja vain kirjautuneelle
-     * käyttäjälle. Se ei estä mitään muuta toimintaa eikä näytä virhettä:
-     * verkkohäiriö jää huomaamatta.
+     * Tarkistus tehdään hetken kuluttua käynnistyksestä. Se ei vaadi
+     * kirjautumista, koska julkaistu versio on kaikkien saatavilla, eikä se
+     * estä mitään muuta toimintaa eikä näytä virhettä: verkkohäiriö jää
+     * huomaamatta.
      */
     private fun scheduleUpdateCheck() {
         updateCheckJob?.cancel()
         updateCheckJob = viewModelScope.launch {
             delay(UPDATE_CHECK_DELAY_MS)
-            if (!_state.value.loggedIn) return@launch
             applyUpdateResult(updateSource.fetch(), showError = false)
         }
     }
@@ -2228,6 +2228,11 @@ class MeasurementViewModel(
             pendingUpload = offlineQueue.count(),
         )
 
+        // Päivityksen tarkistus heti käynnistyksestä: se tehdään hiljaa eikä
+        // se estä mittausta. Tarkistus ei vaadi kirjautumista, joten uusi
+        // versio näkyy heti, kun sovellus avataan.
+        scheduleUpdateCheck()
+
         viewModelScope.launch {
             properties
             restoreSession()
@@ -2240,9 +2245,6 @@ class MeasurementViewModel(
             startAssessmentLoop()
             refreshReports()
             _state.value = _state.value.copy(loading = false)
-            // Päivityksen tarkistus käynnistyksen jälkeen: se tehdään
-            // hiljaa eikä se estä mittausta.
-            scheduleUpdateCheck()
         }
     }
 
