@@ -3,9 +3,12 @@ package fi.remonttireitti.r1.measurement
 import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.testo.TestoChannelKeys
 import fi.remonttireitti.r1.testo.TestoLiveParser
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -184,5 +187,61 @@ class SensorMapperTest {
 
         assertEquals(55.0, snapshot.humidityPct!!, 1e-9)
         assertNull(snapshot.evapAirInHumidityPct)
+    }
+
+    @Test
+    fun `mittauspaikka maarita arvon avaimen`() {
+        val multiProbes = TestoLiveParser.parse(
+            """
+            {
+              "3": {"DeviceId":"T115i","Serial":"3","Temperature1":"21,4°C","Temperature2":"30,5°C"}
+            }
+            """.trimIndent(),
+        ).probes
+        val plan = parseMeasurementPlan(
+            Json.parseToJsonElement(
+                """
+                {
+                  "version": 1,
+                  "mode": "rack",
+                  "slots": [
+                    {"id": "suction_line_1", "position": "suction_line", "index": 1},
+                    {"id": "suction_line_2", "position": "suction_line", "index": 2}
+                  ]
+                }
+                """.trimIndent(),
+            ).jsonObject,
+        )
+        val slots = mapOf(
+            TestoChannelKeys.key("3", "Temperature1") to "suction_line_1",
+            TestoChannelKeys.key("3", "Temperature2") to "suction_line_2",
+        )
+
+        val snapshot = SensorMapper.map(multiProbes, emptyMap(), slots = slots, plan = plan)
+
+        // Jokainen paikka lähetetään omalla avaimellaan.
+        assertEquals(21.4, snapshot.slotValues["t_suction_c"]!!, 1e-9)
+        assertEquals(30.5, snapshot.slotValues["t_suction_2_c"]!!, 1e-9)
+        // Ensimmäinen instanssi täydentää myös vanhan avaimen.
+        assertEquals(21.4, snapshot.tSuctionC!!, 1e-9)
+    }
+
+    @Test
+    fun `ilman mittausplanaia arvot kertyvat vanhoilla avaimilla`() {
+        val multiProbes = TestoLiveParser.parse(
+            """
+            {
+              "3": {"DeviceId":"T115i","Serial":"3","Temperature1":"21,4°C","Temperature2":"30,5°C"}
+            }
+            """.trimIndent(),
+        ).probes
+        val roles = mapOf(
+            TestoChannelKeys.key("3", "Temperature1") to ProbeRole.SuctionTemperature,
+        )
+
+        val snapshot = SensorMapper.map(multiProbes, roles)
+
+        assertEquals(21.4, snapshot.tSuctionC!!, 1e-9)
+        assertTrue(snapshot.slotValues.isEmpty())
     }
 }

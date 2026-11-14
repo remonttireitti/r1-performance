@@ -499,6 +499,7 @@ class SupabaseClient(
                         "?select=id,company_id,customer_id,device_id,name,site_label,equipment_type," +
                         "refrigerant,evap_side_type,cond_side_type,electrical_enabled,electrical_meter," +
                         "electrical_meter_host,supply_phase,compressor_model_id,high_pressure_measured," +
+                        "measurement_setup," +
                         "status,updated_at" +
                         "&status=eq.active&order=updated_at.desc",
                     headers = authHeaders(accessToken),

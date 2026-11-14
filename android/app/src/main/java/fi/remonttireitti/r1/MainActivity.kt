@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
                     onStartRecording = viewModel::startRecording,
                     onStopRecording = viewModel::stopRecording,
                     onChannelRoleChange = viewModel::setChannelRole,
+                    onChannelSlotChange = viewModel::setChannelSlot,
                     onAirDuctChange = viewModel::setAirDuct,
                     onRefrigerantChange = viewModel::setRefrigerant,
                     onSaveRefrigerant = viewModel::saveRefrigerant,

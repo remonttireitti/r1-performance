@@ -60,6 +60,9 @@ import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.LogPhAvailability
 import fi.remonttireitti.r1.measurement.ManualSensorKey
+import fi.remonttireitti.r1.measurement.MeasurementPositions
+import fi.remonttireitti.r1.measurement.MeasurementPlan
+import fi.remonttireitti.r1.measurement.MeasurementSlot
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProjectRequirements
 import fi.remonttireitti.r1.measurement.R1_POWER_FACTOR_DEFAULT
@@ -105,6 +108,7 @@ fun R1AppScreen(
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
     onChannelRoleChange: (String, ProbeRole) -> Unit,
+    onChannelSlotChange: (String, String?) -> Unit,
     onAirDuctChange: (String, AirDuct) -> Unit,
     onRefrigerantChange: (String) -> Unit,
     onSaveRefrigerant: () -> Unit,
@@ -214,6 +218,7 @@ fun R1AppScreen(
                     ProbePanel(
                         state = state,
                         onChannelRoleChange = onChannelRoleChange,
+                        onChannelSlotChange = onChannelSlotChange,
                         onAirDuctChange = onAirDuctChange,
                     )
                     ProjectPointsPanel(state = state)
@@ -329,15 +334,24 @@ private fun MeasurementActions(
 ) {
     PanelCard(title = "Mittaus") {
         val project = state.projects.firstOrNull { it.id == state.projectId }
-        val missing = project?.let {
-            ProjectRequirements.missing(it, state.channelRoles, state.sensors)
-        } ?: emptyList()
+        // Mittauskokoonpanon ollessa mitattavat paikat ovat sen paikat,
+        // muuten mitattavat pisteet tulevat projektin roolilistasta.
+        val plan = state.measurementPlan
+        val missing: List<String> = when {
+            plan != null -> ProjectRequirements.missingSlots(plan, state.sensors).map { it.label }
+            project != null -> ProjectRequirements.missing(
+                project,
+                state.channelRoles,
+                state.sensors,
+            ).map { it.label }
+            else -> emptyList()
+        }
         val blocked = !state.measuring && project != null && missing.isNotEmpty()
 
         if (blocked) {
             Text(
                 "Tallennusta ei aloiteta, ennen kuin projektin anturit ovat paikallaan. " +
-                    "Puuttuu: ${missing.joinToString(", ") { it.label }}.",
+                    "Puuttuu: ${missing.joinToString(", ")}.",
                 style = MaterialTheme.typography.bodySmall,
                 color = R1Colors.Warning,
             )
@@ -905,6 +919,9 @@ private fun ConnectionTile(
  * annetaan **kanavakohtaisesti**. Roolivalikko rajataan kanavan tyypin
  * mukaan: paineanturiin ei voi valita lämpötilaroolia.
  *
+ * Kun verkkokäyttöliittymä on määritellyt mittauskokoonpanon, valinta on
+ * mittauspaikka: paikka määrää mittausavaimen, jolla arvo lähetetään.
+ *
  * Rivit ovat oletukseltaan kompakteja: roolivalitsin ja ilmanvirtauksen
  * mittauskohta näkyvät vain avatussa rivissä, ja vain yksi rivi kerrallaan
  * saa olla auki.
@@ -913,14 +930,24 @@ private fun ConnectionTile(
 private fun ProbePanel(
     state: AppState,
     onChannelRoleChange: (String, ProbeRole) -> Unit,
+    onChannelSlotChange: (String, String?) -> Unit,
     onAirDuctChange: (String, AirDuct) -> Unit,
 ) {
     // Vain yksi rivi kerrallaan auki - muuten mittausnäkymä täyttyy.
     var openKey by remember { mutableStateOf<String?>(null) }
 
+    // Mittauskokoonpano tulee verkkokäyttöliittymästä: kun se on määritelty,
+    // valitseva mittauspaikka korvaa roolivalinnan.
+    val plan = state.measurementPlan
+
     PanelCard(title = "Anturit") {
         Text(
-            "Avaa rivi (▼), niin saat valita roolin ja määrittää ilmanvirtauksen mittauskohtan.",
+            if (plan != null) {
+                "Avaa rivi (▼), niin saat valita kanavalle mittauspaikan " +
+                    "ja määrittää ilmanvirtauksen mittauskohtan."
+            } else {
+                "Avaa rivi (▼), niin saat valita roolin ja määrittää ilmanvirtauksen mittauskohtan."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = R1Colors.TextMuted,
         )
@@ -943,11 +970,16 @@ private fun ProbePanel(
                     probeModel = probe.model,
                     channel = channel,
                     role = state.channelRoles[key],
+                    slot = state.channelSlots[key]?.let { slotId ->
+                        plan?.slotById(slotId)
+                    },
+                    plan = plan,
                     duct = state.airDucts[key],
                     quality = state.channelQuality[key],
                     expanded = openKey == key,
                     onToggle = { openKey = if (openKey == key) null else key },
                     onRoleChange = { onChannelRoleChange(key, it) },
+                    onSlotChange = { onChannelSlotChange(key, it) },
                     onDuctChange = { onAirDuctChange(key, it) },
                 )
             }
@@ -967,11 +999,14 @@ private fun ChannelRow(
     probeModel: String,
     channel: MeasuredChannel,
     role: ProbeRole?,
+    slot: MeasurementSlot?,
+    plan: MeasurementPlan?,
     duct: AirDuct?,
     quality: SensorLinkStatus? = null,
     expanded: Boolean,
     onToggle: () -> Unit,
     onRoleChange: (ProbeRole) -> Unit,
+    onSlotChange: (String?) -> Unit,
     onDuctChange: (AirDuct) -> Unit,
 ) {
     var ductOpen by remember { mutableStateOf(false) }
@@ -979,6 +1014,10 @@ private fun ChannelRow(
 
     // Roolit rajataan kanavan tyypin mukaan.
     val options = ProbeRole.entries.filter { it == ProbeRole.None || it.kind == channel.kind }
+    // Mittauspaikat rajataan samalla tavalla: paineanturiin ei voi valita
+    // lämpötilapaikkaa.
+    val slotOptions = plan?.slots.orEmpty()
+        .filter { MeasurementPositions.meta(it.position)?.kind == channel.kind }
 
     Column(
         modifier = Modifier
@@ -1010,10 +1049,10 @@ private fun ChannelRow(
                     )
                 }
                 Text(
-                    if (role != null && role != ProbeRole.None) {
-                        "Rooli: ${role.label}"
-                    } else {
-                        "Rooli: ei valittu"
+                    when {
+                        slot != null -> "Mittauspaikka: ${slot.label}"
+                        role != null && role != ProbeRole.None -> "Rooli: ${role.label}"
+                        else -> "Rooli: ei valittu"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = R1Colors.TextSubtle,
@@ -1042,32 +1081,73 @@ private fun ChannelRow(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        ExposedDropdownMenuBox(
-            expanded = roleOpen,
-            onExpandedChange = { roleOpen = it },
-        ) {
-            OutlinedTextField(
-                value = role?.label ?: "Valitse rooli",
-                onValueChange = {},
-                readOnly = true,
-                singleLine = true,
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roleOpen) },
-                modifier = Modifier
-                    .width(280.dp)
-                    .menuAnchor(),
-            )
-            ExposedDropdownMenu(
+        if (plan != null) {
+            // Mittauspaikan valinta: käyttäjä valitsee kanavalle paikan,
+            // joka määrää arvon mittausavaimen.
+            ExposedDropdownMenuBox(
                 expanded = roleOpen,
-                onDismissRequest = { roleOpen = false },
+                onExpandedChange = { roleOpen = it },
             ) {
-                options.forEach { option ->
+                OutlinedTextField(
+                    value = slot?.label ?: "Valitse mittauspaikka",
+                    onValueChange = {},
+                    readOnly = true,
+                    singleLine = true,
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roleOpen) },
+                    modifier = Modifier
+                        .width(280.dp)
+                        .menuAnchor(),
+                )
+                ExposedDropdownMenu(
+                    expanded = roleOpen,
+                    onDismissRequest = { roleOpen = false },
+                ) {
                     DropdownMenuItem(
-                        text = { Text(option.label) },
+                        text = { Text("Ei mittauspaikkaa") },
                         onClick = {
-                            onRoleChange(option)
+                            onSlotChange(null)
                             roleOpen = false
                         },
                     )
+                    slotOptions.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            onClick = {
+                                onSlotChange(option.id)
+                                roleOpen = false
+                            },
+                        )
+                    }
+                }
+            }
+        } else {
+            ExposedDropdownMenuBox(
+                expanded = roleOpen,
+                onExpandedChange = { roleOpen = it },
+            ) {
+                OutlinedTextField(
+                    value = role?.label ?: "Valitse rooli",
+                    onValueChange = {},
+                    readOnly = true,
+                    singleLine = true,
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roleOpen) },
+                    modifier = Modifier
+                        .width(280.dp)
+                        .menuAnchor(),
+                )
+                ExposedDropdownMenu(
+                    expanded = roleOpen,
+                    onDismissRequest = { roleOpen = false },
+                ) {
+                    options.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            onClick = {
+                                onRoleChange(option)
+                                roleOpen = false
+                            },
+                        )
+                    }
                 }
             }
         }

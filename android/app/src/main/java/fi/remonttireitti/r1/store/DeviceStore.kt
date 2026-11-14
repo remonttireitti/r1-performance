@@ -238,6 +238,41 @@ class DeviceStore(private val context: Context) : SessionStore {
     }
 
     /**
+     * Tallentaa kanavakohtaisen mittauspaikan.
+     *
+     * @param key kanavan avain (`sarja#kanava`)
+     * @param slotId paikan tunnus (esim. `suction_line_2`) tai null, jolloin
+     *   sidonta poistetaan
+     */
+    suspend fun saveChannelSlot(key: String, slotId: String?) {
+        context.deviceDataStore.edit { prefs ->
+            val name = slotKey(key)
+            if (slotId.isNullOrBlank()) {
+                prefs.remove(stringPreferencesKey(name))
+            } else {
+                prefs[stringPreferencesKey(name)] = slotId
+            }
+        }
+    }
+
+    /**
+     * Hakee tallennetut kanavakohtaiset mittauspaikat.
+     *
+     * Avain: `sarja#kanava`, arvo: paikan tunnus.
+     */
+    suspend fun channelSlots(): Map<String, String> {
+        val prefs = context.deviceDataStore.data.first()
+        val result = mutableMapOf<String, String>()
+        prefs.asMap().forEach { (key, value) ->
+            val name = key.name
+            if (!name.startsWith(SLOT_PREFIX)) return@forEach
+            val slot = value as? String ?: return@forEach
+            result[name.removePrefix(SLOT_PREFIX)] = slot
+        }
+        return result
+    }
+
+    /**
      * Poistaa kirjautumisen (mutta säilyttää laitteen rekisteröinnin).
      *
      * Poistetaan vain kirjautumistiedot: laitteen avain, rekisteröity
@@ -264,10 +299,16 @@ class DeviceStore(private val context: Context) : SessionStore {
         /** Etuliite roolien tallennusavaimille. */
         const val ROLE_PREFIX = SessionKeys.ROLE_PREFIX
 
+        /** Etuliite mittauspaikkojen tallennusavaimille. */
+        const val SLOT_PREFIX = SessionKeys.CHANNEL_SLOT_PREFIX
+
         /** Oletuslähiverkko Shelly-mittareiden etsimiseen. */
         const val DEFAULT_SHELLY_SUBNET = "192.168.50"
 
         /** Muodostaa roolin tallennusavaimen. */
         fun roleKey(key: String): String = ROLE_PREFIX + key
+
+        /** Muodostaa mittauspaikan tallennusavaimen. */
+        fun slotKey(key: String): String = SLOT_PREFIX + key
     }
 }

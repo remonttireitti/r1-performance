@@ -35,6 +35,7 @@ import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.HistoryPoint
 import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.MeasurementEngine
+import fi.remonttireitti.r1.measurement.MeasurementPlan
 import fi.remonttireitti.r1.measurement.PerformanceAnalysis
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProbeRoles
@@ -48,6 +49,7 @@ import fi.remonttireitti.r1.measurement.SensorSnapshot
 import fi.remonttireitti.r1.measurement.SensorStatus
 import fi.remonttireitti.r1.measurement.SupplyPhase
 import fi.remonttireitti.r1.measurement.hasData
+import fi.remonttireitti.r1.measurement.parseMeasurementPlan
 import fi.remonttireitti.r1.measurement.partialUploadHint
 import fi.remonttireitti.r1.measurement.projectManualValues
 import fi.remonttireitti.r1.testo.TestoChannelKeys
@@ -161,6 +163,14 @@ data class AppState(
 
     /** Anturikanavien roolit (avain: `sarja#kanava`). */
     val channelRoles: Map<String, ProbeRole> = emptyMap(),
+
+    /**
+     * Anturikanavien mittauspaikat (avain: `sarja#kanava`, arvo: paikan tunnus).
+     *
+     * Monipisteisessä kokoonpanossa käyttäjä valitsee kanavalle paikan,
+     * joka määrää arvon mittausavaimen.
+     */
+    val channelSlots: Map<String, String> = emptyMap(),
 
     /** Ilmanvirtauksen mittauskohtien tiedot (avain: `sarja#kanava`). */
     val airDucts: Map<String, AirDuct> = emptyMap(),
@@ -393,6 +403,16 @@ data class AppState(
 ) {
     /** Onko antureista saatu lukemia. */
     val hasSensorData: Boolean get() = sensors.hasData
+
+    /**
+     * Aktiivisen projektin mittauskokoonpano.
+     *
+     * Null, kun kokoonpanoa ei ole määritelty: silloin tabletti toimii
+     * vanhalla tavalla ja sidonta perustuu anturin rooliin.
+     */
+    val measurementPlan: MeasurementPlan?
+        get() = projects.firstOrNull { it.id == projectId }
+            ?.let { parseMeasurementPlan(it.measurementSetup) }
 
     /**
      * Vaiheen oletusjännite (V).
@@ -1076,6 +1096,14 @@ class MeasurementViewModel(
         }
     }
 
+    /** Palauttaa tallennetut kanavakohtaiset mittauspaikat. */
+    private suspend fun restoreChannelSlots() {
+        val stored = deviceStore.channelSlots()
+        if (stored.isNotEmpty()) {
+            _state.value = _state.value.copy(channelSlots = stored)
+        }
+    }
+
     /**
      * Asettaa anturikanavan roolin.
      *
@@ -1092,6 +1120,32 @@ class MeasurementViewModel(
         roles[key] = role
         _state.value = _state.value.copy(channelRoles = roles)
         viewModelScope.launch { deviceStore.saveChannelRole(key, role.name) }
+        applyLiveData()
+    }
+
+    /**
+     * Asettaa anturikanavan mittauspaikan.
+     *
+     * Monipisteisessä kokoonpanossa verkkokäyttöliittymä määrää mitä
+     * mitataan, ja käyttäjä valitsee kanavalle paikan. Paikka määrää
+     * mittausavaimen, jolla arvo lähetetään, joten sama tehtävä voi
+     * toistua usealla kompressorilla ja höyrystimellä.
+     *
+     * @param key kanavan avain (`sarja#kanava`)
+     * @param slotId paikan tunnus (esim. `suction_line_2`) tai null, jolloin
+     *   sidonta poistetaan
+     */
+    fun setChannelSlot(key: String, slotId: String?) {
+        val slots = _state.value.channelSlots.toMutableMap()
+        if (slotId.isNullOrBlank()) {
+            slots.remove(key)
+        } else {
+            // Paikka on yksinomainen: toinen kanava samalla paikalla menettää sen.
+            slots.entries.removeAll { it.value == slotId && it.key != key }
+            slots[key] = slotId
+        }
+        _state.value = _state.value.copy(channelSlots = slots)
+        viewModelScope.launch { deviceStore.saveChannelSlot(key, slotId) }
         applyLiveData()
     }
 
@@ -1721,7 +1775,12 @@ class MeasurementViewModel(
 
         // Anturiroolit mukana: pilvi näyttää saman roolin verkko-UI:ssa heti,
         // kun rooli vaihtuu tässä sovelluksessa.
-        val probeRoles = ProbeRoles.reports(_state.value.testoProbes, _state.value.channelRoles)
+        val probeRoles = ProbeRoles.reports(
+            probes = _state.value.testoProbes,
+            roles = _state.value.channelRoles,
+            slots = _state.value.channelSlots,
+            plan = _state.value.measurementPlan,
+        )
         // Mittaus tallennetaan valittuun projektiin, jotta se löytyy
         // verkkokäyttöliittymästä myös silloin, kun selain ei ole auki.
         val projectId = _state.value.projectId
@@ -1929,7 +1988,12 @@ class MeasurementViewModel(
             return
         }
 
-        val probeRoles = ProbeRoles.reports(_state.value.testoProbes, _state.value.channelRoles)
+        val probeRoles = ProbeRoles.reports(
+            probes = _state.value.testoProbes,
+            roles = _state.value.channelRoles,
+            slots = _state.value.channelSlots,
+            plan = _state.value.measurementPlan,
+        )
         var result = supabase.sendHeartbeat(token, deviceKey, probeRoles)
         if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
             // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
@@ -2037,6 +2101,8 @@ class MeasurementViewModel(
             probes = probes,
             roles = current.channelRoles,
             ducts = current.airDucts,
+            slots = current.channelSlots,
+            plan = current.measurementPlan,
         )
         val present = probes.flatMap { probe ->
             probe.channels.mapNotNull { channel ->
@@ -2238,6 +2304,7 @@ class MeasurementViewModel(
             restoreSession()
             restoreTestoSource()
             restoreChannelRoles()
+            restoreChannelSlots()
             restoreThemeMode()
             restoreShelly()
             observeSources()

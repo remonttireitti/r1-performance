@@ -93,6 +93,16 @@ data class R1Project(
     @SerialName("manual_points")
     @Serializable(with = ManualPointsSerializer::class)
     val manualPoints: Map<String, Double> = emptyMap(),
+    /**
+     * Projektin mittauskokoonpano.
+     *
+     * Määritellään verkkokäyttöliittymässä (keskuskoneikko tai
+     * monihöyrystinpiiri) ja tabletti hakee sen sieltä. Tyhjä tai puuttuva
+     * arvo tarkoittaa yksipiiristä kokoonpanoa, jolloin tabletti toimii
+     * vanhalla tavalla.
+     */
+    @SerialName("measurement_setup")
+    val measurementSetup: JsonObject? = null,
 )
 
 /**

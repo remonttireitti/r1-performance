@@ -192,11 +192,18 @@ fun ProjectPanel(
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        val plan = state.measurementPlan
         val required = ProjectRequirements.required(project)
         val missing = ProjectRequirements.missing(project, state.channelRoles, state.sensors)
+        // Mittauskokoonpanon ollessa mitattavat paikat ovat sen paikat.
+        val missingSlots = plan?.let { ProjectRequirements.missingSlots(it, state.sensors) }.orEmpty()
 
         Text(
-            "Vaadittavat anturit ${required.size - missing.size}/${required.size}",
+            if (plan != null) {
+                "Vaadittavat mittauspaikat ${plan.slots.size - missingSlots.size}/${plan.slots.size}"
+            } else {
+                "Vaadittavat anturit ${required.size - missing.size}/${required.size}"
+            },
             style = MaterialTheme.typography.labelLarge,
             color = R1Colors.TextSecondary,
         )
@@ -204,30 +211,55 @@ fun ProjectPanel(
         Spacer(modifier = Modifier.height(4.dp))
 
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            required.forEach { requirement ->
-                val ok = requirement !in missing
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (ok) R1Colors.Success else R1Colors.Danger),
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                        requirement.label + if (ok) "" else " (puuttuu)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (ok) R1Colors.TextSecondary else R1Colors.Warning,
-                    )
+            if (plan != null) {
+                plan.slots.forEach { slot ->
+                    val ok = slot !in missingSlots
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (ok) R1Colors.Success else R1Colors.Danger),
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(
+                            slot.label + if (ok) "" else " (puuttuu)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (ok) R1Colors.TextSecondary else R1Colors.Warning,
+                        )
+                    }
+                }
+            } else {
+                required.forEach { requirement ->
+                    val ok = requirement !in missing
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (ok) R1Colors.Success else R1Colors.Danger),
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(
+                            requirement.label + if (ok) "" else " (puuttuu)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (ok) R1Colors.TextSecondary else R1Colors.Warning,
+                        )
+                    }
                 }
             }
         }
 
-        if (missing.isNotEmpty()) {
+        if (if (plan != null) missingSlots.isNotEmpty() else missing.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                "Tallennusta ei aloiteta ennen kuin kaikki anturit ovat paikallaan. " +
-                    "Anturien roolit määritellään tässä sovelluksessa (Anturit-välilehti).",
+                if (plan != null) {
+                    "Tallennusta ei aloiteta ennen kuin kaikki mittauspaikat ovat paikallaan. " +
+                        "Paikat määritellään tässä sovelluksessa (Anturit-välilehti)."
+                } else {
+                    "Tallennusta ei aloiteta ennen kuin kaikki anturit ovat paikallaan. " +
+                        "Anturien roolit määritellään tässä sovelluksessa (Anturit-välilehti)."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = R1Colors.Warning,
             )

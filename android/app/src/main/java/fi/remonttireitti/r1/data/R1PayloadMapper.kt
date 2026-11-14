@@ -120,6 +120,11 @@ object R1PayloadMapper {
         put("scale_kg", charge?.weightKg)
         put("refrigerant_added_kg", charge?.addedKg)
         put("refrigerant_recovered_kg", charge?.recoveredKg)
+        // Mittauspaikkojen arvot omilla avaimillaan (esim. t_suction_2_c).
+        // Monipisteisessä kokoonpanossa sama tehtävä toistuu, joten arvoja
+        // ei mahdu yhteen kenttään. Yksipiirisessä kokoonpanossa avaimet
+        // ovat samoja kuin yllä, joten mitään ei muutu.
+        putAll(sensors.slotValues)
         // Anturien tila (_status_*): verkko-UI näyttää näistä, mitkä anturit
         // ovat yhteydessä.
         putAll(statusFields)

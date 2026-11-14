@@ -87,6 +87,15 @@ data class SensorSnapshot(
     val electricalPowerFactor: Double? = null,
     /** akun taso, %. */
     val batteryPct: Double? = null,
+    /**
+     * Mittauspaikkojen arvot omilla avaimillaan.
+     *
+     * Monipisteisessä kokoonpanossa sama tehtävä toistuu usealla
+     * kompressorilla ja höyrystimellä, joten arvot eivät mahdu yhteen
+     * kenttään. Tässä ovat ne avaimella, jolla ne lähetetään
+     * (esim. `t_suction_2_c`).
+     */
+    val slotValues: Map<String, Double> = emptyMap(),
 )
 
 /**
@@ -139,6 +148,8 @@ fun SensorSnapshot.mergeMissing(fallback: SensorSnapshot): SensorSnapshot = copy
     electricalVoltageV = electricalVoltageV ?: fallback.electricalVoltageV,
     electricalPowerFactor = electricalPowerFactor ?: fallback.electricalPowerFactor,
     batteryPct = batteryPct ?: fallback.batteryPct,
+    // Paikkojen arvot: oma arvo voittaa, muuten täydennetään.
+    slotValues = fallback.slotValues + slotValues,
 )
 
 /**
@@ -155,7 +166,7 @@ val SensorSnapshot.hasData: Boolean
         evapInC != null || evapOutC != null || condInC != null || condOutC != null ||
         evapAirFlowM3h != null || condAirFlowM3h != null ||
         evapWaterFlowLpm != null || condWaterFlowLpm != null ||
-        humidityPct != null || electricalPowerKw != null
+        humidityPct != null || electricalPowerKw != null || slotValues.isNotEmpty()
 
 /**
  * Kylmäpiirin perusanturit, joita COP-laskenta tarvitsee.

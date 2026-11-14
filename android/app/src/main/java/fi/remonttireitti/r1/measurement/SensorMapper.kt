@@ -18,11 +18,15 @@ object SensorMapper {
      * @param probes Testo Smart -anturit
      * @param roles kanavakohtaiset roolit (avain: `sarja#kanava`)
      * @param ducts ilmanvirtauksen mittauskohtien tiedot (avain: `sarja#kanava`)
+     * @param slots kanavakohtaiset mittauspaikat (avain: `sarja#kanava`, arvo: paikan tunnus)
+     * @param plan mittauskokoonpano, jonka perusteella paikat avataan
      */
     fun map(
         probes: List<TestoLiveParser.ProbeChannel>,
         roles: Map<String, ProbeRole>,
         ducts: Map<String, AirDuct> = emptyMap(),
+        slots: Map<String, String> = emptyMap(),
+        plan: MeasurementPlan? = null,
     ): SensorSnapshot {
         var pLow: Double? = null
         var pHigh: Double? = null
@@ -72,6 +76,10 @@ object SensorMapper {
                 }
                 val value = channel.value ?: continue
                 val key = TestoChannelKeys.key(probe.serial, channel.name)
+                // Mittauspaikkaan sidotut kanavat käsitellään omana kohtanaan:
+                // paikka määrää mittausavaimen, joten rooli ei riitä. Jos
+                // sidonta on vanhentunut, kanava käytetään vanhalla tavalla.
+                if (plan != null && slots[key]?.let { plan.slotById(it) } != null) continue
                 val role = roles[key] ?: guessRole(probe, channel.name, channel.kind)
                     ?: continue
 
@@ -133,23 +141,41 @@ object SensorMapper {
             }
         }
 
+        // Mittauspaikkoihin sidotut kanavat: arvo omaan avaimelleen.
+        // Ensimmäinen instanssi (index 1) täydentää myös perusarvon, koska
+        // sen avain on sama kuin vanhassa yksipiirisessä kokoonpanossa.
+        val slotValues = mutableMapOf<String, Double>()
+        val firstInstance = mutableMapOf<String, Double>()
+        if (plan != null) {
+            for (probe in probes) {
+                for (channel in probe.channels) {
+                    if (channel.isBattery) continue
+                    val value = channel.value ?: continue
+                    val key = TestoChannelKeys.key(probe.serial, channel.name)
+                    val slot = plan.slotById(slots[key] ?: continue) ?: continue
+                    slotValues[slot.key] = value
+                    if (slot.index == 1) firstInstance[slot.position] = value
+                }
+            }
+        }
+
         return SensorSnapshot(
-            pLowBarG = pLow,
-            pHighBarG = pHigh,
+            pLowBarG = firstInstance["pressure_low"] ?: pLow,
+            pHighBarG = firstInstance["pressure_high"] ?: pHigh,
             vacuumBarG = vacuum,
-            tSuctionC = tSuction,
-            tDischargeC = tDischarge,
-            tLiquidC = tLiquid,
+            tSuctionC = firstInstance["suction_line"] ?: tSuction,
+            tDischargeC = firstInstance["discharge_line"] ?: tDischarge,
+            tLiquidC = firstInstance["liquid_line"] ?: tLiquid,
             tCoilC = tCoil,
             tExpansionOutC = tExpansionOut,
-            evapCoilC = evapCoil,
-            condCoilC = condCoil,
+            evapCoilC = firstInstance["evap_coil"] ?: evapCoil,
+            condCoilC = firstInstance["cond_coil"] ?: condCoil,
             evapAirInC = evapAirIn,
             evapAirOutC = evapAirOut,
             condAirInC = condAirIn,
             condAirOutC = condAirOut,
-            evapInC = evapIn,
-            evapOutC = evapOut,
+            evapInC = firstInstance["evap_in"] ?: evapIn,
+            evapOutC = firstInstance["evap_out"] ?: evapOut,
             condInC = condIn,
             condOutC = condOut,
             evapAirVelocityMs = evapVelocity,
@@ -173,6 +199,7 @@ object SensorMapper {
             electricalVoltageV = electricalVoltage,
             electricalPowerFactor = electricalPowerFactor,
             batteryPct = battery,
+            slotValues = slotValues,
         )
     }
 

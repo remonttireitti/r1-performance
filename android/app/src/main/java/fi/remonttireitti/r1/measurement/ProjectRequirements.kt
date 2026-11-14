@@ -104,6 +104,21 @@ object ProjectRequirements {
     ): Boolean = missing(project, channelRoles, sensors).isEmpty()
 
     /**
+     * Mittauspaikat, joista ei ole arvoa.
+     *
+     * Monipisteisessä kokoonpanossa mitattavat paikat tulevat
+     * verkkokäyttöliittymän määritellystä kokoonpanosta, joten puuttuvat
+     * paikat lasketaan niiden joukosta eikä roolien mukaan.
+     *
+     * @param plan mittauskokoonpano
+     * @param sensors viimeisin anturilukema
+     */
+    fun missingSlots(
+        plan: MeasurementPlan,
+        sensors: SensorSnapshot,
+    ): List<MeasurementSlot> = plan.slots.filter { slotValue(it, sensors) == null }
+
+    /**
      * Anturin arvo viimeisestä mittauksesta.
      *
      * @param role anturin rooli

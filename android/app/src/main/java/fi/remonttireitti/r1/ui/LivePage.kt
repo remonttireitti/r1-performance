@@ -30,9 +30,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import fi.remonttireitti.r1.measurement.MeasurementPositions
+import fi.remonttireitti.r1.measurement.MeasurementSlot
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProjectRequirements
 import fi.remonttireitti.r1.measurement.SensorStatus
+import fi.remonttireitti.r1.measurement.slotValue
 import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.ui.theme.R1Colors
 import java.time.Duration
@@ -79,14 +82,30 @@ fun LivePage(
     }
 
     val sensors = state.effectiveSensors
-    val points = roles.map { role ->
-        LivePoint(
-            role = role,
-            label = requirements.firstOrNull { it.role == role }?.label ?: role.label,
-            value = SensorStatus.valueOf(role, sensors),
-            unit = unitFor(role),
-            channel = channelLabel(state, role),
-        )
+
+    // Mittauskokoonpano on kokonaisuuden totuus: kun verkkokäyttöliittymä on
+    // määritellyt paikat, ne näytetään sellaisinaan käyttäjän nimineen.
+    val plan = state.measurementPlan
+    val points = if (plan != null) {
+        plan.slots.map { slot ->
+            LivePoint(
+                role = MeasurementPositions.role(slot.position),
+                label = slot.label,
+                value = slotValue(slot, sensors),
+                unit = MeasurementPositions.unit(slot.position),
+                channel = channelLabelForSlot(state, slot),
+            )
+        }
+    } else {
+        roles.map { role ->
+            LivePoint(
+                role = role,
+                label = requirements.firstOrNull { it.role == role }?.label ?: role.label,
+                value = SensorStatus.valueOf(role, sensors),
+                unit = unitFor(role),
+                channel = channelLabel(state, role),
+            )
+        }
     }
     val gauges = points.filter { it.range() != null }
     val numbers = points.filter { it.range() == null }
@@ -372,14 +391,14 @@ private fun NumberCard(point: LivePoint, modifier: Modifier = Modifier) {
 /**
  * Etusivun mittauspiste.
  *
- * @param role anturin rooli
+ * @param role anturin rooli (null, kun tehtävällä ei ole omaa roolia)
  * @param label mittauspisteen nimi
  * @param value mitattu arvo
  * @param unit yksikkö
  * @param channel anturin tunniste
  */
 private data class LivePoint(
-    val role: ProbeRole,
+    val role: ProbeRole?,
     val label: String,
     val value: Double?,
     val unit: String,
@@ -434,6 +453,27 @@ private fun unitFor(role: ProbeRole): String = when (role) {
  */
 private fun channelLabel(state: AppState, role: ProbeRole): String {
     val key = state.channelRoles.entries.firstOrNull { it.value == role }?.key ?: return ""
+    return channelLabelFor(state, key)
+}
+
+/**
+ * Anturin tunniste mittauspaikan otsikon alle.
+ *
+ * @param state sovelluksen tila
+ * @param slot mittauspaikka
+ */
+private fun channelLabelForSlot(state: AppState, slot: MeasurementSlot): String {
+    val key = state.channelSlots.entries.firstOrNull { it.value == slot.id }?.key ?: return ""
+    return channelLabelFor(state, key)
+}
+
+/**
+ * Anturin tunniste kanavan avaimesta.
+ *
+ * @param state sovelluksen tila
+ * @param key kanavan avain (`sarja#kanava`)
+ */
+private fun channelLabelFor(state: AppState, key: String): String {
     val serial = key.substringBefore('#')
     val channel = key.substringAfter('#')
     val model = state.testoProbes.firstOrNull { it.serial == serial }?.model

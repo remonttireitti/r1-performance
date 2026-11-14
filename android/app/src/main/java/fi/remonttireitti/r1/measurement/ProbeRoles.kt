@@ -62,10 +62,14 @@ object ProbeRoles {
      *
      * @param probes Testo Smart -anturit
      * @param roles kanavakohtaiset roolit (avain: `sarja#kanava`)
+     * @param slots kanavakohtaiset mittauspaikat (avain: `sarja#kanava`, arvo: paikan tunnus)
+     * @param plan mittauskokoonpano, jonka perusteella paikat avataan
      */
     fun reports(
         probes: List<TestoLiveParser.ProbeChannel>,
         roles: Map<String, ProbeRole>,
+        slots: Map<String, String> = emptyMap(),
+        plan: MeasurementPlan? = null,
     ): List<ProbeRoleReport> {
         val result = mutableListOf<ProbeRoleReport>()
         val seen = mutableSetOf<String>()
@@ -73,11 +77,24 @@ object ProbeRoles {
             for (channel in probe.channels) {
                 if (channel.isBattery) continue
                 val key = TestoChannelKeys.key(probe.serial, channel.name)
-                val role = roles[key]
-                    ?: SensorMapper.guessRole(probe, channel.name, channel.kind)
-                    ?: continue
-                val payloadKey = payloadKey(role) ?: continue
-                if (!seen.add(probe.serial)) continue
+                // Mittauspaikka määrää avaimen, kun kokoonpano on määritelty:
+                // sama tehtävä toistuu usealla kompressorilla ja höyrystimellä.
+                val slotId = slots[key]
+                val slot = if (slotId != null) plan?.slotById(slotId) else null
+                val payloadKey: String
+                if (slot != null) {
+                    payloadKey = slot.key
+                } else {
+                    val role = roles[key]
+                        ?: SensorMapper.guessRole(probe, channel.name, channel.kind)
+                        ?: continue
+                    payloadKey = payloadKey(role) ?: continue
+                }
+                // Yksipiirisessä kokoonpanossa yksi raportti anturia kohti.
+                // Monipisteessä jokaisella paikalla on oma avain, joten sama
+                // anturi voi raportoida useita paikkoja.
+                val seenKey = if (slot != null) "${probe.serial}|$payloadKey" else probe.serial
+                if (!seen.add(seenKey)) continue
                 result.add(ProbeRoleReport(probe.model, probe.serial, payloadKey))
             }
         }

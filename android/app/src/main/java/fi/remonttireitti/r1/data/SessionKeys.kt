@@ -40,6 +40,9 @@ object SessionKeys {
     /** Etuliite kanavakohtaisten roolien tallennusavaimille. */
     const val CHANNEL_ROLE_PREFIX = "channel_role_"
 
+    /** Etuliite kanavakohtaisten mittauspaikkojen tallennusavaimille. */
+    const val CHANNEL_SLOT_PREFIX = "channel_slot_"
+
     /**
      * Avaimet, jotka poistetaan käyttäjän vaihdossa.
      */
