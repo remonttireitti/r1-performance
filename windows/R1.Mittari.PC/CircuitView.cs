@@ -56,11 +56,10 @@ public sealed class CircuitView : FrameworkElement {
     /// Kaavion tumma teema (SCADA-tyylinen).
     ///
     /// Tausta #12151C, komponenttilaatikot #1C212B, pääteksti valkoinen ja
-    /// matalapaine sininen / korkeapaine oranssi, jotta kaavio sulautuu
-    /// mittausaseman tummaan käyttöliittymään ja lukemat erottuvat myös
-    /// kirkkaassa valossa kenttäkäytössä.
+    /// matalapaine sininen / korkeapaine oranssi. Nestelinja on violetti, jotta
+    /// se erottuu selvästi kuumakaasun oranssista ja imuputken sinisestä.
     /// </summary>
-    private static readonly Brush Ink=B("#FFFFFF"),Background=B("#12151C"),Surface=B("#1C212B"),Readout=B("#0F172A"),Muted=B("#A0AAB8"),Line=B("#475569"),LineSoft=B("#334155"),Low=B("#38BDF8"),High=B("#F97316"),Liquid=B("#E0B252"),Secondary=B("#2DD4BF"),Supply=B("#F43F5E"),Return=B("#14B8A6"),Faint=B("#64748B"),Recording=B("#34D399");
+    private static readonly Brush Ink=B("#FFFFFF"),Background=B("#12151C"),Surface=B("#1C212B"),Readout=B("#0F172A"),Muted=B("#A0AAB8"),Line=B("#475569"),LineSoft=B("#334155"),Low=B("#38BDF8"),High=B("#F97316"),Liquid=B("#A78BFA"),Secondary=B("#2DD4BF"),Supply=B("#F43F5E"),Return=B("#14B8A6"),Faint=B("#64748B"),Recording=B("#34D399");
     private static readonly Pen Outline=new(B("#64748B"),1.15);
     private readonly Thermo thermo=new();
     /// <summary>Onko sähkön vaihetiedot avattu.</summary>
@@ -89,6 +88,23 @@ public sealed class CircuitView : FrameworkElement {
     /// <summary>Teksti ankkurin mukaan (keskitys vasen tai oikea).</summary>
     private static void TextAt(DrawingContext dc,string text,double x,double y,double size,Brush brush,string anchor,bool bold=false){var f=Format(text,size,brush,false,bold);var dx=anchor=="middle"?-f.Width/2:anchor=="end"?-f.Width:0;dc.DrawText(f,new(x+dx,y-f.Height/2));}
     private static void Segment(DrawingContext dc,double x,double y,double xx,double yy,Brush brush,double width=1.5)=>dc.DrawLine(new Pen(brush,width),new(x,y),new(xx,yy));
+    /// <summary>
+    /// Putki yhtenä viivana piirrettynä.
+    ///
+    /// Kulmat pyöristetään kuten webissä, joten putken osat liittyvät toisiinsa
+    /// eikä kulmissa ole aukkoa.
+    /// </summary>
+    private static void Pipe(DrawingContext dc,IReadOnlyList<SchematicPoint> points,Brush brush,double width) {
+        if(points.Count<2)return;
+        var geometry=new StreamGeometry();
+        using(var c=geometry.Open()) {
+            c.BeginFigure(new(points[0].X,points[0].Y),false,false);
+            for(var i=1;i<points.Count;i++)c.LineTo(new(points[i].X,points[i].Y),true,false);
+        }
+        geometry.Freeze();
+        var pen=new Pen(brush,width){LineJoin=PenLineJoin.Round,StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
+        dc.DrawGeometry(null,pen,geometry);
+    }
     private static void Shape(DrawingContext dc,string path,Brush? fill=null)=>dc.DrawGeometry(fill,Outline,Geometry.Parse(path));
     private static void Shape(DrawingContext dc,string path,Brush? fill,Pen? pen)=>dc.DrawGeometry(fill,pen,Geometry.Parse(path));
     /// <summary>Pathin luku aina pisteellä: WPF:n geometri-parseri odottaa pistemerkiä.</summary>
@@ -165,28 +181,45 @@ public sealed class CircuitView : FrameworkElement {
         renderScale=scale;renderTx=tx;renderTy=ty;
         dc.DrawRectangle(Background,null,new Rect(0,0,ActualWidth,ActualHeight));dc.PushTransform(new TranslateTransform(tx,ty));dc.PushTransform(new ScaleTransform(scale,scale));
         // Putket ja virtaussuunnat. Nuoli näyttää kylmäaineen kulkusuunnan.
-        foreach(var segment in layout.Segments) {
-            var tone=Tone(segment.Tone);
-            Segment(dc,segment.X1,segment.Y1,segment.X2,segment.Y2,tone,segment.Tone=="secondary"?1.1:1.6);
-            if(segment.Flow=="end")FlowArrow(dc,segment.X2,segment.Y2,segment.X2-segment.X1,segment.Y2-segment.Y1,tone);
-            else if(segment.Flow=="start")FlowArrow(dc,segment.X1,segment.Y1,segment.X2-segment.X1,segment.Y2-segment.Y1,tone);
+        foreach(var path in layout.Paths) {
+            var tone=Tone(path.Tone);
+            var points=path.Points;
+            Pipe(dc,points,tone,path.Tone=="secondary"?1.1:1.6);
+            if(points.Count<2)continue;
+            // Nuolen suunta otetaan putken ensimmäisestä ("start") tai
+            // viimeisestä ("end") osasta, kuten webissä.
+            if(path.Flow=="end") {
+                var last=points[^1];var before=points[^2];
+                FlowArrow(dc,last.X,last.Y,last.X-before.X,last.Y-before.Y,tone);
+            }else if(path.Flow=="start") {
+                var first=points[0];var next=points[1];
+                FlowArrow(dc,first.X,first.Y,next.X-first.X,next.Y-first.Y,tone);
+            }
         }
         // Symbolit ja niiden nimet.
         var plan=TextPlan(scene);
         foreach(var symbol in layout.Symbols) {
             dc.PushTransform(new TranslateTransform(symbol.X,symbol.Y));
+            // Pystysuuntainen paisuntaventtiili on käännetty: sama käännös kuin
+            // webissä (translate(0 68) rotate(-90)), jolloin piste (x, y) ->
+            // (y, 68 - x) ja laatikko on 52 x 68.
+            var vertical=symbol.Kind=="expansion_valve"&&symbol.Orientation=="vertical";
+            if(vertical)dc.PushTransform(new MatrixTransform(new Matrix(0,-1,1,0,0,68)));
             Symbol(dc,new CircuitNode(symbol.Id,symbol.Kind,"suction",0,symbol.Variant));
+            if(vertical)dc.Pop();
             dc.Pop();
             var title=SchematicTexts.SymbolTitle(symbol);
             if(title!="") {
-                var (w,h)=SchematicLayoutEngine.SymbolSize(symbol.Kind);
-                // Paisuntaventtiilin nimi on ylhäällä, koska sen alla ovat
-                // nestelinjan mittarilaatikot. Kompressorin nimi on alla. Jos
-                // nimellä on paikka toisen tekstin päällä, se siirretään omaan
-                // riviinsä.
-                var x=symbol.X+w/2;
+                var (w,h)=SchematicLayoutEngine.SymbolSize(symbol.Kind,symbol.Orientation);
+                // Pystysuuntainen venttiilin nimi piirtyy symbolin oikealle
+                // puolelle, joten se on vasemman reunan mukaan. Muissa
+                // symboleissa nimi on keskitetty. Jos nimellä on paikka toisen
+                // tekstin päällä, se siirretään omaan riviinsä.
+                var x=plan.SymbolCaptionX.TryGetValue(symbol.Id,out var placedX)?placedX:symbol.X+w/2;
                 var y=plan.SymbolCaptionY.TryGetValue(symbol.Id,out var placed)?placed:symbol.Y+(symbol.Kind=="compressor"?h+12:-10);
-                Text(dc,title,x,y,SchematicTexts.CaptionSize,Muted);
+                var anchor=plan.SymbolCaptionAnchor.TryGetValue(symbol.Id,out var placedAnchor)?placedAnchor:"middle";
+                if(anchor=="start")TextLeft(dc,title,x,y,SchematicTexts.CaptionSize,Muted);
+                else Text(dc,title,x,y,SchematicTexts.CaptionSize,Muted);
             }
         }
         // Mittarit: painemittarit ja lämpötila-anturit.

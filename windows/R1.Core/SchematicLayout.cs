@@ -1,14 +1,25 @@
 namespace R1.Core;
 
-/// <summary>Kaavion symbolin sijainti (vasen yläkulma kaavion koordinaateissa).</summary>
-public sealed record SchematicSymbol(string Id,string Kind,string? Variant,double X,double Y);
+/// <summary>Putken piste.</summary>
+public sealed record SchematicPoint(double X,double Y);
 /// <summary>
-/// Putken suora osa.
+/// Kaavion symbolin sijainti (vasen yläkulma kaavion koordinaateissa).
+///
+/// Orientation kertoo asennuksen suunnan: "vertical" kääntää paisuntaventtiilin
+/// pystysuuntaiseksi, jolloin kylmäaine nousee suoraan venttiilin läpi
+/// höyrystimeen.
+/// </summary>
+public sealed record SchematicSymbol(string Id,string Kind,string? Variant,double X,double Y,string? Orientation=null);
+/// <summary>
+/// Putki: yksi tai useampi suora osa.
+///
+/// Putket piirtyvät yhtenä viivana, joten kulmat liittyvät toisiinsa eikä
+/// putkien väliin jää aukkoa.
 ///
 /// Flow kertoo virtaussuunnan nuolen paikan: "end" piirtää nuolen putken
-/// päässä (x2, y2), "start" alussa (x1, y1) ja "none" jättää nuolen pois.
+/// viimeisessä pisteessä, "start" ensimmäisessä ja "none" jätää nuolen pois.
 /// </summary>
-public sealed record SchematicSegment(double X1,double Y1,double X2,double Y2,string Tone,string Flow);
+public sealed record SchematicPath(IReadOnlyList<SchematicPoint> Points,string Tone,string Flow);
 /// <summary>
 /// Mittarin paikka.
 ///
@@ -36,8 +47,8 @@ public sealed class SchematicLayout {
     public double Height{get;init;}
     /// <summary>Symbolit (höyrystin, kompressori, lauhdutin, venttiilit).</summary>
     public IReadOnlyList<SchematicSymbol> Symbols{get;init;}=Array.Empty<SchematicSymbol>();
-    /// <summary>Putkiosat.</summary>
-    public IReadOnlyList<SchematicSegment> Segments{get;init;}=Array.Empty<SchematicSegment>();
+    /// <summary>Putket.</summary>
+    public IReadOnlyList<SchematicPath> Paths{get;init;}=Array.Empty<SchematicPath>();
     /// <summary>Mittarit (paine- ja lämpötilamittarit).</summary>
     public IReadOnlyList<SchematicInstrument> Instruments{get;init;}=Array.Empty<SchematicInstrument>();
     /// <summary>Lämmitys- ja kerupiirin kiinnityskohdat.</summary>
@@ -53,14 +64,15 @@ public sealed class SchematicLayout {
 /// layoutR1Rack) sellaisena, että molemmat alustat tuottavat täsmälleen samat
 /// koordinaatit. Yksi kompressori ja yksi höyrystin piirtyvät vaakasuunnassa
 /// (höyrystin vasemmalla, kompressori keskellä, lauhdutin oikealla), useampi
-/// kompressori tai höyrystin pystyriviseksi keskuskoneikoksi.
+/// kompressori tai höyrystin pystyriviseksi keskuskoneikoksi, jossa yhteinen
+/// imuputki kulkee vaakasuunnassa höyrystinten yläpuolella.
 /// </summary>
 public static class SchematicLayoutEngine {
     /// <summary>Symbolin koko ja putken liitännät (sama kuin webissä).</summary>
     private sealed record Box(double W,double H,double InX,double InY,double OutX,double OutY);
     private static readonly Dictionary<string,Box> Boxes=new(){
         ["compressor"]=new(72,72,0,36,72,36),
-        ["evaporator"]=new(136,156,68,156,136,78),
+        ["evaporator"]=new(136,156,136,156,136,78),
         ["condenser"]=new(136,156,0,78,68,156),
         ["expansion_valve"]=new(68,52,0,26,68,26),
         ["solenoid"]=new(64,58,0,40,64,40),
@@ -74,47 +86,70 @@ public static class SchematicLayoutEngine {
     private const double GaugeY=112;
     /// <summary>Piirin sisältö alkaa tästä, jotta mittarien otsikot jäävät vapaaksi.</summary>
     private const double ContentY=268;
-    /// <summary>Höyrystinten väli.</summary>
-    private const double EvapGap=44;
+    /// <summary>Höyrystinten väli: väliin mahtuu kunkin imupuutaras.</summary>
+    private const double EvapGap=120;
+    /// <summary>Imupuutaras etäisyys höyrystimen oikeasta reunasta.</summary>
+    private const double RiserGap=48;
     /// <summary>Kompressorien pystyrivin väli.</summary>
     private const double CompStep=104;
-    /// <summary>Imukolonnin ja kompressorikolonnin väli.</summary>
+    /// <summary>Imurungon ja kompressorikolonnin väli.</summary>
     private const double SuctionColumnGap=140;
     /// <summary>Kompressorikolonnin ja kuumakaasukolonnin väli.</summary>
     private const double DischargeColumnGap=160;
     /// <summary>Kuumakaasukolonnin ja lauhduttimen väli.</summary>
     private const double CondenserGap=100;
-    /// <summary>Höyrystimen ja imukolonnin väli.</summary>
-    private const double SuctionPipe=250;
-    /// <summary>Ylimpien höyrystimen ulostuloputkien korkeus.</summary>
-    private const double OutletTop=470;
-    /// <summary>Höyrystimen ulostuloputkien porrastus.</summary>
-    private const double OutletStep=90;
-    /// <summary>Nestelinjan korkeus piirin alapuolella.</summary>
+    /// <summary>
+    /// Yhteisen imuputken vaakasuuntainen runko.
+    ///
+    /// Runko kulkee höyrystinten yläpuolella. Jokainen höyrystin liittyy siihen
+    /// omalla haarallaan, joka muodostaa näkyvän T-haaran.
+    /// </summary>
+    private const double SuctionHeaderY=192;
+    /// <summary>Imurungon etäisyys viimeisestä höyrystimestä.</summary>
+    private const double SuctionTrunkGap=120;
+    /// <summary>Imurungon lyhyt ulkonema ensimmäisen höyrystimen haarasta.</summary>
+    private const double SuctionHeaderLead=24;
+    /// <summary>Nestelinjan etäisyys piirin alimmasta osasta.</summary>
     private const double LiquidGap=60;
     /// <summary>Kompressorikolonnin alkukorkeus.</summary>
     private const double CompTopGap=90;
     /// <summary>Yhteisen imuputken mittauspuran pituus.</summary>
     private const double HeaderStub=44;
+    /// <summary>Paisuntaventtiilin ja höyrystimen tuloaukon väli.</summary>
+    private const double ValveClearance=40;
     /// <summary>Yhden laitteen kaavion vaakasuuntaiset mitat.</summary>
     private const double SideMargin=168;
     /// <summary>Yhden laitteen kylmäainelinjan korkeus.</summary>
     private const double PipeY=318;
     /// <summary>Yhden laitteen nestelinjan korkeus.</summary>
-    private const double BottomY=PipeY+176;
+    private const double BottomY=PipeY+230;
     /// <summary>Kuumakaasuputken pituus kompressorin ja lauhduttimen välillä.</summary>
     private const double DischargeRun=156;
+    /// <summary>Paisuntaventtiilin ja höyrystimen tuloaukon väli yhden laitteen kaaviossa.</summary>
+    private const double ValveClearanceSingle=54;
     /// <summary>Sähkölaatikon leveys.</summary>
     private const double ElectricalW=252;
     /// <summary>Sähkölaatikon korkeus.</summary>
     private const double ElectricalH=92;
     /// <summary>Sähkölaatikon yläreunan korkeus.</summary>
     private const double ElectricalTop=40;
+    /// <summary>Pystysuuntainen paisuntaventtiilin leveys.</summary>
+    public const double ValveVerticalW=52;
+    /// <summary>Pystysuuntainen paisuntaventtiilin korkeus.</summary>
+    public const double ValveVerticalH=68;
 
     /// <summary>Symbolin koko (sama kuin webissä).</summary>
     public static (double W,double H) SymbolSize(string kind)=>kind switch {
         "compressor"=>(72,72),"evaporator"=>(136,156),"condenser"=>(136,156),"expansion_valve"=>(68,52),
         "solenoid"=>(64,58),"receiver"=>(52,86),"filter_drier"=>(74,40),"suction_filter"=>(68,36),_=>(0,0)};
+    /// <summary>
+    /// Symbolin koko asennuksen mukaan.
+    ///
+    /// Pystysuunnassa oleva paisuntaventtiili on käännetty, joten sen koko on
+    /// vaihdettu.
+    /// </summary>
+    public static (double W,double H) SymbolSize(string kind,string? orientation)=>
+        kind=="expansion_valve"&&orientation=="vertical"?(ValveVerticalW,ValveVerticalH):SymbolSize(kind);
 
     /// <summary>
     /// Onko piiridokumentti keskuskoneikon piiri.
@@ -154,7 +189,7 @@ public static class SchematicLayoutEngine {
     private static SchematicHydronic HydronicAnchors(double evapX,double evapY,double condX,double condY,double lowestY){
         var evapOutY=evapY+108;var evapInY=evapY+52;
         var condOutX=condX+Boxes["condenser"].W+34;var condOutY=condY+108;var condInY=condY+52;
-        var supplyY=Math.Max(evapOutY,condOutY)+230;
+        var supplyY=Math.Max(evapOutY,condOutY)+260;
         var returnY=Math.Max(supplyY+168,lowestY+96);
         return new(evapX-34,evapOutY,evapX-34,evapInY,evapX,condOutX,condOutY,condOutX,condInY,condX+Boxes["condenser"].W,supplyY,returnY);
     }
@@ -163,15 +198,21 @@ public static class SchematicLayoutEngine {
     /// Yhden laitteen piirikaavio.
     ///
     /// Höyrystin vasemmalla, kompressori keskellä ja lauhdutin oikealla.
+    /// Paisuntaventtiili istuu pystyssä heti höyrystimen tuloaukon alapuolella.
     /// </summary>
     private static SchematicLayout Single(List<CircuitNode> nodes){
         var evapNode=nodes.First(n=>n.Kind=="evaporator");
         var compNode=nodes.First(n=>n.Kind=="compressor");
         var condNode=nodes.First(n=>n.Kind=="condenser");
+        var valveNode=nodes.FirstOrDefault(n=>n.Kind=="expansion_valve");
         var suctionInline=Order(nodes.Where(n=>n.Leg=="suction"&&n.Kind!="compressor"));
-        var liquidInline=Order(nodes.Where(n=>n.Leg=="liquid"));
+        // Paisuntaventtiili ei enää osu nestelinjalle vaan se istuu pystyssä
+        // höyrystimen alapuolella.
+        var liquidInline=Order(nodes.Where(n=>n.Leg=="liquid"&&n.Kind!="expansion_valve"));
 
-        var evapBox=Boxes["evaporator"];var condBox=Boxes["condenser"];var compBox=Boxes["compressor"];var valveBox=Boxes["expansion_valve"];
+        var evapBox=Boxes["evaporator"];var condBox=Boxes["condenser"];var compBox=Boxes["compressor"];
+        // Pystysuuntainen venttiili: tulo alhaalla, lähtö ylhäällä.
+        var valveBox=new Box(ValveVerticalW,ValveVerticalH,ValveVerticalW/2,ValveVerticalH,ValveVerticalW/2,0);
 
         var evapX=SideMargin;
         var evapRight=evapX+evapBox.W;
@@ -193,7 +234,7 @@ public static class SchematicLayoutEngine {
         var compY=PipeY-compBox.InY;
 
         var symbols=new List<SchematicSymbol>();
-        var segments=new List<SchematicSegment>();
+        var paths=new List<SchematicPath>();
         var instruments=new List<SchematicInstrument>();
 
         symbols.Add(new(evapNode.Id,"evaporator",evapNode.Variant,evapX,evapY));
@@ -224,11 +265,21 @@ public static class SchematicLayoutEngine {
         var condOutX=condX+condBox.OutX;var condOutY=condY+condBox.OutY;
         var evapInX=evapX+evapBox.InX;var evapInY=evapY+evapBox.InY;
 
-        segments.Add(new(evapOutX,PipeY,compInX,PipeY,"low","end"));
-        segments.Add(new(compOutX,PipeY,condInX,PipeY,"high","end"));
-        segments.Add(new(condOutX,condOutY,condOutX,BottomY,"liquid","end"));
-        segments.Add(new(condOutX,BottomY,evapInX,BottomY,"liquid","start"));
-        segments.Add(new(evapInX,BottomY,evapInX,evapInY,"liquid","end"));
+        // Paisuntaventtiili istuu pystyssä heti höyrystimen tuloaukon alapuolella.
+        var valveTop=evapInY+ValveClearanceSingle;
+        var valveBottom=valveTop+valveBox.H;
+
+        paths.Add(new(new[]{new SchematicPoint(evapOutX,PipeY),new SchematicPoint(compInX,PipeY)},"low","end"));
+        paths.Add(new(new[]{new SchematicPoint(compOutX,PipeY),new SchematicPoint(condInX,PipeY)},"high","end"));
+        paths.Add(new(new[]{
+            new SchematicPoint(condOutX,condOutY),
+            new SchematicPoint(condOutX,BottomY),
+            new SchematicPoint(evapInX,BottomY),
+            new SchematicPoint(evapInX,valveBottom)},"liquid","start"));
+        paths.Add(new(new[]{new SchematicPoint(evapInX,valveTop),new SchematicPoint(evapInX,evapInY)},"liquid","end"));
+        if(valveNode!=null){
+            symbols.Add(new(valveNode.Id,"expansion_valve",valveNode.Variant,evapInX-valveBox.W/2,valveTop,"vertical"));
+        }
 
         // Painemittarit ovat oman lämpönvaihtimensa yläpuolella.
         var evapCenter=evapX+evapBox.W/2;
@@ -244,19 +295,13 @@ public static class SchematicLayoutEngine {
         instruments.Add(new("t-suction","temperature","t_suction_c",suctionProbeX,PipeY,"low","below"));
         instruments.Add(new("t-discharge","temperature","t_discharge_c",(compOutX+condInX)/2,PipeY,"high","above"));
 
-        // Nestelinjan lämpötila mitataan paisuntaventtiilin yläpuolelta.
-        var valve=symbols.FirstOrDefault(s=>s.Kind=="expansion_valve");
-        var liquidPlaced=symbols.Where(s=>liquidInline.Any(n=>n.Id==s.Id)).OrderBy(s=>s.X).ToList();
-        var valveIndex=valve==null?-1:liquidPlaced.FindIndex(s=>s.Id==valve.Id);
-        var upstream=valveIndex>=0&&valveIndex+1<liquidPlaced.Count?liquidPlaced[valveIndex+1]:null;
-        var liquidProbeX=valve!=null&&upstream!=null
-            ?(valve.X+valveBox.W+upstream.X)/2
-            :valve!=null?valve.X+valveBox.W+42:(liquidLeft+liquidRight)/2;
-        instruments.Add(new("t-liquid","temperature","t_liquid_c",liquidProbeX,BottomY,"liquid","below"));
-        if(valve!=null){
-            // Paisuntaventtiilin jälkeen mitattu lämpötila istuu nestelinjalla
-            // venttiilin ja höyrystimen nousuputken välissä.
-            instruments.Add(new("t-expansion-out","temperature","t_expansion_out_c",(evapInX+valve.X)/2,BottomY,"liquid","below"));
+        // Nestelinjan lämpötila mitataan höyrystimen nousuputken vierestä.
+        instruments.Add(new("t-liquid","temperature","t_liquid_c",evapInX,BottomY,"liquid","below"));
+
+        // Paisuntaventtiilin jälkeinen lämpötila mitataan venttiilin ja
+        // höyrystimen väliseltä putkelta.
+        if(valveNode!=null){
+            instruments.Add(new("t-expansion-out","temperature","t_expansion_out_c",evapInX,evapInY,"liquid","below"));
         }
 
         var hydronic=HydronicAnchors(evapX,evapY,condX,condY,BottomY);
@@ -264,7 +309,7 @@ public static class SchematicLayoutEngine {
             Width=width,
             Height=Math.Max(hydronic.ReturnY+40,BottomY+120),
             Symbols=symbols,
-            Segments=segments,
+            Paths=paths,
             Instruments=instruments,
             Hydronic=hydronic,
             Electrical=ElectricalRegion(evapCenter,condCenter)};
@@ -273,9 +318,16 @@ public static class SchematicLayoutEngine {
     /// <summary>
     /// Keskuskoneikon piirikaavio.
     ///
-    /// Höyrystimet vasemmalla, kompressorit pystyrivissä keskellä ja lauhdutin
-    /// oikealla. Yhteinen imuputki eli rake kiertää kompressorikolonnin ja
-    /// nestelinja kulkee koko piirin alapuolella.
+    /// Piiri on rakennettu niin, ettei yksikään putki leikkaa toista:
+    ///
+    ///   - vasemmalla höyrystimet vaakarivissä. Kunkin höyrystimen ulostulosta
+    ///     nousee oma imupuutaransa, joka liittyy yhteiseen vaakasuuntaiseen
+    ///     imurunkoon,
+    ///   - imurunko jatkuu oikealle ja laskeutuu kompressorikolonnille. Runko
+    ///     näyttää T-haaran kunkin höyrystimen kohdalla,
+    ///   - keskellä kompressorit pystyrivissä ja oikealla lauhdutin,
+    ///   - alhaalla nestelinja, joka nousee kunkin höyrystimen alle. Paisuntaventtiili
+    ///     istuu pystyssä heti höyrystimen edessä.
     /// </summary>
     private static SchematicLayout Rack(List<CircuitNode> nodes){
         var compressors=Order(nodes.Where(n=>n.Kind=="compressor"));
@@ -283,103 +335,114 @@ public static class SchematicLayoutEngine {
         var condensers=Order(nodes.Where(n=>n.Kind=="condenser"));
         var valves=Order(nodes.Where(n=>n.Kind=="expansion_valve"));
         var cond=condensers.FirstOrDefault();
-        var compBox=Boxes["compressor"];var evapBox=Boxes["evaporator"];var condBox=Boxes["condenser"];var valveBox=Boxes["expansion_valve"];
+        var compBox=Boxes["compressor"];var evapBox=Boxes["evaporator"];var condBox=Boxes["condenser"];
+        var valveBox=new Box(ValveVerticalW,ValveVerticalH,ValveVerticalW/2,ValveVerticalH,ValveVerticalW/2,0);
 
+        // Vaakasuunta: höyrystimet vasemmalla, kompressorit pystyrivissä keskellä
+        // ja lauhdutin oikealla.
         var evapXs=evaporators.Select((_,index)=>Margin+index*(evapBox.W+EvapGap)).ToList();
         var evapRight=evapXs.Count>0?evapXs[^1]+evapBox.W:Margin+evapBox.W;
-        var suctionX=evapRight+SuctionPipe;
+        // Kunkin höyrystimen imupuutaras nousee oman höyrystimensä oikeasta
+        // reunasta, joten se ei kierrä toisen höyrystimen ohi.
+        var riserXs=evapXs.Select(x=>x+evapBox.W+RiserGap).ToList();
+        var suctionX=evapRight+SuctionTrunkGap;
         var compX=suctionX+SuctionColumnGap;
         var dischargeX=compX+compBox.W+DischargeColumnGap;
         var condX=dischargeX+CondenserGap;
         var width=condX+condBox.W+Margin;
 
+        // Pystysuunta: painemittarit ylhäällä, piiri niiden alla.
         var evapY=ContentY;
         var condY=ContentY;
         var evapOutY=evapY+evapBox.H/2;
+        var evapInY=evapY+evapBox.H;
+        var headerY=SuctionHeaderY;
         var compTopY=ContentY+CompTopGap;
         var compYs=compressors.Select((_,index)=>compTopY+index*CompStep).ToList();
         var compCenters=compYs.Select(y=>y+compBox.H/2).ToList();
         var compBottom=compCenters.Count>0?compCenters[^1]+compBox.H/2:evapY;
+        var trunkBottom=compCenters.Count>0?compCenters[^1]:headerY;
+        // Yhteisen imuputken mittauspura: runko jatkuu kompressorikolonnin
+        // alapuolelle omana purkuaan.
+        var headerStubY=trunkBottom+HeaderStub;
 
-        // Höyrystimen ulostuloputket: oikeanpuoleisin on ylimpänä, jolloin
-        // putket eivät leikkaa toisiaan.
-        var outletYs=evaporators.Select((_,index)=>OutletTop+(evaporators.Count-1-index)*OutletStep).ToList();
-        var outletXs=evapXs.Select(x=>x+evapBox.W).ToList();
+        // Paisuntaventtiili istuu pystyssä heti höyrystimen tuloaukon alapuolella.
+        var valveTop=evapInY+ValveClearance;
+        var valveBottom=valveTop+valveBox.H;
 
-        // Yhteinen imuputki eli rake kiertää koko kompressorikolonnin. Sen
-        // alaosaan tehdään oma mittauspura, jossa rakeen lämpötila mitataan.
-        var suctionTops=compCenters.Concat(outletYs).ToList();
-        var suctionTop=suctionTops.Count>0?suctionTops.Min():evapY;
-        var suctionBottom=suctionTops.Count>0?suctionTops.Max():evapY;
-        var headerProbeY=suctionBottom+HeaderStub;
-
-        // Nestelinja kulkee koko piirin alapuolella.
-        var liquidY=Math.Max(Math.Max(compBottom,outletYs.Count>0?outletYs[0]:evapOutY),headerProbeY+66)+LiquidGap;
+        // Lämmityspiirin lämmin lähtölinja kulkee kylmäainepiirin alapuolella, joten
+        // nestelinja jätetään sen yläpuolelle.
+        var condOutX=condX+condBox.OutX;
+        var condOutY=cond!=null?condY+condBox.H:condY+condBox.H/2;
+        var supplyY=Math.Max(evapY+108,condOutY)+260;
+        var liquidY=Math.Max(Math.Max(compBottom,evapInY),Math.Max(valveBottom,supplyY))+LiquidGap;
 
         var symbols=new List<SchematicSymbol>();
-        var segments=new List<SchematicSegment>();
+        var paths=new List<SchematicPath>();
         var instruments=new List<SchematicInstrument>();
 
-        // Höyrystimet vasemmalla. Kunkin ulostulo laskeutuu omaan putkeensa ja
-        // kulkee yhteiseen imuputkeen eli rakeen.
+        // Höyrystimet vasemmalla. Kunkin ulostulo nousee omaan imupuutaransa,
+        // joka liittyy yhteiseen vaakasuuntaiseen imurunkoon.
         for(var index=0;index<evaporators.Count;index++){
             var node=evaporators[index];
             var x=evapXs[index];
             symbols.Add(new(node.Id,node.Kind,node.Variant,x,evapY));
-            var outX=outletXs[index];
-            segments.Add(new(outX,evapOutY,outX,outletYs[index],"low","end"));
-            segments.Add(new(outX,outletYs[index],suctionX,outletYs[index],"low","end"));
+            paths.Add(new(new[]{
+                new SchematicPoint(x+evapBox.W,evapOutY),
+                new SchematicPoint(riserXs[index],evapOutY),
+                new SchematicPoint(riserXs[index],headerY)},"low","end"));
         }
 
-        // Rake jatkuu alaosassa omana mittauspuruna.
-        segments.Add(new(suctionX,suctionTop,suctionX,headerProbeY,"low","none"));
+        // Yhteinen imuputki eli rake: vaakasuuntainen runko kulkee höyrystinten
+        // yläpuolella ja jatkuu oikealle kompressorikolonnille.
+        if(riserXs.Count>0){
+            paths.Add(new(new[]{
+                new SchematicPoint(riserXs[0]-SuctionHeaderLead,headerY),
+                new SchematicPoint(suctionX,headerY),
+                new SchematicPoint(suctionX,headerStubY)},"low","none"));
+        }
 
-        // Kompressorit pystyrivissä: kukin imee yhteisestä imuputkesta ja purkaa
-        // oman kuumakaasunsa yhteiseen kuumakaasuputkeen.
+        // Kompressorit pystyrivissä: kukin imee yhteisestä imurungosta ja purkaa
+        // oman kuumakaasunsa yhteiseen kuumakaasurunkoon.
         for(var index=0;index<compressors.Count;index++){
             var node=compressors[index];
             var y=compYs[index];
             var center=compCenters[index];
             symbols.Add(new(node.Id,node.Kind,node.Variant,compX,y));
-            segments.Add(new(suctionX,center,compX,center,"low","end"));
-            segments.Add(new(compX+compBox.W,center,dischargeX,center,"high","end"));
+            paths.Add(new(new[]{new SchematicPoint(suctionX,center),new SchematicPoint(compX,center)},"low","end"));
+            paths.Add(new(new[]{new SchematicPoint(compX+compBox.W,center),new SchematicPoint(dischargeX,center)},"high","end"));
         }
 
         // Yhteinen kuumakaasuputki nousee lauhduttimen tuloon.
         var condInY=condY+condBox.H/2;
         if(cond!=null){
             symbols.Add(new(cond.Id,cond.Kind,cond.Variant,condX,condY));
-            segments.Add(new(dischargeX,condInY,condX,condInY,"high","end"));
-        }
-        if(compressors.Count>0){
-            segments.Add(new(dischargeX,condInY,dischargeX,compCenters[^1],"high","end"));
+            paths.Add(new(new[]{
+                new SchematicPoint(dischargeX,trunkBottom),
+                new SchematicPoint(dischargeX,condInY),
+                new SchematicPoint(condX,condInY)},"high","end"));
         }
 
-        // Nestelinja: lauhduttimen ulostulo laskeutuu alas, kulkee venttiileille
-        // ja nousee kunkin höyrystimen tuloon.
-        var condOutX=condX+condBox.W/2;
-        var condOutY=cond!=null?condY+condBox.H:condInY;
+        // Nestelinja: lauhduttimen ulostulo laskeutuu alas, kulkee koko piirin
+        // alapuolella ja nousee kunkin höyrystimen alle.
         if(cond!=null&&evaporators.Count>0){
-            segments.Add(new(condOutX,condOutY,condOutX,liquidY,"liquid","end"));
-            segments.Add(new(condOutX,liquidY,evapXs[0],liquidY,"liquid","start"));
+            paths.Add(new(new[]{
+                new SchematicPoint(condOutX,condOutY),
+                new SchematicPoint(condOutX,liquidY),
+                new SchematicPoint(evapXs[0]+evapBox.InX,liquidY)},"liquid","start"));
         }
         for(var index=0;index<evaporators.Count;index++){
-            var x=evapXs[index];
-            // Nousuputki nousee höyrystimen vasemman alakulman kohdalle ja
-            // kulkee kanteen tuloon.
-            var riserX=x+24;
-            var inletX=x+evapBox.W/2;
-            var inletY=evapY+evapBox.H;
-            segments.Add(new(riserX,liquidY,riserX,inletY,"liquid","end"));
-            segments.Add(new(riserX,inletY,inletX,inletY,"liquid","end"));
+            var inletX=evapXs[index]+evapBox.InX;
+            paths.Add(new(new[]{new SchematicPoint(inletX,liquidY),new SchematicPoint(inletX,valveBottom)},"liquid","none"));
+            paths.Add(new(new[]{new SchematicPoint(inletX,valveTop),new SchematicPoint(inletX,evapInY)},"liquid","end"));
         }
-        // Paisuntaventtiili istuu nestelinjalla heti höyrystimen tuloa
-        // edeltävän nousuputken kohdalla.
+        // Paisuntaventtiili istuu pystyssä heti höyrystimen edessä.
         for(var index=0;index<valves.Count;index++){
             var node=valves[index];
-            var evap=index<evaporators.Count?evaporators[index]:null;
-            var x=evap!=null?evapXs[index]+evapBox.W/2-valveBox.W-46:Margin+index*(valveBox.W+EvapGap);
-            symbols.Add(new(node.Id,node.Kind,node.Variant,x,liquidY-valveBox.H/2));
+            var x=index<evaporators.Count
+                ?evapXs[index]+evapBox.InX-valveBox.W/2
+                :Margin+index*(valveBox.W+EvapGap);
+            symbols.Add(new(node.Id,node.Kind,node.Variant,x,valveTop,"vertical"));
         }
 
         // Mittarit: paineet omassa vyöhykkeessään ylhäällä, lämpötilat piirin
@@ -389,24 +452,24 @@ public static class SchematicLayoutEngine {
         instruments.Add(new("p-high","pressure","p_high_barg",condX+condBox.W/2,GaugeY,"high",null));
 
         for(var index=0;index<evaporators.Count;index++){
-            // Höyrystimen ulostuloputken mittari: heti putken alkua kohti
-            // imuputkea.
-            instruments.Add(new($"t-evap-outlet-{index+1}","temperature",$"evap_outlet_{index+1}_c",outletXs[index]+44,outletYs[index],"low","below"));
-            // Höyrystimen imuputken mittari: yhteiseltä imuputkelta tulevalla
-            // putkella.
-            instruments.Add(new($"t-suction-{index+1}","temperature",index==0?"t_suction_c":$"t_suction_{index+1}_c",suctionX-70,outletYs[index],"low","below"));
+            // Höyrystimen imupuutken lämpötila mitataan nousuputken yläosasta.
+            instruments.Add(new($"t-suction-{index+1}","temperature",index==0?"t_suction_c":$"t_suction_{index+1}_c",riserXs[index],headerY+48,"low","below"));
+            // Höyrystimen ulostuloputken mittari: heti putken alkua kohti imurunkoa.
+            instruments.Add(new($"t-evap-outlet-{index+1}","temperature",$"evap_outlet_{index+1}_c",riserXs[index],evapOutY,"low","below"));
         }
+
         for(var index=0;index<compressors.Count;index++){
             // Kukin kompressori mittaa oman kuumakaasunsa omasta putkestaan.
             instruments.Add(new($"t-discharge-{index+1}","temperature",index==0?"t_discharge_c":$"t_discharge_{index+1}_c",compX+compBox.W+40,compCenters[index],"high","above"));
         }
         if(compressors.Count>0&&evaporators.Count>0){
-            // Yhteisen imuputken eli rakeen lämpötila mitataan konehuoneen
-            // imuputken alaosasta.
-            instruments.Add(new("t-suction-header","temperature","t_suction_header_c",suctionX,headerProbeY,"low","below"));
+            // Yhteisen imuputken eli rakeen lämpötila mitataan runkosta, joka jatkuu
+            // kompressorikolonnille. Mittari on oma purullaan.
+            instruments.Add(new("t-suction-header","temperature","t_suction_header_c",suctionX,headerStubY,"low","below"));
         }
         if(evaporators.Count>0){
-            instruments.Add(new("t-liquid","temperature","t_liquid_c",suctionX-120,liquidY,"liquid","below"));
+            // Nestelinjan lämpötila mitataan kuumakaasurungon vierestä.
+            instruments.Add(new("t-liquid","temperature","t_liquid_c",dischargeX+50,liquidY,"liquid","above"));
         }
 
         var hydronic=HydronicAnchors(evapXs.Count>0?evapXs[0]:Margin,evapY,condX,condY,liquidY);
@@ -414,7 +477,7 @@ public static class SchematicLayoutEngine {
             Width=width,
             Height=Math.Max(hydronic.ReturnY+40,liquidY+120),
             Symbols=symbols,
-            Segments=segments,
+            Paths=paths,
             Instruments=instruments,
             Hydronic=hydronic,
             Electrical=ElectricalRegion(gaugeX,condX+condBox.W/2)};

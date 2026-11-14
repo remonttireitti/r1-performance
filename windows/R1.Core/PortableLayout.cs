@@ -1,9 +1,21 @@
 using System.Text.Json;
 namespace R1.Core;
-/// <summary>Kaavion symboli omassa koordinaatistossa (vasen yläkulma).</summary>
-public sealed record LayoutSymbol(string Id,string Kind,string? Variant,double X,double Y);
-/// <summary>Putken suora osa. Tonit: low, high, liquid, secondary.</summary>
-public sealed record LayoutSegment(double X1,double Y1,double X2,double Y2,string Tone,string? Side);
+/// <summary>Putken piste.</summary>
+public sealed record LayoutPoint(double X,double Y);
+/// <summary>
+/// Kaavion symboli omassa koordinaatistossa (vasen yläkulma).
+///
+/// Orientation kertoo asennuksen suunnan: "vertical" kääntää paisuntaventtiilin
+/// pystysuuntaiseksi.
+/// </summary>
+public sealed record LayoutSymbol(string Id,string Kind,string? Variant,double X,double Y,string? Orientation=null);
+/// <summary>
+/// Putki: yksi tai useampi suora osa.
+///
+/// Tonit: low, high, liquid, secondary. Flow kertoo virtaussuunnan nuolen
+/// paikan: "end", "start" tai "none".
+/// </summary>
+public sealed record LayoutPath(IReadOnlyList<LayoutPoint> Points,string Tone,string? Side,string Flow);
 /// <summary>
 /// Mittarin paikka ja siinä näytettävä mittausavain.
 ///
@@ -27,8 +39,8 @@ public sealed class PortableLayout {
     public double Height {get;init;}
     /// <summary>Symbolit (kompressori, höyrystin, lauhdutin, ...).</summary>
     public IReadOnlyList<LayoutSymbol> Symbols {get;init;}=Array.Empty<LayoutSymbol>();
-    /// <summary>Putkiosat.</summary>
-    public IReadOnlyList<LayoutSegment> Segments {get;init;}=Array.Empty<LayoutSegment>();
+    /// <summary>Putket.</summary>
+    public IReadOnlyList<LayoutPath> Paths {get;init;}=Array.Empty<LayoutPath>();
     /// <summary>Mittarit (paine- ja lämpötilamittarit).</summary>
     public IReadOnlyList<LayoutInstrument> Instruments {get;init;}=Array.Empty<LayoutInstrument>();
     /// <summary>
@@ -54,18 +66,29 @@ public sealed class PortableLayout {
             if(!Number(item,"x",out var x)||!Number(item,"y",out var y))continue;
             var id=Text(item,"id");
             var variant=Text(item,"variant");
-            symbols.Add(new(id==""?kind:id,kind,variant==""?null:variant,x,y));
+            // Asennuksen suunta: pystysuunnassa oleva paisuntaventtiili.
+            var orientation=Text(item,"orientation");
+            symbols.Add(new(id==""?kind:id,kind,variant==""?null:variant,x,y,orientation=="vertical"?"vertical":null));
         }
         // Ilman symbolia kaavio olisi tyhjä: silloin käytetään vanhaa piirustusta.
         if(symbols.Count==0)return null;
-        var segments=new List<LayoutSegment>();
-        if(layout.TryGetProperty("segments",out var segmentRows)&&segmentRows.ValueKind==JsonValueKind.Array)foreach(var item in segmentRows.EnumerateArray()) {
+        var paths=new List<LayoutPath>();
+        if(layout.TryGetProperty("paths",out var pathRows)&&pathRows.ValueKind==JsonValueKind.Array)foreach(var item in pathRows.EnumerateArray()) {
             if(item.ValueKind!=JsonValueKind.Object)continue;
-            if(!Number(item,"x1",out var x1)||!Number(item,"y1",out var y1)||!Number(item,"x2",out var x2)||!Number(item,"y2",out var y2))continue;
             var tone=Text(item,"tone");
             if(tone!="low"&&tone!="high"&&tone!="liquid"&&tone!="secondary")continue;
+            if(!item.TryGetProperty("points",out var pointRows)||pointRows.ValueKind!=JsonValueKind.Array)continue;
+            var points=new List<LayoutPoint>();
+            foreach(var raw in pointRows.EnumerateArray()) {
+                if(raw.ValueKind!=JsonValueKind.Object)continue;
+                if(!Number(raw,"x",out var px)||!Number(raw,"y",out var py))continue;
+                points.Add(new(px,py));
+            }
+            // Putkella pitää olla vähintään kaksi pistettä, jotta se on piirrettävissä.
+            if(points.Count<2)continue;
             var side=Text(item,"side");
-            segments.Add(new(x1,y1,x2,y2,tone,side==""?null:side));
+            var flow=Text(item,"flow");
+            paths.Add(new(points,tone,side==""?null:side,flow=="end"||flow=="start"?flow:"none"));
         }
         var instruments=new List<LayoutInstrument>();
         if(layout.TryGetProperty("instruments",out var instrumentRows)&&instrumentRows.ValueKind==JsonValueKind.Array)foreach(var item in instrumentRows.EnumerateArray()) {
@@ -81,7 +104,7 @@ public sealed class PortableLayout {
             var place=Text(item,"place");
             instruments.Add(new(id==""?metricKey:id,Text(item,"kind")=="pressure"?"pressure":"temperature",metricKey,x,y,tone=="high"||tone=="liquid"?tone:"low",place=="above"||place=="below"?place:null));
         }
-        return new(){Width=width,Height=height,Symbols=symbols,Segments=segments,Instruments=instruments};
+        return new(){Width=width,Height=height,Symbols=symbols,Paths=paths,Instruments=instruments};
     }
     /// <summary>Tekstikenttä: muu kuin merkkijono on tyhjä.</summary>
     private static string Text(JsonElement item,string key)=>item.TryGetProperty(key,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString()??"":"";

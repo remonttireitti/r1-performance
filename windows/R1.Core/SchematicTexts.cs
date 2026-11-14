@@ -29,8 +29,13 @@ public static class SchematicTexts {
     /// <summary>Käyttäjän antaman paikannimen fonttikoko.</summary>
     public const double UserLabelSize=8;
 
-    /// <summary>Tekstin leveys nykyisellä fontilla (arvio).</summary>
-    public static double Width(string text,double size)=>text.Length*size*0.56;
+    /// <summary>
+    /// Tekstin leveys nykyisellä fontilla (arvio).
+    ///
+    /// Leveys arvioidaan kuten verkkokäyttöliittymässä, joten tekstien
+    /// päällekkäisyys löytyy molemmissa alustoissa samalla tavalla.
+    /// </summary>
+    public static double Width(string text,double size)=>text.Length*size*0.58+text.Length*0.6;
     /// <summary>Tekstin alue kaavion koordinaateissa.</summary>
     public static SchematicTextArea Rect(string text,double x,double y,double size,string anchor) {
         var width=Width(text,size);
@@ -99,6 +104,10 @@ public static class SchematicTexts {
     public sealed record TextPlan(
         /// <summary>Symbolin nimen korkeus kaavion koordinaateissa (symbolin tunnuksen mukaan).</summary>
         IReadOnlyDictionary<string,double> SymbolCaptionY,
+        /// <summary>Symbolin nimen leveyskohtaan kaavion koordinaateissa.</summary>
+        IReadOnlyDictionary<string,double> SymbolCaptionX,
+        /// <summary>Symbolin nimen ankkuri: "middle" tai "start".</summary>
+        IReadOnlyDictionary<string,string> SymbolCaptionAnchor,
         /// <summary>Käyttäjän paikannimen korkeus (mittausavaimen mukaan).</summary>
         IReadOnlyDictionary<string,double> UserLabelY,
         /// <summary>Mittarilaatikon otsikko (mittausavaimen mukaan).</summary>
@@ -143,17 +152,25 @@ public static class SchematicTexts {
         }
         // Symbolin nimet: ne sidotaan symboliin, joten ne siirretään tarvittaessa.
         var symbolCaptionY=new Dictionary<string,double>();
+        var symbolCaptionX=new Dictionary<string,double>();
+        var symbolCaptionAnchor=new Dictionary<string,string>();
         foreach(var symbol in layout.Symbols) {
             var title=SymbolTitle(symbol);
             if(title=="")continue;
-            var (w,h)=SchematicLayoutEngine.SymbolSize(symbol.Kind);
-            // Paisuntaventtiilin nimi on ylhäällä, koska sen alla ovat
-            // nestelinjan mittarilaatikot. Kompressorin nimi on alla.
-            var captionY=symbol.Kind=="compressor"?h+12:-10;
-            var x=symbol.X+w/2;
-            var y=Place(title,x,symbol.Y+captionY,CaptionSize,reserved);
+            var (w,h)=SchematicLayoutEngine.SymbolSize(symbol.Kind,symbol.Orientation);
+            // Pystysuuntainen paisuntaventtiili on käännetty, joten sen nimi
+            // piirtyy symbolin oikealle puolelle eikä keskitetysti. Muissa
+            // symboleissa nimi on keskitetty: kompressorin nimi on alla ja
+            // muiden yllä.
+            var vertical=symbol.Kind=="expansion_valve"&&symbol.Orientation=="vertical";
+            var anchor=vertical?"start":"middle";
+            var x=vertical?symbol.X+w+12:symbol.X+w/2;
+            var baseY=vertical?symbol.Y+h/2:symbol.Y+(symbol.Kind=="compressor"?h+12:-10);
+            var y=Place(title,x,baseY,CaptionSize,anchor,reserved);
             symbolCaptionY[symbol.Id]=y;
-            var area=Rect(title,x,y,CaptionSize,"middle");
+            symbolCaptionX[symbol.Id]=x;
+            symbolCaptionAnchor[symbol.Id]=anchor;
+            var area=Rect(title,x,y,CaptionSize,anchor);
             reserved.Add(area);
             texts.Add((title,area));
         }
@@ -164,23 +181,23 @@ public static class SchematicTexts {
             if(!userLabels.TryGetValue(instrument.MetricKey,out var label)||string.IsNullOrEmpty(label))continue;
             var below=instrument.Place=="below";
             var x=instrument.X;
-            var y=Place(label,x,below?instrument.Y+60:instrument.Y-70,UserLabelSize,reserved);
+            var y=Place(label,x,below?instrument.Y+60:instrument.Y-70,UserLabelSize,"middle",reserved);
             userLabelY[instrument.MetricKey]=y;
             var area=Rect(label,x,y,UserLabelSize,"middle");
             reserved.Add(area);
             texts.Add((label,area));
         }
-        return new(symbolCaptionY,userLabelY,boxCaptions,texts);
+        return new(symbolCaptionY,symbolCaptionX,symbolCaptionAnchor,userLabelY,boxCaptions,texts);
     }
     /// <summary>
     /// Sijoittaa tekstin omaan riviinsä, jos paikka on varattu.
     ///
     /// Rivit ovat samat kuin kaavion muu teksti, joten nimi ei peitä mitään.
     /// </summary>
-    private static double Place(string text,double x,double y,double size,List<SchematicTextArea> reserved) {
+    private static double Place(string text,double x,double y,double size,string anchor,List<SchematicTextArea> reserved) {
         foreach(var offset in new[]{0.0,-13.0,13.0,-26.0,26.0}) {
             var candidate=y+offset;
-            var area=Rect(text,x,candidate,size,"middle");
+            var area=Rect(text,x,candidate,size,anchor);
             if(!reserved.Any(r=>r.Hits(area)))return candidate;
         }
         return y;
