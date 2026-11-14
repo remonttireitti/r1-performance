@@ -79,7 +79,6 @@ import fi.remonttireitti.r1.measurement.ReliabilityNotice
 import fi.remonttireitti.r1.measurement.SensorLinkStatus
 import fi.remonttireitti.r1.measurement.SensorStability
 import fi.remonttireitti.r1.measurement.SupplyPhase
-import fi.remonttireitti.r1.schematic.HydronicAnchored
 import fi.remonttireitti.r1.report.ReportConfig
 import fi.remonttireitti.r1.report.ReportKind
 import fi.remonttireitti.r1.report.ServiceReport
@@ -98,8 +97,9 @@ import java.time.format.DateTimeFormatter
  * Tablet-sovelluksen päänäkymä.
  *
  * Rakenne on sama kuin R1 Mittari PC -sovelluksessa: yläreuna, välilehdet
- * (MITTAUS, ASETUKSET), mittausnäkymä (piirikaavio, laskentatulokset,
- * arvio ja trendi) sekä alapalkki.
+ * (MITTAUS, ASETUKSET), mittausnäkymä (laskentatulokset, arvio ja trendi)
+ * sekä alapalkki. Piirikaaviota ei ole: kaavio näytetään webissä ja
+ * PC-sovelluksessa.
  */
 @Composable
 fun R1AppScreen(

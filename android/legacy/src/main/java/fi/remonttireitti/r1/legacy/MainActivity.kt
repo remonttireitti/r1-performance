@@ -37,7 +37,6 @@ import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.MeasurementEngine
-import fi.remonttireitti.r1.measurement.MeasurementState
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProbeRoles
 import fi.remonttireitti.r1.measurement.SensorLinkTracker
@@ -49,7 +48,6 @@ import fi.remonttireitti.r1.measurement.SupplyPhase
 import fi.remonttireitti.r1.measurement.TrendChartCopy
 import fi.remonttireitti.r1.measurement.TrendGroups
 import fi.remonttireitti.r1.measurement.hasData
-import fi.remonttireitti.r1.measurement.mergeMissing
 import fi.remonttireitti.r1.measurement.partialUploadHint
 import fi.remonttireitti.r1.power.PowerMeterUdpClient
 import fi.remonttireitti.r1.report.ReportCalculator
@@ -222,12 +220,6 @@ class MainActivity : Activity() {
     private lateinit var trendSourceCount: TextView
     private lateinit var trendExplanation: TextView
 
-    /** Kylmäpiirin piirikaavio mittausnäkymässä. */
-    private lateinit var circuitView: R1CircuitView
-
-    /** Kylmäaineen taulukot: piirikaavio näyttää kyllästyslämpötilat. */
-    private var refrigerantProperties: RefrigerantProperties? = null
-
     /** Ryhmäkaavioiden näkymät: ryhmän tunnus -> kaavio ja selkäteksti. */
     private val trendGroupViews = linkedMapOf<String, TrendChartView>()
 
@@ -323,14 +315,6 @@ class MainActivity : Activity() {
         trendSourceCount = findViewById(R.id.trendSourceCount)
         trendExplanation = findViewById(R.id.trendExplanation)
         trendExplanation.text = TrendChartCopy.EXPLANATION
-
-        // Kylmäpiirin kaavio: esikatselu mittausnäkymässä ja koko näkymä
-        // erillisessä näytössä.
-        circuitView = findViewById(R.id.circuitView)
-        circuitView.setFill(true)
-        findViewById<Button>(R.id.circuitFullButton).setOnClickListener {
-            startActivity(Intent(this, R1CircuitActivity::class.java))
-        }
 
         connectionSection = findViewById(R.id.connectionSection)
         measurementSection = findViewById(R.id.measurementSection)
@@ -790,9 +774,8 @@ class MainActivity : Activity() {
             val tables = withContext(Dispatchers.Default) {
                 RefrigerantTableLoader.load(this@MainActivity)
             }
-            // Kylmäaineen taulukot ovat myös piirikaavion mittareita varten.
+            // Kylmäaineen taulukot ovat COP-laskennan perusteita.
             val properties = RefrigerantProperties(tables)
-            refrigerantProperties = properties
             val created = MeasurementEngine(CopCalculator(properties))
             created.setRefrigerant(prefs.refrigerant)
             created.setDeviceType(DeviceType.AirToWater)
@@ -1870,93 +1853,9 @@ class MainActivity : Activity() {
         // Kaavio: uusi piste kerran sekunnin välein, piirros päivittyy heti.
         engine?.recordHistoryPoint()
         updateTrendCharts()
-        refreshCircuit(engineState)
 
         refreshChargeStatus()
         if (reportRecording || reportPoints.isNotEmpty()) refreshReportStatus()
-    }
-
-    /**
-     * Päivittää kylmäpiirin piirikaavion.
-     *
-     * Kaavio näyttää samat arvot kuin PC-sovellus ja verkkokäyttöliittymä:
-     * painemittarit, lämpötilatunnisteet, sähkölaatikko ja lämmityspiiri.
-     * Puuttuvat arvot näkyvät tekstinä "ei mitattu".
-     *
-     * @param state mittausmoottorin tila (null = ei piirros päivitystä)
-     */
-    private fun refreshCircuit(state: MeasurementState?) {
-        if (state == null) return
-
-        // Antureiden arvot täydentävät käsinsyötetyt ja projektin arvot.
-        val sensors = state.sensors
-            .mergeMissing(state.manualSensors)
-            .mergeMissing(state.projectSensors)
-        val fluid = state.refrigerant.ifBlank { prefs.refrigerant }
-        val properties = refrigerantProperties
-        val threePhase = state.supplyPhase.usesThreeMeters
-        val evapAir = state.deviceType != DeviceType.WaterToWater
-        val powerKw = engine?.effectivePowerKw(state)
-            ?: state.cop?.electricalPowerKw
-            ?: state.manualPowerKw
-            ?: state.electrical?.effectivePowerKw(threePhase)
-
-        val model = R1CircuitModel(
-            fluid = fluid,
-            pLowBarG = sensors.pLowBarG,
-            pHighBarG = sensors.pHighBarG,
-            tSuctionC = sensors.tSuctionC,
-            tDischargeC = sensors.tDischargeC,
-            tLiquidC = sensors.tLiquidC,
-            tExpansionOutC = sensors.tExpansionOutC,
-            electricalPowerKw = powerKw,
-            electricalCurrentA = sensors.electricalCurrentA ?: state.electrical?.currentL1,
-            threePhase = threePhase,
-            electricalConnected = powerConnected || state.electrical != null,
-            cop = state.cop?.cop ?: state.sideCop,
-            coolingKw = state.cop?.coolingCapacityKw,
-            heatingKw = state.condCapacityKw,
-            // Laskettu kylmäaineen lämpötila paineesta on referenssiarvo.
-            evaporationTempC = state.cop?.evaporationTempC,
-            condensingTempC = state.cop?.condensingTempC,
-            superheatK = state.cop?.superheatK,
-            subcoolingK = state.cop?.subcoolingK,
-            evapSide = if (evapAir) "air" else "water",
-            condSide = "water",
-            equipmentType = if (evapAir) "air_to_water_hp" else "water_to_water_hp",
-            heatingMode = state.heatingMode,
-            evapPanel = R1CircuitSidePanel(
-                medium = if (evapAir) "air" else "water",
-                inValue = if (evapAir) sensors.evapAirInC else sensors.evapInC,
-                outValue = if (evapAir) sensors.evapAirOutC else sensors.evapOutC,
-                coilValue = sensors.evapCoilC ?: sensors.tCoilC,
-                flowValue = if (evapAir) sensors.evapAirFlowM3h else sensors.evapWaterFlowLpm,
-                flowUnit = if (evapAir) "m³/h" else "l/min",
-                flowCaption = if (evapAir) "ILMAMÄÄRÄ" else "VIRTAAMA",
-            ),
-            condPanel = R1CircuitSidePanel(
-                medium = "water",
-                inValue = sensors.condInC,
-                outValue = sensors.condOutC,
-                coilValue = sensors.condCoilC,
-                flowValue = sensors.condWaterFlowLpm,
-                flowUnit = "l/min",
-                flowCaption = "VIRTAAMA",
-            ),
-            saturationAtGauge = { barGauge, high ->
-                runCatching {
-                    properties?.saturationTemperature(
-                        fluid,
-                        barGauge + 1.01325,
-                        bubble = high,
-                    )
-                }.getOrNull()
-            },
-        )
-
-        circuitView.update(model)
-        // Koko näkymä lukee samat tiedot omasta näkymästään.
-        R1CircuitState.model = model
     }
 
     /** Päivittää kylmäaineen määrän näytölle. */

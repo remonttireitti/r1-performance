@@ -325,9 +325,6 @@ data class AppState(
      */
     val analysis: PerformanceAnalysis.Result = PerformanceAnalysis.Result(),
 
-    /** Piirikaavion mittarien kyllästyslämpö (bar(g), high = lauhdutus). */
-    val saturationAtGauge: ((Double, Boolean) -> Double?)? = null,
-
     /** Aktiivisen mittauksen tila. */
     val measuring: Boolean = false,
     val sensors: SensorSnapshot = SensorSnapshot(),
@@ -2423,18 +2420,7 @@ class MeasurementViewModel(
      * vielä `null` ja istunnon palautus kaatuisi.
      */
     init {
-        // Piirikaavion mittarit näyttävät kyllästyslämpö paineelle, kuten
-        // PC-sovelluksessa.
         _state.value = _state.value.copy(
-            saturationAtGauge = { barGauge, high ->
-                runCatching {
-                    properties.saturationTemperature(
-                        _state.value.refrigerant.ifBlank { "R410A" },
-                        barGauge + 1.01325,
-                        bubble = high,
-                    )
-                }.getOrNull()
-            },
             // Edellisellä käyttökerralla tallentuneet näytteet näytetään
             // heti: ne lähetetään, kun yhteys palvelimeen palautuu.
             pendingUpload = offlineQueue.count(),

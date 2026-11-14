@@ -77,7 +77,6 @@ android {
                 "../app/src/main/java/fi/remonttireitti/r1/cop",
                 "../app/src/main/java/fi/remonttireitti/r1/compressor",
                 "../app/src/main/java/fi/remonttireitti/r1/measurement",
-                "../app/src/main/java/fi/remonttireitti/r1/schematic",
                 "../app/src/main/java/fi/remonttireitti/r1/device",
                 "../app/src/main/java/fi/remonttireitti/r1/power",
                 "../app/src/main/java/fi/remonttireitti/r1/testo",
