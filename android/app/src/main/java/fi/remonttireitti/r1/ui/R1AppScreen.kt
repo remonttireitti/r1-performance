@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import fi.remonttireitti.r1.BuildConfig
 import fi.remonttireitti.r1.cop.CopCalculator
 import fi.remonttireitti.r1.measurement.AirDuct
 import fi.remonttireitti.r1.measurement.AirFlowDirection
@@ -127,6 +128,8 @@ fun R1AppScreen(
     onSaveReport: () -> Unit,
     onDeleteReport: (String) -> Unit,
     onExportReport: (ServiceReport) -> Unit,
+    onOpenUpdate: (String) -> Unit,
+    onCheckUpdate: () -> Unit,
 ) {
     // Sovellusta voi käyttää vain kirjautuneena: näytteet tallentuvat
     // bc-smartappiin ja laite liitetään yrityksen laitteeksi.
@@ -168,6 +171,7 @@ fun R1AppScreen(
             onToggleTheme = {
                 onThemeModeChange(if (state.themeMode.isDark) ThemeMode.LIGHT else ThemeMode.DARK)
             },
+            onOpenUpdate = { state.updateAvailable?.let { onOpenUpdate(it.apkUrl) } },
         )
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -249,6 +253,11 @@ fun R1AppScreen(
                         )
                         SettingsTab.User -> {
                             ThemeCard(state = state, onThemeModeChange = onThemeModeChange)
+                            UpdateCard(
+                                state = state,
+                                onCheckUpdate = onCheckUpdate,
+                                onOpenUpdate = onOpenUpdate,
+                            )
                             DeviceInfoCard(state = state, onSwitchUser = onLogout)
                         }
                     }
@@ -423,6 +432,65 @@ private fun ThemeCard(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Sovelluksen versio ja päivityksen tarkistus.
+ *
+ * Näyttää asennetun version ja antaa tarkistaa, onko palvelimella uudempi
+ * julkaistu versio. Jos sellainen löytyy, se voidaan ladata suoraan.
+ *
+ * @param state sovelluksen tila
+ * @param onCheckUpdate päivityksen tarkistus
+ * @param onOpenUpdate uuden version lataus
+ */
+@Composable
+private fun UpdateCard(
+    state: AppState,
+    onCheckUpdate: () -> Unit,
+    onOpenUpdate: (String) -> Unit,
+) {
+    WebCard {
+        WebSectionHead(
+            kicker = "Sovellus",
+            title = "Päivitys",
+            subtitle = "Asennettu versio ${BuildConfig.VERSION_NAME}",
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        WebGhostButton(
+            text = "Tarkista päivitykset",
+            onClick = onCheckUpdate,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        // Tarkistuksen tulos: ajan tasalla, uusi versio tai virhe.
+        state.updateCheckMessage?.let { message ->
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.TextMuted,
+            )
+        }
+
+        // Saatavilla oleva versio: pääkohdat ja latausnappi.
+        state.updateAvailable?.let { update ->
+            update.notes?.let { notes ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = R1Colors.TextMuted,
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            WebPrimaryButton(
+                text = "Lataa uusi versio",
+                onClick = { onOpenUpdate(update.apkUrl) },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

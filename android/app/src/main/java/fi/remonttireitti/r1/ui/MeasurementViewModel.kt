@@ -3,6 +3,7 @@ package fi.remonttireitti.r1.ui
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import fi.remonttireitti.r1.BuildConfig
 import fi.remonttireitti.r1.cop.CopCalculator
 import fi.remonttireitti.r1.cop.RefrigerantProperties
 import fi.remonttireitti.r1.cop.RefrigerantTableLoader
@@ -63,6 +64,10 @@ import fi.remonttireitti.r1.testo.TestoHttpClient
 import fi.remonttireitti.r1.testo.TestoConnectionState
 import fi.remonttireitti.r1.testo.TestoLiveParser
 import fi.remonttireitti.r1.ui.theme.ThemeMode
+import fi.remonttireitti.r1.update.AppUpdateClient
+import fi.remonttireitti.r1.update.AppUpdateInfo
+import fi.remonttireitti.r1.update.AppVersion
+import fi.remonttireitti.r1.update.UpdateInfoSource
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -268,6 +273,22 @@ data class AppState(
     /** Alareunan kello. */
     val clockText: String = "",
 
+    /**
+     * Palvelimella julkaistu uudempi versio.
+     *
+     * Null, jos uusempaa versiota ei ole saatavilla tai sitä ei ole
+     * tarkistettu.
+     */
+    val updateAvailable: AppUpdateInfo? = null,
+
+    /**
+     * Päivityksen tarkistuksen tulos käyttöliittymää varten.
+     *
+     * Automaattinen tarkistus ei täytä tätä virhetilanteessa, jotta
+     * verkkohäiriö ei näkyisi käyttäjälle.
+     */
+    val updateCheckMessage: String? = null,
+
     /** Arvio ja diagnoosi (sama logiikka kuin PC-sovelluksessa). */
     val assessments: List<Assessment> = emptyList(),
 
@@ -414,6 +435,13 @@ class MeasurementViewModel(
     private val deviceStore: DeviceStore,
     private val supabase: SupabaseClient,
     private val deviceIdentity: DeviceIdentity,
+    /**
+     * Päivitystiedon lähde.
+     *
+     * Oletuksena haetaan tiedot verkkosivulta. Rajapinnan avulla lähde
+     * voidaan vaihtaa testissä omaksi toteutukseksi.
+     */
+    private val updateSource: UpdateInfoSource = AppUpdateClient(),
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -468,6 +496,9 @@ class MeasurementViewModel(
     private var sensorJob: Job? = null
     private var historyJob: Job? = null
     private var statusJob: Job? = null
+
+    /** Automaattisen päivityksen tarkistuksen ajoitus. */
+    private var updateCheckJob: Job? = null
 
     /** Sydänmentys: pitää laitteen yhteydessä myös ilman mittausta. */
     private var heartbeatJob: Job? = null
@@ -606,6 +637,8 @@ class MeasurementViewModel(
                     // ja pitää yhteyttä yllä sydäntyksellä.
                     startHeartbeatLoop()
                     autoStartLiveTracking()
+                    // Päivityksen tarkistus kirjautumisen jälkeen.
+                    scheduleUpdateCheck()
                 }
                 .onFailure { error ->
                     _state.value = _state.value.copy(
@@ -640,6 +673,68 @@ class MeasurementViewModel(
                 cloudConnected = false,
                 lastHeartbeatAt = null,
                 heartbeatError = null,
+            )
+        }
+    }
+
+    // ------------------------------------------------------------- päivitys
+
+    /**
+     * Tarkistaa, onko palvelimella uudempi versio.
+     *
+     * Käyttäjä painaa nappia Asetukset > Käyttäjä -välilehdellä. Tulos
+     * näytetään viestinä ja uusempi versio ilmestyy myös yläreunan
+     * "PÄÄVITYS"-pilleriksi.
+     */
+    fun checkForUpdate() {
+        viewModelScope.launch {
+            applyUpdateResult(updateSource.fetch(), showError = true)
+        }
+    }
+
+    /**
+     * Aikatauluttaa automaattisen päivityksen tarkistuksen.
+     *
+     * Tarkistus tehdään hetken kuluttua käynnistyksestä ja vain kirjautuneelle
+     * käyttäjälle. Se ei estä mitään muuta toimintaa eikä näytä virhettä:
+     * verkkohäiriö jää huomaamatta.
+     */
+    private fun scheduleUpdateCheck() {
+        updateCheckJob?.cancel()
+        updateCheckJob = viewModelScope.launch {
+            delay(UPDATE_CHECK_DELAY_MS)
+            if (!_state.value.loggedIn) return@launch
+            applyUpdateResult(updateSource.fetch(), showError = false)
+        }
+    }
+
+    /**
+     * Kirjaa päivityksen tarkistuksen tuloksen tilaan.
+     *
+     * @param info palvelimella julkaistu versio (null, jos haku epäonnistui)
+     * @param showError näytetäänkö virhetilanne käyttäjälle
+     */
+    private fun applyUpdateResult(info: AppUpdateInfo?, showError: Boolean) {
+        if (info == null) {
+            // Automaattinen tarkistus ei näytä virhettä: käyttäjä ei ole
+            // pyytänyt tarkistusta eikä verkkohäiriö kuulu mittauksen piiriin.
+            if (showError) {
+                _state.value = _state.value.copy(
+                    updateCheckMessage = "Päivityksen tarkistus epäonnistui.",
+                )
+            }
+            return
+        }
+
+        if (AppVersion.isNewer(info.versionName, BuildConfig.VERSION_NAME)) {
+            _state.value = _state.value.copy(
+                updateAvailable = info,
+                updateCheckMessage = "Uusi versio ${info.versionName} on saatavilla.",
+            )
+        } else {
+            _state.value = _state.value.copy(
+                updateAvailable = null,
+                updateCheckMessage = "Sovellus on ajan tasalla (${BuildConfig.VERSION_NAME}).",
             )
         }
     }
@@ -2145,6 +2240,9 @@ class MeasurementViewModel(
             startAssessmentLoop()
             refreshReports()
             _state.value = _state.value.copy(loading = false)
+            // Päivityksen tarkistus käynnistyksen jälkeen: se tehdään
+            // hiljaa eikä se estä mittausta.
+            scheduleUpdateCheck()
         }
     }
 
@@ -2176,6 +2274,9 @@ class MeasurementViewModel(
 
         /** Yhteyden tilan päivitysväli millisekunteina. */
         private const val STATUS_INTERVAL_MS = 1_000L
+
+        /** Automaattisen päivityksen tarkistuksen viive millisekunteina. */
+        private const val UPDATE_CHECK_DELAY_MS = 2_000L
 
         /** Viimeisen lähetyksen jälkeen laite jakaa tietoja näin pitkään. */
         private const val SHARE_WINDOW_MS = 120_000L

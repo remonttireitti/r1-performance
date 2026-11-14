@@ -62,6 +62,7 @@ import fi.remonttireitti.r1.ui.theme.R1Colors
  * @param onToggleRecording tallennuksen aloitus tai lopetus
  * @param onHeatingModeChange lämmitystoiminnon valinta
  * @param onToggleTheme teeman vaihto
+ * @param onOpenUpdate uuden version lataus
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -71,6 +72,7 @@ fun WebTopBar(
     onToggleRecording: () -> Unit = {},
     onHeatingModeChange: (Boolean) -> Unit = {},
     onToggleTheme: () -> Unit = {},
+    onOpenUpdate: () -> Unit = {},
 ) {
     val project = state.projects.firstOrNull { it.id == state.projectId }
     Column(
@@ -146,6 +148,16 @@ fun WebTopBar(
                 detail = if (state.cloudConnected) "yhteydessä" else "ei yhteyttä",
                 ok = state.cloudConnected,
             )
+            // Saatavilla oleva päivitys näkyy yläreunassa, jotta käyttäjä
+            // löytää sen ilman asetuksia.
+            state.updateAvailable?.let { update ->
+                HeaderChip(
+                    label = "PÄÄVITYS",
+                    detail = update.versionName,
+                    ok = false,
+                    onClick = onOpenUpdate,
+                )
+            }
         }
     }
 }

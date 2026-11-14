@@ -1,6 +1,7 @@
 package fi.remonttireitti.r1
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -80,8 +81,26 @@ class MainActivity : ComponentActivity() {
                     onSaveReport = viewModel::saveReport,
                     onDeleteReport = viewModel::deleteReport,
                     onExportReport = { report -> shareReport(viewModel.exportReportPdf(report)) },
+                    onCheckUpdate = viewModel::checkForUpdate,
+                    onOpenUpdate = { url -> openUpdate(url) },
                 )
             }
+        }
+    }
+
+    /**
+     * Avaa uusin sovellusversio selaimessa, jotta APK voidaan ladata ja
+     * asentaa.
+     *
+     * Tyhjä tai virheellinen osoite jätetään huomiotta: päivitys on
+     * vapaaehtoinen eikä sen puuttuminen saa kaataa sovellusta.
+     *
+     * @param url APK-tiedoston osoite
+     */
+    private fun openUpdate(url: String) {
+        if (url.isBlank()) return
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }
     }
 
