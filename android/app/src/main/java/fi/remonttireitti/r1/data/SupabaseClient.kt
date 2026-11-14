@@ -425,6 +425,35 @@ class SupabaseClient(
             }
         }
 
+    /**
+     * Etsii projektin käynnissä olevan tallennusjakson.
+     *
+     * Sähkökatkon jälkeen tallennusjakso on ainoa varma tieto siitä, onko
+     * mittaus ollut käynnissä: jakso on palvelimella auki, vaikka laite
+     * käynnistyi uudelleen.
+     *
+     * @param accessToken käyttäjän access token
+     * @param projectId projekti, jonka jakso haetaan
+     * @return käynnissä oleva jakso tai null, jos jaksoa ei ole auki
+     */
+    suspend fun findOpenRecordingSession(
+        accessToken: String,
+        projectId: String,
+    ): Result<OpenRecordingSession?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val response = request(
+                method = "GET",
+                path = "/rest/v1/r1_recording_sessions?project_id=eq.$projectId" +
+                    "&ended_at=is.null&select=id,started_at&order=started_at.desc",
+                headers = authHeaders(accessToken),
+            )
+            if (response.code !in 200..299) {
+                throw SupabaseException("Tallennusjakson tarkistus epäonnistui (${response.code}).")
+            }
+            OpenRecordingSessionParser.parse(response.body)
+        }
+    }
+
     /** Generoi laitteen `device_key`:n (64 heksamerkkiä). */
     private fun generateDeviceKey(): String {
         val bytes = ByteArray(32)

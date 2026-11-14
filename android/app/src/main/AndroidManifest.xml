@@ -12,6 +12,24 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!--
+        Sähkökatkon kestävyys: laite on kohteessa ilman ylläpitäjää, joten
+        sovellus käynnistyy itsestään ja mittaus jatkuu katkaisematta.
+    -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!--
+        Etukäteispalvelun tyyppi on specialUse, ei dataSync. Android 15 rajoittaa
+        dataSync-palvelun kuuteen tuntiin vuorokaudessa eikä sitä saa käynnistää
+        BOOT_COMPLETED-broadcastista. Mittaus kestää kohteessa viikon, joten
+        rajoitusta ei voi hyväksyä. Asennus tehdään sivulta, ei Play Storesta,
+        joten erityiskäyttöön ei liity kauppapohjaista ilmoitusvelvollisuutta.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!--
         Anturit luetaan iPhonen Testo Smart -sovelluksesta WiFin yli, joten
         oma sovellus ei tarvitse BLE:tä. BLE ei saa olla asennusvaatimus,
         muuten sovellus ei asentuisi tablettiin, jossa ei ole BLE-tukea.
@@ -39,6 +57,30 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            Käynnistys sähkökatkon jälkeen: palvelu käynnistetään ensin,
+            sitten avataan päänäkymä, jossa mittaus palautuu.
+        -->
+        <receiver
+            android:name=".service.BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Etukäteispalvelu: pitää mittauksen käynnissä taustalla. -->
+        <service
+            android:name=".service.MeasurementKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="unattended_refrigeration_measurement" />
+        </service>
 
         <!-- Palveluraporttien (tyhjennys, tiiveyskoe) PDF-tiedostojen jako. -->
         <provider

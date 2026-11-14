@@ -1,20 +1,27 @@
 package fi.remonttireitti.r1
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
+import fi.remonttireitti.r1.service.MeasurementKeepAliveService
 import fi.remonttireitti.r1.ui.MeasurementViewModel
 import fi.remonttireitti.r1.ui.R1AppScreen
 import fi.remonttireitti.r1.ui.theme.R1Theme
 import java.io.File
+
 /**
  * Sovelluksen ainoa Activity.
  *
@@ -23,27 +30,62 @@ import java.io.File
  *  2. lukea ESP32-mittasalkun sähkömittaus (UDP),
  *  3. laskea COP ja synkronoida tulokset bc-smartappiin,
  *  4. tehdä tyhjennys- ja tiiveyskoe-raportit.
+ *
+ * Laite on kohteessa ilman ylläpitäjää, joten Activity pitää huolta
+ * myös sähkökatkon kestävyydestä: näyttö ei sammu mittauksen ajan ja
+ * etukäteispalvelu käynnistetään mittauksen mukaan.
  */
 class MainActivity : ComponentActivity() {
+
+    /**
+     * Mittauksen ViewModel.
+     *
+     * Activityn omana, jotta se on käytettävissä myös `onStart` ja
+     * `onStop` -kutsuissa, joissa etukäteispalvelu synkronoidaan.
+     */
+    private val viewModel: MeasurementViewModel by lazy {
+        val app = application as R1Application
+        ViewModelProvider(
+            this,
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    MeasurementViewModel(
+                        context = app.applicationContext,
+                        deviceStore = app.deviceStore,
+                        supabase = app.supabaseClient,
+                        deviceIdentity = app.deviceIdentity,
+                    ) as T
+            },
+        ).get(MeasurementViewModel::class.java)
+    }
+
+    /**
+     * Ilmoitusoikeuden pyyntö.
+     *
+     * Käyttäjä saa kieltää ilmoitukset: tällöin mittaus jatkuu, mutta
+     * tilaa ei näytetä ilmoituspalkissa.
+     */
+    private val notificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        // Ei toimenpiteitä: lupa on vain tiedotus, mittaus ei riipu siitä.
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val app = application as R1Application
+        // Näyttö pysyy päällä, jotta tabletin näyttö ei sammu kesken
+        // mittauksen. Lukitusnäytöllä sovellus näkyy suoraan.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+
+        requestNotificationPermission()
 
         setContent {
-            val viewModel: MeasurementViewModel = viewModel(
-                factory = object : ViewModelProvider.Factory {
-                    @Suppress("UNCHECKED_CAST")
-                    override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                        MeasurementViewModel(
-                            context = applicationContext,
-                            deviceStore = app.deviceStore,
-                            supabase = app.supabaseClient,
-                            deviceIdentity = app.deviceIdentity,
-                        ) as T
-                },
-            )
             val state by viewModel.state.collectAsStateWithLifecycle()
 
             R1Theme(dark = state.themeMode.isDark) {
@@ -87,6 +129,34 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        MeasurementKeepAliveService.sync(this, viewModel.state.value.measuring)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Palvelu jää käyntiin, jos mittaus jatkuu: laite on kohteessa
+        // ilman ylläpitäjää, joten prosessi ei saa tukehtua.
+        MeasurementKeepAliveService.sync(this, viewModel.state.value.measuring)
+    }
+
+    /**
+     * Pyytää ilmoitusoikeuden Android 13 ja uudemmissa.
+     *
+     * Lupa ei estä mittausta: jos käyttäjä kieltää, mittaus jatkuu
+     * ilman ilmoitusta.
+     */
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) return
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     /**

@@ -62,6 +62,10 @@ import fi.remonttireitti.r1.report.ReportPoint
 import fi.remonttireitti.r1.report.ReportResult
 import fi.remonttireitti.r1.report.ReportStore
 import fi.remonttireitti.r1.report.ServiceReport
+import fi.remonttireitti.r1.service.KeepAliveStatus
+import fi.remonttireitti.r1.service.MeasurementKeepAliveService
+import fi.remonttireitti.r1.service.StartupRecovery
+import fi.remonttireitti.r1.service.StartupSituation
 import fi.remonttireitti.r1.testo.TestoHttpClient
 import fi.remonttireitti.r1.testo.TestoConnectionState
 import fi.remonttireitti.r1.testo.TestoLiveParser
@@ -75,6 +79,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -519,6 +525,9 @@ class MeasurementViewModel(
 
     /** Automaattisen päivityksen tarkistuksen ajoitus. */
     private var updateCheckJob: Job? = null
+
+    /** Tallennusjakson palautuksen uusintayritys, jos pilvi ei ollut tavoitettavissa. */
+    private var restoreRetryJob: Job? = null
 
     /** Sydänmentys: pitää laitteen yhteydessä myös ilman mittausta. */
     private var heartbeatJob: Job? = null
@@ -1482,6 +1491,11 @@ class MeasurementViewModel(
         engine.setRunning(true)
         startSyncLoop()
         startHistoryLoop()
+        // Mittaus jää käyntiin myös sähkökatkon yli, joten tila tallennetaan
+        // laitteelle: käynnistys tietää palauttaa mittauksen.
+        viewModelScope.launch { deviceStore.setMeasurementActive(true) }
+        // Etukäteispalvelu pitää prosessin elossa taustalla.
+        MeasurementKeepAliveService.sync(context, measuring = true)
         // Ensimmäinen lähetys heti, jotta syy (esim. kirjautuminen
         // puuttuu) näkyy ilman kymmenen sekunnin odotusta.
         viewModelScope.launch { flushPending() }
@@ -1495,7 +1509,136 @@ class MeasurementViewModel(
         syncJob = null
         historyJob?.cancel()
         historyJob = null
+        viewModelScope.launch { deviceStore.setMeasurementActive(false) }
+        // Etukäteispalvelua ei tarvita, kun mittaus ei käynnissä.
+        MeasurementKeepAliveService.sync(context, measuring = false)
         viewModelScope.launch { flushPending() }
+    }
+
+    /**
+     * Palauttaa sähkökatkon jälkeen käynnissä olleen tallennusjakson.
+     *
+     * Käynnistyksessä palvelimelta kysytään projektin avoin tallennusjakso.
+     * Jos sellainen löytyy, tallennus jatkuu samaan jaksoon: uutta jaksoa
+     * ei luoda, jottei mittauksen historia katkea.
+     *
+     * Jos tunnus tai projekti puuttuu, mitään ei tehdä - käyttäjä aloittaa
+     * mittauksen käsin eikä sovellus kaadu.
+     *
+     * @return true, kun tilanne on selvitetty; false, kun pilvi ei ollut
+     *   tavoitettavissa ja kysely pitää uusiaa
+     */
+    private suspend fun restoreRecordingSession(): Boolean {
+        // Sähkökatkon jälkeen pilvi ei ehdi aina käynnistyä ennen sovellusta,
+        // jolloin projektilistaa ei ole synkattu. Tallennettu projektitunnus
+        // pelastaa tilanteen: mittaus jatkuu samaan projektiin.
+        val projectId = _state.value.projectId
+            ?: deviceStore.activeProjectId.firstOrNull()
+        if (projectId.isNullOrBlank()) {
+            // Ei projektia: käyttäjä valitsee projektin ja aloittaa käsin.
+            return true
+        }
+
+        var token = deviceStore.accessToken()
+        if (token.isNullOrBlank()) {
+            token = sessionManager.refreshAccessToken()
+        }
+        if (token.isNullOrBlank()) {
+            // Istuntoa ei voi uudistaa: yritetään hetken kuluttua uudelleen.
+            scheduleRestoreRetry()
+            return false
+        }
+
+        var result = supabase.findOpenRecordingSession(token, projectId)
+        if (result.isFailure) {
+            // Access token voi olla vanhentunut. Istunto uudistetaan ja
+            // kysely tehdään uudelleen, jotta sähkökatkon jälkeen mittaus
+            // käynnistyy ilman kirjautumista.
+            val refreshed = sessionManager.refreshAccessToken()
+            if (!refreshed.isNullOrBlank() && refreshed != token) {
+                result = supabase.findOpenRecordingSession(refreshed, projectId)
+            }
+        }
+        if (result.isFailure) {
+            // Pilvi ei ollut tavoitettavissa: yritetään hetken kuluttua
+            // uudelleen, jotta mittaus jatkuu myös hitaalla yhteydellä.
+            scheduleRestoreRetry()
+            return false
+        }
+        val openSession = result.getOrNull()
+
+        // Projekti näytetään käyttöliittymässä ja näytteet tallennetaan
+        // siihen, joten tunnus varmistetaan myös silloin, kun pilvi ei
+        // ollut käynnistyksessä tavoitettavissa.
+        if (_state.value.projectId.isNullOrBlank()) {
+            _state.value = _state.value.copy(projectId = projectId)
+        }
+
+        val decision = StartupRecovery.decide(
+            StartupSituation(
+                hasAccessToken = true,
+                hasProject = true,
+                measurementWasRunning = deviceStore.isMeasurementActive(),
+                openRecordingSessionId = openSession?.id,
+                currentRecordingSessionId = _state.value.recordingSessionId,
+            ),
+        )
+        if (!decision.resumeMeasurement) return true
+
+        decision.recordingSessionId?.let { sessionId ->
+            if (_state.value.recordingSessionId != sessionId) {
+                _state.value = _state.value.copy(
+                    recordingActive = true,
+                    recordingSessionId = sessionId,
+                    // Alkoaika tulee palvelimelta, joten kulunut aika on
+                    // oikea myös sähkökatkon jälkeen.
+                    recordingStartedAt = openSession?.startedAtMillis
+                        ?.let { Instant.ofEpochMilli(it) }
+                        ?: Instant.now(),
+                    recordingError = null,
+                )
+            }
+        }
+        // Mittaus käynnistetään, jotta näytteitä syntyy ja ne tallentuvat
+        // palautettuun jaksoon.
+        if (!_state.value.measuring) startMeasurement()
+        return true
+    }
+
+    /**
+     * Uusii tallennusjakson haun, jos pilvi ei ollut käynnistyksessä
+     * tavoitettavissa.
+     *
+     * Tabletti käynnistyy sähkökatkon jälkeen usein ennen kuin yhteys
+     * 4G-verkkoon ehtii palata, joten kyselyä yritetään uudelleen.
+     */
+    private fun scheduleRestoreRetry() {
+        if (restoreRetryJob?.isActive == true) return
+        restoreRetryJob = viewModelScope.launch {
+            repeat(RESTORE_RETRY_COUNT) {
+                delay(RESTORE_RETRY_DELAY_MS)
+                if (restoreRecordingSession()) return@launch
+            }
+        }
+    }
+
+    /**
+     * Päivittää etukäteispalvelun tilan.
+     *
+     * Palvelu näyttää ilmoituksessa yhteyden pilveen ja jonossa olevien
+     * näytteiden määrän. Tila päivitetään vain tarvittaessa, jotta
+     * ilmoitusta ei päivitetä joka sekunti.
+     */
+    private fun publishKeepAliveStatus() {
+        val state = _state.value
+        MeasurementKeepAliveService.updateStatus(
+            context,
+            KeepAliveStatus(
+                measuring = state.measuring,
+                cloudConnected = state.cloudConnected,
+                pendingReadings = state.pendingUpload,
+            ),
+        )
     }
 
     /**
@@ -1721,6 +1864,9 @@ class MeasurementViewModel(
         syncJob = viewModelScope.launch {
             while (true) {
                 flushPending()
+                // Mittaus elää: palvelun vartija käynnistää päänäkymän
+                // uudelleen, jos tämä merkki jää puuttumaan.
+                MeasurementKeepAliveService.reportHeartbeat(context)
                 delay(SYNC_INTERVAL_MS)
             }
         }
@@ -2299,6 +2445,13 @@ class MeasurementViewModel(
         // versio näkyy heti, kun sovellus avataan.
         scheduleUpdateCheck()
 
+        // Etukäteispalvelun ilmoitus seuraa tilaa: yhteys pilveen ja
+        // jonossa olevat näytteet. Päivitys tehdään vain tarvittaessa.
+        viewModelScope.launch {
+            _state.distinctUntilChangedBy { Triple(it.measuring, it.cloudConnected, it.pendingUpload) }
+                .collect { publishKeepAliveStatus() }
+        }
+
         viewModelScope.launch {
             properties
             restoreSession()
@@ -2307,6 +2460,9 @@ class MeasurementViewModel(
             restoreChannelSlots()
             restoreThemeMode()
             restoreShelly()
+            // Sähkökatkon jälkeen käynnissä ollut tallennusjakso
+            // palautetaan, jotta mittaus jatkuu katkaisematta.
+            restoreRecordingSession()
             observeSources()
             startStatusLoop()
             startAssessmentLoop()
@@ -2319,6 +2475,7 @@ class MeasurementViewModel(
         testo.stop()
         powerMeter.stop()
         stopShellyPolling()
+        restoreRetryJob?.cancel()
         super.onCleared()
     }
 
@@ -2355,5 +2512,17 @@ class MeasurementViewModel(
 
         /** Analyysin haun väli palvelimelta millisekunteina. */
         private const val ASSESSMENT_INTERVAL_MS = 10_000L
+
+        /**
+         * Tallennusjakson palautuksen uusintayritysten määrä.
+         *
+         * 120 kertaa 30 sekunnin välein eli tunnin ajan. 4G-verkko saattaa
+         * tulla takaisin hitaasti sähkökatkon jälkeen, eikä laite saa jäädä
+         * odottamaan käyttäjää.
+         */
+        private const val RESTORE_RETRY_COUNT = 120
+
+        /** Tallennusjakson palautuksen uusintayrityksen viive millisekunteina. */
+        private const val RESTORE_RETRY_DELAY_MS = 30_000L
     }
 }

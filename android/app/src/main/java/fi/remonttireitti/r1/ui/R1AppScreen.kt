@@ -1,5 +1,9 @@
 package fi.remonttireitti.r1.ui
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -746,6 +751,61 @@ private fun ConnectionPanel(
         Spacer(modifier = Modifier.height(14.dp))
 
         TestoSourceBlock(state = state, onTestoHostChange = onTestoHostChange)
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        BatteryOptimizationBlock()
+    }
+}
+
+/**
+ * Akun optimoinnin poisto.
+ *
+ * Laite on kohteessa viikon ilman ylläpitäjää, joten Android ei saa
+ * katkaista sovellusta taustalla eikä palvelua tappaa akun säästyksestä.
+ * Asetus on käyttäjän kerran napsautettava.
+ */
+@Composable
+private fun BatteryOptimizationBlock() {
+    val context = LocalContext.current
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text("Taustakäynti", style = MaterialTheme.typography.titleSmall)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            "Jätä sovellus akun optimoinnin ulkopuolelle. Silloin mittaus " +
+                "jatkuu, vaikka laite olisi kytkeytyön tai näyttö pimeä, " +
+                "eikä järjestelmä katkaise mittausta.",
+            style = MaterialTheme.typography.bodySmall,
+            color = R1Colors.TextSubtle,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        WebGhostButton(
+            text = "Poista akun optimointi",
+            onClick = { openBatteryOptimizationSettings(context) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * Avaa järjestelmän asetuksen, jossa sovellus voidaan poistaa akun
+ * optimoinnin ulkopuolelle.
+ *
+ * Ensin yritetään omaa sovellusta koskeva pyyntö. Jos laite ei tue sitä,
+ * avataan asetuslistalla, josta käyttäjä valitsee sovelluksen itse.
+ *
+ * @param context konteksti
+ */
+private fun openBatteryOptimizationSettings(context: Context) {
+    val direct = Intent(
+        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        Uri.parse("package:${context.packageName}"),
+    )
+    val started = runCatching { context.startActivity(direct) }.isSuccess
+    if (started) return
+    runCatching {
+        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
     }
 }
 

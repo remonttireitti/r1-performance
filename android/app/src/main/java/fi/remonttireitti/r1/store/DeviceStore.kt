@@ -2,6 +2,7 @@ package fi.remonttireitti.r1.store
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -42,6 +43,7 @@ class DeviceStore(private val context: Context) : SessionStore {
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val shellyHostKey = stringPreferencesKey("shelly_host")
     private val shellySubnetKey = stringPreferencesKey("shelly_subnet")
+    private val activeMeasurementKey = booleanPreferencesKey("active_measurement")
 
     /** Onko käyttäjä kirjautunut. */
     val isLoggedIn: Flow<Boolean> = context.deviceDataStore.data
@@ -172,6 +174,28 @@ class DeviceStore(private val context: Context) : SessionStore {
 
     /** Hakee rekisteröidyn laitteen id:n. */
     suspend fun deviceId(): String? = context.deviceDataStore.data.first()[deviceIdKey]
+
+    // ---------------------------------------------------- mittauksen tila
+
+    /**
+     * Onko mittaus ollut käynnissä.
+     *
+     * Käytetään sähkökatkon jälkeen: käynnistys tietää, että mittaus oli
+     * käynnissä, vaikka prosessi oli kokonaan sammunut.
+     */
+    suspend fun isMeasurementActive(): Boolean =
+        context.deviceDataStore.data.first()[activeMeasurementKey] ?: false
+
+    /**
+     * Tallentaa mittauksen käynnistilan.
+     *
+     * @param active onko mittaus käynnissä
+     */
+    suspend fun setMeasurementActive(active: Boolean) {
+        context.deviceDataStore.edit { prefs ->
+            prefs[activeMeasurementKey] = active
+        }
+    }
 
     // ------------------------------------------------------------ Testo Smart
 
