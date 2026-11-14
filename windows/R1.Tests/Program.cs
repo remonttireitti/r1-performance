@@ -709,6 +709,43 @@ Test("Mittausprofiili tulee projektista eikä mittausasema voi muuttaa sitä",()
     using var broken=JsonDocument.Parse("{\"id\":\"p3\",\"equipment_type\":\"chiller\",\"measurement_profile\":\"mystery\"}");
     Assert(ProjectConfiguration.Parse(broken.RootElement).MeasurementProfileId==null,"tuntematon arvo hylatään");
 });
+Test("Versionvertailu: uusempi versio tunnistetaan osa kerrallaan",()=>{
+    Assert(R1.Core.AppVersion.IsNewer("1.0.39","1.0.38"),"1.0.39 > 1.0.38");
+    Assert(!R1.Core.AppVersion.IsNewer("1.0.38","1.0.38"),"sama versio ei ole uusempi");
+    Assert(R1.Core.AppVersion.IsNewer("1.1.0","1.0.99"),"1.1.0 > 1.0.99");
+    Assert(R1.Core.AppVersion.IsNewer("1.10.0","1.9.0"),"1.10.0 > 1.9.0");
+    Assert(R1.Core.AppVersion.IsNewer("2.0.0","1.9.9"),"2.0.0 > 1.9.9");
+});
+Test("Versionvertailu: virheellinen tunnus ei kaada eikä tarjoa päivitystä",()=>{
+    Assert(!R1.Core.AppVersion.IsNewer("virhe","1.0.38"),"vertailematon osa");
+    Assert(!R1.Core.AppVersion.IsNewer("1.0.38","virhe"),"vertailematon paikallinen osa");
+    Assert(!R1.Core.AppVersion.IsNewer("","1.0.38"),"tyhjä palvelimen versio");
+    Assert(!R1.Core.AppVersion.IsNewer("1.0.39",""),"tyhjä asennettu versio");
+});
+Test("Päivitystiedon jäsentäminen lukee kaikki kentät",()=>{
+    var json="{\"versionName\":\"1.0.39\",\"downloadUrl\":\"/r1-mittari/R1-Mittari-PC-1.0.39-portable.zip?v=321d65985141\",\"sizeBytes\":67000000,\"sha256\":\"abc123\",\"publishedAt\":\"2026-11-14T09:00:00Z\",\"notes\":\"Päivityksen pääkohdat\"}";
+    var info=AppUpdateClient.Parse(json);
+    Assert(info!=null,"päivitystiedot puuttuu");
+    Assert(info!.VersionName=="1.0.39","versio");
+    Assert(info.DownloadUrl=="/r1-mittari/R1-Mittari-PC-1.0.39-portable.zip?v=321d65985141","latausosoite");
+    Assert(info.SizeBytes==67000000,"koko");
+    Assert(info.Sha256=="abc123","tarkistussumma");
+    Assert(info.Notes=="Päivityksen pääkohdat","muistiinpanot");
+    Assert(info.PublishedAt=="2026-11-14T09:00:00Z","julkaisuaika");
+});
+Test("Päivitystiedon jäsentäminen hylkää kelvottoman sisällön",()=>{
+    Assert(AppUpdateClient.Parse("{rö")==null,"virheellinen json");
+    Assert(AppUpdateClient.Parse("{\"downloadUrl\":\"/x.zip\"}")==null,"ilman versionName");
+    var info=AppUpdateClient.Parse("{\"versionName\":\"1.0.39\"}");
+    Assert(info!=null,"versio riittää");
+    Assert(info!.Notes==null&&info.PublishedAt==null,"valinnaiset kentät puuttuvat");
+    Assert(info.DownloadUrl==""&&info.SizeBytes==0&&info.Sha256=="","turvalliset oletukset");
+});
+Test("Latausosoite yhdistetään perusosoitteeseen",()=>{
+    Assert(AppUpdateClient.ResolveDownloadUrl("https://bestcool.eu","/r1-mittari/x.zip")=="https://bestcool.eu/r1-mittari/x.zip","suhteellinen polku");
+    Assert(AppUpdateClient.ResolveDownloadUrl("https://bestcool.eu","https://muu/x.zip")=="https://muu/x.zip","absoluuttinen osoite");
+    Assert(AppUpdateClient.ResolveDownloadUrl("https://bestcool.eu","")=="","tyhjä osoite");
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

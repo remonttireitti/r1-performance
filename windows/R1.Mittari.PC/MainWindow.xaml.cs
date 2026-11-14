@@ -258,6 +258,17 @@ public partial class MainWindow : Window {
         if(station.RecordingActive)await station.StopRecording();else await station.StartRecording();
     });
     /// <summary>
+    /// Tarkistaa palvelimelta, onko uus-versio saatavilla.
+    ///
+    /// Tarkistus ei koskaan kaada sovellusta: virhe näytetään vain
+    /// sanomana.
+    /// </summary>
+    private async void CheckUpdateClick(object sender,RoutedEventArgs e)=>await Guard(station.CheckForUpdateAsync);
+    /// <summary>
+    /// Avaa päivityspaketin oletusselaimeen.
+    /// </summary>
+    private void OpenUpdateClick(object sender,RoutedEventArgs e)=>station.OpenUpdateDownload();
+    /// <summary>
     /// Syöttövaihe ja sähkömittari tulevat mittausprojektista.
     ///
     /// Valinta tehdään verkkokäyttöliittymässä, joten PC vain lukee asetukset

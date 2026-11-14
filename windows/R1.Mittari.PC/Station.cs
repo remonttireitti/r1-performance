@@ -176,7 +176,7 @@ public sealed class Station : Notify, IDisposable {
         } catch(Exception e){sessionError=e.Message;}
         Refresh();
     }
-    private readonly TestoClient testo=new();private readonly Cloud cloud=new();private readonly Measurement engine=new();private readonly ShellyClient shellyClient=new();
+    private readonly TestoClient testo=new();private readonly Cloud cloud=new();private readonly Measurement engine=new();private readonly ShellyClient shellyClient=new();private readonly AppUpdateClient updateClient=new();
     private readonly CancellationTokenSource life=new();private CancellationTokenSource? scan;private CancellationTokenSource? shellyScan;
     private UdpClient? udp;private readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(500)};
     /// <summary>
@@ -299,6 +299,73 @@ public sealed class Station : Notify, IDisposable {
     public string AppVersion=>Measurement.AppVersion;
     /// <summary>Otsikon versiolinja: yksi totuus versionumerosta.</summary>
     public string VersionCaption=>"MITTAUSASEMA / "+Measurement.AppVersion;
+    /// <summary>Asennetun version tunnus asetuksissa.</summary>
+    public string AppVersionLabel=>"Asennettu versio "+Measurement.AppVersion;
+    /// <summary>Palvelimella julkaistu uudempi versio, jos sellainen on.</summary>
+    public AppUpdateInfo? UpdateAvailable {get;private set;}
+    /// <summary>Onko palvelimella uudempi versio saatavilla.</summary>
+    public bool HasUpdate=>UpdateAvailable!=null;
+    /// <summary>Päivityksen tarkistuksen tulos käyttöliittymää varten.</summary>
+    public string UpdateCheckMessage {get;private set;}="";
+    /// <summary>Päivityspainikkeen teksti kertoo saatavilla olevasta versiosta.</summary>
+    public string UpdateButtonLabel=>UpdateAvailable is {} u ? $"PÄÄVITYS {u.VersionName}" : "PÄÄVITYS";
+    /// <summary>
+    /// Tarkistaa palvelimelta uusimman version.
+    ///
+    /// Haku ei koskaan kaada sovellusta: virhetilanteessa käyttäjälle
+    /// kerrotaan vain, ettei tarkistus onnistunut.
+    /// </summary>
+    public async Task CheckForUpdateAsync() {
+        var info=await updateClient.FetchAsync(life.Token);
+        ApplyUpdateInfo(info,true);
+    }
+    /// <summary>
+    /// Käynnistyksen automaattinen tarkistus.
+    ///
+    /// Tehdään vain kerran käynnistyksessä eikä se estä mittausta. Jos haku
+    /// epäonnistuu, viestiä ei näytetä lainkaan.
+    /// </summary>
+    private async Task CheckUpdateSilentlyAsync() {
+        AppUpdateInfo? info=null;
+        try {info=await updateClient.FetchAsync(life.Token);}
+        catch {return;}
+        ApplyUpdateInfo(info,false);
+    }
+    /// <summary>Asettaa päivitystilan ja ilmoittaa muutoksesta käyttöliittymälle.</summary>
+    private void ApplyUpdateInfo(AppUpdateInfo? info,bool reportFailure) {
+        OnUiThread(()=>{
+            if(info!=null&&R1.Core.AppVersion.IsNewer(info.VersionName,Measurement.AppVersion)) {
+                UpdateAvailable=info;
+                UpdateCheckMessage=$"Uusi versio {info.VersionName} on saatavilla.";
+            } else if(info!=null) {
+                UpdateAvailable=null;
+                UpdateCheckMessage=$"Sovellus on ajan tasalla ({Measurement.AppVersion}).";
+            } else {
+                UpdateAvailable=null;
+                if(reportFailure)UpdateCheckMessage="Päivityksen tarkistus epäonnistui.";
+            }
+            Changed(nameof(UpdateAvailable));Changed(nameof(HasUpdate));Changed(nameof(UpdateCheckMessage));Changed(nameof(UpdateButtonLabel));Refresh();
+        });
+    }
+    /// <summary>Avaa päivityspaketin selaimessa.</summary>
+    public void OpenUpdateDownload() {
+        var url=UpdateAvailable?.DownloadUrl??"";
+        if(url==""){Message="Päivityksen latausosoite puuttuu.";Refresh();return;}
+        if(!url.StartsWith("http://",StringComparison.OrdinalIgnoreCase)&&!url.StartsWith("https://",StringComparison.OrdinalIgnoreCase)) {
+            // Vain verkko-osoite avataanan, jotta väärä arvo ei käynnistä mitään muuta.
+            Message="Päivityksen latausosoite ei ole kelvollinen.";Refresh();return;
+        }
+        try {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});
+        } catch(Exception e) {
+            Message="Latauksen avaaminen epäonnistui: "+e.Message;Refresh();
+        }
+    }
+    /// <summary>Suorittaa toiminnon käyttöliittymän säikeellä.</summary>
+    private void OnUiThread(Action action) {
+        var dispatcher=Application.Current?.Dispatcher;
+        if(dispatcher!=null&&!dispatcher.CheckAccess())dispatcher.Invoke(action);else action();
+    }
     public string TestoChip=>"Testo "+(lastTesto is {} t&&DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15)?"●":"○");public string PowerChip=>(UseShelly?"Shelly":EffectiveElectricalMeter=="testo"?"Testo-sähkö":UseEsp32?"ESP32":"Sähkö")+" "+((UseShelly?ShellyFresh:UseEsp32?PowerFresh:lastTesto is {} t&&DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15))?"●":"○");public string CloudChip=>"Pilvi "+(secrets.UserRemoved||!IsPaired?"○":CloudStatus.Contains("epäonnistui")?"!":"●");
     public ObservableCollection<SensorRow> Rows {get;}=new();
     public ObservableCollection<string> FoundHosts {get;}=new();
@@ -493,7 +560,7 @@ public sealed class Station : Notify, IDisposable {
         projectTimer.Tick+=async(_,_)=>await RefreshProject();
         assessmentTimer.Tick+=async(_,_)=>await RefreshServerAssessment();
     }
-    public void Start() {if(started)return;started=true;timer.Start();projectTimer.Start();assessmentTimer.Start();_ = PollTesto();_ = ListenPower();_ = PollShelly();if(HasUser&&!diagnostics)_ = RestoreSession();else _ = RefreshOpenMeasurements();}
+    public void Start() {if(started)return;started=true;timer.Start();projectTimer.Start();assessmentTimer.Start();_ = PollTesto();_ = ListenPower();_ = PollShelly();_ = CheckUpdateSilentlyAsync();if(HasUser&&!diagnostics)_ = RestoreSession();else _ = RefreshOpenMeasurements();}
     private void Save() {try{Store.SaveSettings(Settings);}catch(Exception e){Message="Asetusten tallennus epäonnistui: "+e.Message;}}
     public void ApplyHost() {activeHost=TestoClient.ValidateHost(Host);lastTesto=null;Save();Message="Testo-osoite vaihdettu: "+activeHost;}
     private async Task PollTesto() {
@@ -1053,5 +1120,5 @@ public sealed class Station : Notify, IDisposable {
         foreach(var x in new[]{c.MassFlowCoefficients,c.PowerCoefficients,c.CapacityCoefficients})if(x!=null && (x.Length!=10 || x.Any(v=>!double.IsFinite(v))))throw new FormatException("EN12900-sarjassa on oltava 10 äärellistä kerrointa.");
         Settings.Compressor=c;Settings.Fluid=c.Refrigerant;Save();Refresh();Message="Kompressorin tiedot tuotiin. Tarkista valmistajan mittausalue ja yksiköt.";
     }
-    public void Dispose() {life.Cancel();timer.Stop();scan?.Cancel();shellyScan?.Cancel();udp?.Dispose();testo.Dispose();shellyClient.Dispose();cloud.Dispose();life.Dispose();}
+    public void Dispose() {life.Cancel();timer.Stop();scan?.Cancel();shellyScan?.Cancel();udp?.Dispose();testo.Dispose();shellyClient.Dispose();cloud.Dispose();updateClient.Dispose();life.Dispose();}
 }
