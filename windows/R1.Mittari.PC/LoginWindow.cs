@@ -74,9 +74,9 @@ public sealed class LoginWindow : Window {
         if(email.Length==0||password.Length==0){errorBlock.Text="Anna sähköposti ja salasana.";return;}
         busy=true;loginButton.IsEnabled=false;loginButton.Content="Kirjaudutaan…";errorBlock.Text="";
         try {
-            // Kirjautuminen tehdään ennen mittauksen käynnistystä, joten
-            // paritusta ei tarvitse erikseen tauottaa.
-            await station.Login(email,password,allowWhilePaired:true);
+            // Kirjautuminen onnistuu myös käynnissä olevan mittauksen
+            // aikana, joten näytteiden ajoa ei tauoteta.
+            await station.Login(email,password);
             passwordBox.Clear();
             // DialogResult sulkee modaalisen ikkunan.
             DialogResult=true;

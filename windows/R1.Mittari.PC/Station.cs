@@ -205,7 +205,7 @@ public sealed class Station : Notify, IDisposable {
     private DateTimeOffset? lastTesto,lastPower,lastCapture,lastUpload,lastSuccessfulUpload,lastLiveUpload;
     /// Live-lähetyksen väli tallennusjakson ulkopuolella.
     private const int LiveIntervalSeconds=3;
-    private readonly bool diagnostics; private bool paused; private readonly DateTimeOffset startedAt=DateTimeOffset.UtcNow; private int successfulUploads,acceptedSamples,capturedSamples; private readonly Queue<string> recentSamples=new(); private const int UploadIntervalSeconds=10;
+    private readonly bool diagnostics; private bool suspended; private readonly DateTimeOffset startedAt=DateTimeOffset.UtcNow; private int successfulUploads,acceptedSamples,capturedSamples; private readonly Queue<string> recentSamples=new(); private const int UploadIntervalSeconds=10;
     private PowerData? power;private string? powerRemote;private string? testoVersion;private string? testoError;
     private ShellyData? shelly;private DateTimeOffset? lastShelly;private string? shellyError;
     private bool started,editing,sending,authenticating;
@@ -313,6 +313,14 @@ public sealed class Station : Notify, IDisposable {
     public string Host {get=>Settings.Host;set{Settings.Host=value;Changed();}}
     private string activeHost;
     public string[] Fluids {get;}=new Thermo().Fluids;
+    private string refrigerantChoice="";
+    /// <summary>
+    /// Kylmäaineen valinta, joka tallennetaan mittausprojektiin.
+    ///
+    /// Valinta näkyy projektin asetuksissa. Tyhjä arvo tarkoittaa, ettei
+    /// kylmäainetta ole vielä valittu.
+    /// </summary>
+    public string RefrigerantChoice {get=>refrigerantChoice;set{if(refrigerantChoice==value)return;refrigerantChoice=value;Changed();}}
     public string Fluid {get=>Settings.Fluid;set{Settings.Fluid=value;Settings.Compressor.Refrigerant=value;Save();Refresh();}}
     public string CompressorFluid {get=>Settings.Compressor.Refrigerant;set{Settings.Compressor.Refrigerant=value;Save();Refresh();}}
     public string IntervalText {get=>intervalInput.Text;set{
@@ -321,7 +329,7 @@ public sealed class Station : Notify, IDisposable {
         Changed();Changed(nameof(IntervalError));Changed(nameof(TimingSummary));Changed(nameof(CadenceDescription));
     }}
     public string IntervalError=>intervalInput.Error;
-    public string TimingSummary=>$"{Settings.SampleIntervalSeconds.ToString("0.##",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))} s · lähetyserä 10 s · "+(paused ? "tauolla" : "jatkuva mittaus")+" · "+(recordingActive?"tallennus käynnissä":"ei tallenneta");
+    public string TimingSummary=>$"{Settings.SampleIntervalSeconds.ToString("0.##",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))} s · lähetyserä 10 s · jatkuva mittaus · "+(recordingActive?"tallennus käynnissä":"ei tallenneta");
     public bool HasUser=>!secrets.UserRemoved && !string.IsNullOrWhiteSpace(secrets.UserId);
     public string SessionSummary=>HasUser ? $"Kirjautunut · {(string.IsNullOrWhiteSpace(secrets.Email) ? "tallennettu käyttäjä" : secrets.Email)}" : secrets.UserRemoved ? "Käyttäjä poistettu tältä PC:ltä" : "Käyttäjää ei ole tallennettu";
     public string SessionDetail=>sessionError!="" ? sessionError : HasUser ? "Istunto palautuu ja uusiutuu automaattisesti. Salasanaa ei tallenneta." : "Kirjaudu kerran omalla bc-smartapp-tunnuksellasi.";
@@ -396,7 +404,6 @@ public sealed class Station : Notify, IDisposable {
     }
     /// <summary>Käytössä oleva volumetrinen hyötysuhde ja kompressorityyppi.</summary>
     public string VolumetricEfficiencyLabel=>Settings.Compressor.VolumetricEfficiency.ToString("0.00",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" · "+CompressorTypes.Label(Settings.Compressor.Type);
-    public bool Paused=>paused;
     public bool IsPaired=>!string.IsNullOrWhiteSpace(secrets.DeviceKey);
     public bool HasSourceData=>HasFreshSource;
     private bool HasFreshSource=>MeterFresh || Rows.Any(r=>r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow));
@@ -406,15 +413,15 @@ public sealed class Station : Notify, IDisposable {
     /// Käynnistystila tarkistetaan myös, jottei sovelluksen sulkeminen
     /// kysyisi mittauksen pysäyttämistä, kun mittaus ei ole alkanut.
     /// </summary>
-    public bool Running=>started && !paused && !diagnostics;
+    public bool Running=>started && !suspended && !diagnostics;
     /// <summary>
-    /// Näytteidenoton tilan painike.
+    /// Mittauksen tila yläpalkin tilariville.
     ///
-    /// Tämä ei ole tallennuspainike: se keskeyttää näytteiden oton ja
-    /// pilvilähetyksen. Pilveen tallentaminen ohjataan tallennuspainikkeella.
+    /// Näytteet jaetaan aina, kun sovellus on käynnissä ja projekti on
+    /// valittu. Tallennusjakso on erillinen: se aloitetaan ja lopetetaan
+    /// tallennuspainikkeella, ja tila näkyy selvästi.
     /// </summary>
-    public string PauseLabel=>paused ? "Jatka näytteidenotto" : "Tauota näytteidenotto";
-    public string MeasurementStatus=>diagnostics ? "Diagnostiikka · ei tallennusta" : paused ? "Mittaus tauolla" : !ProjectReady ? "Odotetaan projektin asetuksia" : !HasFreshSource ? "Odotetaan anturidataa" : "Mittaus käynnissä · "+(recordingActive?"tallennus käynnissä":cloudSessionOpen?"ei tallenneta (jakso auki pilvessä)":"ei tallenneta")+" · "+(secrets.UserRemoved ? "pilvilähetys uloskirjauduttu" : !IsPaired ? "paritus puuttuu" : lastSuccessfulUpload is {} sent ? $"lähetetty {(int)(DateTimeOffset.UtcNow-sent).TotalSeconds} s sitten" : "automaattinen lähetys");
+    public string MeasurementStatus=>diagnostics ? "Diagnostiikka · ei tallennusta" : !ProjectReady ? "Odotetaan projektin asetuksia" : !HasFreshSource ? "Odotetaan anturidataa" : "Mittaus käynnissä · "+(recordingActive?"tallennus käynnissä":cloudSessionOpen?"ei tallenneta (jakso auki pilvessä)":"ei tallenneta")+" · "+(secrets.UserRemoved ? "pilvilähetys uloskirjauduttu" : !IsPaired ? "paritus puuttuu" : lastSuccessfulUpload is {} sent ? $"lähetetty {(int)(DateTimeOffset.UtcNow-sent).TotalSeconds} s sitten" : "automaattinen lähetys");
     /// <summary>
     /// Kertoo, jakaako PC tietoja juuri nyt.
     ///
@@ -589,19 +596,19 @@ public sealed class Station : Notify, IDisposable {
         if(HasProject&&string.IsNullOrEmpty(EffectiveElectricalMeter))Measurement.HideElectricalCard(Current.payload);
         else Current.payload["_status_electrical_enabled"]=ElectricalEnabled?1:0;
         Hint=partial;Refresh();
-        if(RecordingActive&&LiveMeasurementPolicy.CanCapture(paused,diagnostics,HasFreshSource && ProjectReady) && sampleCadence.IsDue(sampleClock.Elapsed)) {
+        if(RecordingActive&&LiveMeasurementPolicy.CanCapture(suspended,diagnostics,HasFreshSource && ProjectReady) && sampleCadence.IsDue(sampleClock.Elapsed)) {
             try {
                 if(pending.Count>=50000)throw new IOException("Lähetysjonossa on 50 000 näytettä. Synkronoi ennen jatkamista.");
                 Store.Archive(Current);pending.Add(new PendingSample(ChosenMeasurement?.Id,Current));Store.SaveQueue(pending);lastCapture=now;sampleCadence.MarkCaptured(sampleClock.Elapsed,Settings.SampleIntervalSeconds);capturedSamples++;recentSamples.Enqueue(Current.recorded_at);while(recentSamples.Count>6)recentSamples.Dequeue();SampleCaptured?.Invoke(Current);
                 Message=$"Mittaus tallennettu · jonossa {pending.Count} näytettä · "+(IsPaired ? "automaattinen lähetys" : "parita PC pilvilähetystä varten");
-            } catch(Exception e){paused=true;Message="Mittaus tauotettu: "+e.Message;Refresh();return;}
+            } catch(Exception e){Message="Mittaus keskeytyi: "+e.Message;Refresh();return;}
         }
         if(!sending && !authenticating && (lastUpload==null || now-lastUpload>=TimeSpan.FromSeconds(UploadIntervalSeconds))) {
             // Tallennusjakson aikana näytteet lähetetään projektiin ja
             // tallennetaan historiaan. Jakson ulkopuolella lähetetään vain
             // live-lukema harvempin, eikä lukemia tallenneta projektiin.
             if(RecordingActive) {
-                if(LiveMeasurementPolicy.CanUpload(paused,diagnostics,IsPaired && !secrets.UserRemoved))await Flush();
+                if(LiveMeasurementPolicy.CanUpload(suspended,diagnostics,IsPaired && !secrets.UserRemoved))await Flush();
             } else await SendLive(now);
         }
     }
@@ -610,8 +617,8 @@ public sealed class Station : Notify, IDisposable {
     /// Lukema näkyy pilvessä, mutta sitä ei kopioida projektiin. Näin
     /// historiaan päätyvät vain ne lukemat, jotka käyttäjä on tallennanut.
     private async Task SendLive(DateTimeOffset now) {
-        if(paused||diagnostics||!IsPaired||secrets.UserRemoved)return;
-        if(!LiveMeasurementPolicy.CanCapture(paused,diagnostics,HasFreshSource && ProjectReady))return;
+        if(suspended||diagnostics||!IsPaired||secrets.UserRemoved)return;
+        if(!LiveMeasurementPolicy.CanCapture(suspended,diagnostics,HasFreshSource && ProjectReady))return;
         if(lastLiveUpload!=null && now-lastLiveUpload<TimeSpan.FromSeconds(LiveIntervalSeconds))return;
         var reading=Current;if(reading==null)return;
         lastLiveUpload=now;lastUpload=now;sending=true;
@@ -636,10 +643,9 @@ public sealed class Station : Notify, IDisposable {
             return await cloud.Ingest(HardwareId,secrets.DeviceKey,readings,life.Token,projectId,probeRoles,liveOnly,fresh);
         }
     }
-    public void TogglePause() {paused=!paused;if(!paused)sampleCadence.Reset();Message=paused ? (recordingActive?"Näytteidenotto on tauolla. Tallennusjakso on edelleen auki, mutta lukemia ei lähetä, ennen kuin jatkat.":"Näytteidenotto on tauolla. Anturien live-näkymä jatkuu.") : "Näytteidenotto jatkuu.";Refresh();}
     private void WriteIngestDiagnostics(bool success,string? error=null) {
         try {
-            Store.WriteIngestDiagnostics(new {hardware_id=HardwareId,firmware_version=Measurement.Version,application_started_at=startedAt.ToString("O"),observed_at=DateTimeOffset.UtcNow.ToString("O"),automatic=true,paused,refrigerant=EffectiveFluid,project_selected=HasProject,project_ready=ProjectReady,has_saved_user=HasUser,pairing_unchanged=PairingUnchanged,sample_interval_seconds=Settings.SampleIntervalSeconds,upload_interval_seconds=UploadIntervalSeconds,testo_poll_seconds=1,captured_samples_this_run=capturedSamples,recent_sample_timestamps=recentSamples.ToArray(),success,http_status=cloud.LastIngestResponse?.Status,response_body=cloud.LastIngestResponse?.Body,error,successful_uploads_this_run=successfulUploads,accepted_samples_this_run=acceptedSamples,pending_samples=pending.Count});
+            Store.WriteIngestDiagnostics(new {hardware_id=HardwareId,firmware_version=Measurement.Version,application_started_at=startedAt.ToString("O"),observed_at=DateTimeOffset.UtcNow.ToString("O"),automatic=true,paused=suspended,refrigerant=EffectiveFluid,project_selected=HasProject,project_ready=ProjectReady,has_saved_user=HasUser,pairing_unchanged=PairingUnchanged,sample_interval_seconds=Settings.SampleIntervalSeconds,upload_interval_seconds=UploadIntervalSeconds,testo_poll_seconds=1,captured_samples_this_run=capturedSamples,recent_sample_timestamps=recentSamples.ToArray(),success,http_status=cloud.LastIngestResponse?.Status,response_body=cloud.LastIngestResponse?.Body,error,successful_uploads_this_run=successfulUploads,accepted_samples_this_run=acceptedSamples,pending_samples=pending.Count});
         }catch(Exception e){Message="Lähetysdiagnostiikan tallennus epäonnistui: "+e.Message;}
     }
     private async Task Flush() {
@@ -693,12 +699,12 @@ public sealed class Station : Notify, IDisposable {
     /// <summary>
     /// Kirjaa käyttäjän sisään ja parittaa PC:n bc-smartappiin.
     ///
-    /// <paramref name="allowWhilePaired"/> sallii kirjautumisen myös
-    /// käynnistyksen kirjautumisikkunasta, jolloin mittaus ei ole vielä
-    /// käynnissä eikä sitä tarvitse tauottaa.
+    /// Kirjautuminen onnistuu myös käynnissä olevan mittauksen aikana:
+    /// näytteiden ajoa ei tauoteta, joten käyttäjä ei tarvitse erillistä
+    /// tauotuspainikkeita.
     /// </summary>
-    public async Task Login(string email,string password,bool allowWhilePaired=false) {
-        if(sending || (IsPaired && !paused && !allowWhilePaired))throw new InvalidOperationException("Tauota näytteidenotto Yhteydet-välilehdellä ennen parituksen muuttamista.");
+    public async Task Login(string email,string password) {
+        if(sending)throw new InvalidOperationException("Lähetys on käynnissä. Yritä hetken kuluttua uudelleen.");
         authenticating=true;Refresh();
         try {
             JsonElement auth;
@@ -723,13 +729,13 @@ public sealed class Station : Notify, IDisposable {
         } finally{authenticating=false;Refresh();}
     }
     public void ManualKey(string key) {
-        if(sending || (IsPaired && !paused))throw new InvalidOperationException("Tauota mittaus Yhteydet-välilehdellä ennen avaimen vaihtamista.");
+        if(sending)throw new InvalidOperationException("Lähetys on käynnissä. Yritä hetken kuluttua uudelleen.");
         if(pending.Count>0 && secrets.DeviceKey!="" && secrets.DeviceKey!=key.Trim())throw new InvalidOperationException("Lähetä nykyinen jono ennen avaimen vaihtoa.");
         key=key.Trim();if(!System.Text.RegularExpressions.Regex.IsMatch(key,"^[a-fA-F0-9]{64}$"))throw new FormatException("Laiteavaimen on oltava 64 heksamerkkiä.");
         secrets.DeviceKey=key;Store.SaveSecrets(secrets);CloudStatus="Avain tallennettu · ei vielä testattu";CloudDetail="Automaattinen lähetys alkaa anturidatasta. PC:n laitetunnuksen on vastattava rekisteriä.";lastUpload=null;Refresh();
     }
     public async Task RePair() {
-        if(sending || (IsPaired && !paused))throw new InvalidOperationException("Tauota näytteidenotto Yhteydet-välilehdellä ennen parituksen muuttamista.");
+        if(sending)throw new InvalidOperationException("Lähetys on käynnissä. Yritä hetken kuluttua uudelleen.");
         var token=await AccessToken();
         var reg=await cloud.Request(HttpMethod.Post,"/rest/v1/rpc/r1_register_device",new {p_hardware_id=HardwareId,p_name="R1 Mittari PC · "+Environment.MachineName,p_firmware_version=Measurement.Version},token:token,ct:life.Token);
         var key=reg.GetProperty("device_key").GetString()!;
@@ -797,13 +803,13 @@ public sealed class Station : Notify, IDisposable {
         return new {saved_user_available=HasUser,refresh_succeeded=refreshed,pairing_unchanged=PairingUnchanged,open_projects=OpenMeasurements.Count,project_read_succeeded=project.Fluid!="",circuit_column_present=row.TryGetProperty("circuit",out _),phase_column_present=row.TryGetProperty("supply_phase",out _),compressor_fields_present=row.TryGetProperty("compressor",out _)||row.TryGetProperty("compressor_manufacturer",out _)};
     }    public async Task RemoveSavedUser() {
         // Wait for an in-flight upload before removing its user context. Pairing is retained.
-        var wasPaused=paused;paused=true;Refresh();
+        var wasSuspended=suspended;suspended=true;Refresh();
         while(sending)await Task.Delay(50,life.Token);
         await sessionGate.WaitAsync(life.Token);
         try {
             secrets.AccessToken="";secrets.RefreshToken="";secrets.UserId="";secrets.Email="";secrets.ExpiresAt=default;secrets.UserRemoved=true;Store.SaveSecrets(secrets);
             Projects.Clear();Devices.Clear();OpenMeasurements.Clear();chosenMeasurement=null;SelectedProjectConfiguration=null;sessionError="";CloudStatus="Käyttäjä poistettu · pilvilähetys tauolla";CloudDetail="PC:n paritus ja paikalliset mittaukset säilyivät. Kirjaudu jatkaaksesi pilvilähetystä.";
-        }finally{sessionGate.Release();paused=wasPaused;Refresh();}
+        }finally{sessionGate.Release();suspended=wasSuspended;Refresh();}
     }
     // Projektitunnus lähetetään ingest-pyynnön mukana (project_id). Palvelin
     // liittää laitteen valittuun projektiin ja kopioii lukemat projektin
@@ -904,8 +910,11 @@ public sealed class Station : Notify, IDisposable {
         if(meterDraftDirty&&meterDraftProjectId==configuration.Id)return;
         electricalMeterChoice=ProjectConfiguration.ElectricalMeterChoiceLabel(configuration.ElectricalMeter);
         shellyHostDraft=configuration.ElectricalMeterHost??"";
+        // Kylmäaine tulee projektista: se on projektin omistama asetus ja
+        // valinta tallennetaan tähän samaan projektiin.
+        refrigerantChoice=configuration.Fluid;
         meterDraftDirty=false;meterDraftProjectId=configuration.Id;
-        Changed(nameof(ElectricalMeterChoice));Changed(nameof(ShellyHostDraft));Changed(nameof(ShellyHostEditorVisible));
+        Changed(nameof(ElectricalMeterChoice));Changed(nameof(ShellyHostDraft));Changed(nameof(ShellyHostEditorVisible));Changed(nameof(RefrigerantChoice));
     }
     /// <summary>Kirjoittaa mittarin ja Shellyn osoitteen projektiin. Syöttövaihetta ei muuteta.</summary>
     public async Task SaveElectricalMeter() {
@@ -920,6 +929,24 @@ public sealed class Station : Notify, IDisposable {
             meterDraftDirty=false;Message="Sähkömittari tallennettu projektiin.";
             await LoadProjectConfiguration(project.Id);
         }catch(Exception e){Message="Sähkömittarin tallennus epäonnistui: "+e.Message;Refresh();}
+    }
+    /// <summary>
+    /// Kirjoittaa valitun kylmäaineen mittausprojektiin.
+    ///
+    /// Kylmäaine valitaan R1-sovelluksessa, mutta sen omistaja on projekti:
+    /// tallennuksen jälkeen verkkokäyttöliittymä näyttää saman kylmäaineen.
+    /// </summary>
+    public async Task SaveRefrigerant() {
+        var project=ChosenMeasurement;
+        if(project==null){Message="Valitse projekti ennen kylmäaineen tallennusta.";Refresh();return;}
+        var fluid=refrigerantChoice;
+        if(string.IsNullOrWhiteSpace(fluid)||!Fluids.Contains(fluid)){Message="Valitse tuettu kylmäaine.";Refresh();return;}
+        try {
+            var token=await AccessToken();
+            await cloud.Request(HttpMethod.Patch,"/rest/v1/r1_projects?id=eq."+Uri.EscapeDataString(project.Id),new Dictionary<string,string?>{["refrigerant"]=fluid},token,ct:life.Token);
+            Message="Kylmäaine tallennettu projektiin.";
+            await LoadProjectConfiguration(project.Id);
+        }catch(Exception e){Message="Kylmäaineen tallennus epäonnistui: "+e.Message;Refresh();}
     }
     /// <summary>Etsii Shelly Pro 3EM:n valitusta lähiverkosta.</summary>
     public async Task ScanShelly() {
