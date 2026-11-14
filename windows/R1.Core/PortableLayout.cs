@@ -4,8 +4,14 @@ namespace R1.Core;
 public sealed record LayoutSymbol(string Id,string Kind,string? Variant,double X,double Y);
 /// <summary>Putken suora osa. Tonit: low, high, liquid, secondary.</summary>
 public sealed record LayoutSegment(double X1,double Y1,double X2,double Y2,string Tone,string? Side);
-/// <summary>Mittarin paikka ja siinä näytettävä mittausavain.</summary>
-public sealed record LayoutInstrument(string Id,string Kind,string MetricKey,double X,double Y,string Tone);
+/// <summary>
+/// Mittarin paikka ja siinä näytettävä mittausavain.
+///
+/// Place kertoo, onko arvolaatikko mittaripisteen yläpuolella ("above") vai
+/// alapuolella ("below"). Sama tieto on webissä, joten kaavio on mittakaavassa
+/// sama molemmilla alustoilla.
+/// </summary>
+public sealed record LayoutInstrument(string Id,string Kind,string MetricKey,double X,double Y,string Tone,string? Place);
 /// <summary>
 /// Siirrettävä kaavion sijoittelu: sama data webissä ja Windowsilla.
 ///
@@ -69,7 +75,11 @@ public sealed class PortableLayout {
             if(!Number(item,"x",out var x)||!Number(item,"y",out var y))continue;
             var id=Text(item,"id");
             var tone=Text(item,"tone");
-            instruments.Add(new(id==""?metricKey:id,Text(item,"kind")=="pressure"?"pressure":"temperature",metricKey,x,y,tone=="high"||tone=="liquid"?tone:"low"));
+            // Paikka: "above" nostaa laatikon ylös, "below" laskee sen alas.
+            // Tuntematon arvo jätetään nulliksi, jolloin piirros käyttää
+            // vanhaa keskitettyä sijaintia.
+            var place=Text(item,"place");
+            instruments.Add(new(id==""?metricKey:id,Text(item,"kind")=="pressure"?"pressure":"temperature",metricKey,x,y,tone=="high"||tone=="liquid"?tone:"low",place=="above"||place=="below"?place:null));
         }
         return new(){Width=width,Height=height,Symbols=symbols,Segments=segments,Instruments=instruments};
     }

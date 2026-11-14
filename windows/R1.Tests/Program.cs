@@ -853,6 +853,21 @@ Test("Siirrettävä kaavio luetaan piiridokumentista",()=>{
     var project=ProjectConfiguration.Parse(projectJson.RootElement);
     Assert(project.Layout!=null&&project.Layout!.Symbols.Count==1,"projekti lukee sijainnin");
 });
+Test("Mittarilaatikon paikka luetaan sijainnista",()=>{
+    // Laatikon paikka määrää, onko arvolaatikko mittaripisteen ylä- vai
+    // alapuolella. Sama tieto on webissä, joten kaavio on molemmilla
+    // alustoilla mittakaavassa sama.
+    using var json=JsonDocument.Parse("{\"layout\":{\"width\":900,\"height\":800,\"symbols\":[{\"id\":\"comp-1\",\"kind\":\"compressor\",\"x\":40,\"y\":190}],\"instruments\":[{\"id\":\"t-discharge-1\",\"kind\":\"temperature\",\"metricKey\":\"t_discharge_c\",\"x\":300,\"y\":400,\"tone\":\"high\",\"place\":\"above\"},{\"id\":\"t-suction-header\",\"kind\":\"temperature\",\"metricKey\":\"t_suction_header_c\",\"x\":200,\"y\":700,\"tone\":\"low\",\"place\":\"below\"}]}}");
+    var layout=PortableLayout.Parse(json.RootElement);
+    Assert(layout!=null,"sijoittelu luettu");
+    Assert(layout!.Instruments.Count==2,"mittarit");
+    Assert(layout.Instruments[0].Place=="above","kuumakaasu ylhäällä");
+    Assert(layout.Instruments[1].Place=="below","rakeen mittari alhaalla");
+    // Tuntematon paikka jätetään pois, jolloin piirros ei kaadu.
+    using var unknown=JsonDocument.Parse("{\"layout\":{\"width\":900,\"height\":800,\"symbols\":[{\"id\":\"comp-1\",\"kind\":\"compressor\",\"x\":40,\"y\":190}],\"instruments\":[{\"id\":\"t1\",\"kind\":\"temperature\",\"metricKey\":\"t_suction_c\",\"x\":300,\"y\":400,\"tone\":\"low\",\"place\":\"kummalla tahansa\"}]}}");
+    var fallback=PortableLayout.Parse(unknown.RootElement);
+    Assert(fallback!=null&&fallback!.Instruments[0].Place==null,"tuntematon paikka hylätään");
+});
 Test("Sijoittelu puuttuu tai on virheellinen: kaavio ei kaatu",()=>{
     using var missing=JsonDocument.Parse("{\"nodes\":[]}");
     Assert(PortableLayout.Parse(missing.RootElement)==null,"puuttuva sijoittelu");

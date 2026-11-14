@@ -248,16 +248,59 @@ public sealed class CircuitView : FrameworkElement {
     /// <summary>
     /// Mittarin arvolaatikko: käyttäjän antama paikan nimi tai mittausavain
     /// sekä mitattu arvo.
+    ///
+    /// Laatikon paikka tulee tallennetusta sijainnista: "above" nostaa
+    /// laatikon mittaripisteen yläpuolelle ja "below" laskee sen alle. Näin
+    /// laatikko ei osu painemittareihin eikä toisiin laatikkoihin, ja
+    /// kaavio on mittakaavassa sama kuin webissä.
     /// </summary>
     private void Instrument(DrawingContext dc,LayoutInstrument instrument) {
         var value=V(instrument.MetricKey);
+        if(instrument.Kind=="pressure") {
+            // Painemittarit piirtyvät omana vyöhykkeenään kaavion yläosassa.
+            var low=instrument.MetricKey=="p_low_barg";
+            Gauge(dc,instrument.X,instrument.Y,low?"IMUPAINE":"KORKEAPAINE",value,!low);
+            return;
+        }
         var slot=Project?.Setup.Slots.FirstOrDefault(s=>s.Key==instrument.MetricKey);
-        var label=slot?.Label??MeasurementProfiles.PointLabels.GetValueOrDefault(instrument.MetricKey,instrument.MetricKey);
-        var unit=instrument.Kind=="pressure"?"bar(g)":"°C";
-        const double w=110,h=36;
-        dc.DrawRectangle(Surface,new Pen(Tone(instrument.Tone),1),new(instrument.X-w/2,instrument.Y-h/2,w,h));
-        Text(dc,label.ToUpper(),instrument.X,instrument.Y-9,9.5,Muted);
-        Text(dc,value==null?"ei mitattu":F(value,2)+" "+unit,instrument.X,instrument.Y+7,value==null?10:13,value==null?Faint:Ink,true);
+        var label=slot?.Label??MeasurementProfiles.PointLabels.GetValueOrDefault(instrument.MetricKey,InstrumentLabel(instrument.MetricKey));
+        if(instrument.Place is null) {
+            // Vanha tallennus: laatikko oli keskitetty mittaripisteen päälle.
+            const double w=110,h=36;
+            dc.DrawRectangle(Surface,new Pen(Tone(instrument.Tone),1),new(instrument.X-w/2,instrument.Y-h/2,w,h));
+            Text(dc,label.ToUpper(),instrument.X,instrument.Y-9,9.5,Muted);
+            Text(dc,value==null?"ei mitattu":F(value,2)+" °C",instrument.X,instrument.Y+7,value==null?10:13,value==null?Faint:Ink,true);
+            return;
+        }
+        var below=instrument.Place=="below";
+        var tone=instrument.Tone=="high"?High:instrument.Tone=="liquid"?Liquid:Low;
+        // Laatikko on mittaripisteen ylä- tai alapuolella: putken viiva jatkuu
+        // pisteestä laatikkoon, joten mittarin kohta näkyy selvästi. Laatikon
+        // mitat ovat samat kuin webissä, joten kaaviot osuvat päällekkäin
+        // täsmälleen samalla tavalla.
+        var tagY=below?instrument.Y+22:instrument.Y-62;
+        Segment(dc,instrument.X,instrument.Y,instrument.X,below?tagY:tagY+16,tone,1);
+        dc.DrawEllipse(Surface,Outline,new(instrument.X,below?instrument.Y+8:instrument.Y-8),3.4,3.4);
+        dc.DrawRectangle(Surface,new Pen(tone,1),new(instrument.X-40,tagY,80,28));
+        Text(dc,label.ToUpper(),instrument.X,tagY+8,8,Muted);
+        Text(dc,value==null?"ei mitattu":F(value,1)+" °C",instrument.X,tagY+19,value==null?10:12,value==null?Faint:Ink,true);
+    }
+    /// <summary>
+    /// Mittarilaatikon nimi, kun käyttäjä ei ole antanut omaa nimeä eikä
+    /// avain ole ennestään tunnettu. Sama nimi kuin verkkokäyttöliittymässä.
+    /// </summary>
+    private static string InstrumentLabel(string metricKey) {
+        var numbered=System.Text.RegularExpressions.Regex.Match(metricKey,@"^(t_suction|t_discharge|evap_outlet|evap_coil|cond_coil)_(\d+)_c$");
+        if(numbered.Success) {
+            var name=numbered.Groups[1].Value switch {
+                "t_suction"=>"imuputki","t_discharge"=>"kuumakaasu","evap_outlet"=>"ulostulo",
+                "evap_coil"=>"kenno",_=>"kenno"};
+            return name+" "+numbered.Groups[2].Value;
+        }
+        return metricKey switch {
+            "t_suction_header_c"=>"yhteinen imuputki",
+            "t_liquid_c"=>"nestelinja",
+            _=>metricKey};
     }
     private static void Symbol(DrawingContext dc,CircuitNode n) {
         switch(n.Kind) {
