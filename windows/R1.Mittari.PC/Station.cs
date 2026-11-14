@@ -13,7 +13,7 @@ public sealed class Station : Notify, IDisposable {
     public Settings Settings {get;private set;}
     private readonly IntervalInput intervalInput; private readonly SemaphoreSlim sessionGate=new(1,1); private bool refreshingSession; private DateTimeOffset? lastSessionCheck; private string sessionError=""; private readonly string pairedKeyAtStartup;
     public event Action<Reading>? SampleCaptured;
-    private Secrets secrets; private readonly IProbeRoleStore roleStore;
+    private Secrets secrets; private readonly IProbeRoleStore roleStore; private readonly SlotStore slotStore;
     private readonly IOpenMeasurementProvider measurementProvider; private readonly IMeasurementSelectionStore measurementSelection;
     public ObservableCollection<OpenMeasurement> OpenMeasurements {get;}=new(); private OpenMeasurement? chosenMeasurement;
     public OpenMeasurement? ChosenMeasurement {get=>chosenMeasurement;set{
@@ -368,6 +368,19 @@ public sealed class Station : Notify, IDisposable {
     }
     public string TestoChip=>"Testo "+(lastTesto is {} t&&DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15)?"●":"○");public string PowerChip=>(UseShelly?"Shelly":EffectiveElectricalMeter=="testo"?"Testo-sähkö":UseEsp32?"ESP32":"Sähkö")+" "+((UseShelly?ShellyFresh:UseEsp32?PowerFresh:lastTesto is {} t&&DateTimeOffset.UtcNow-t<TimeSpan.FromSeconds(15))?"●":"○");public string CloudChip=>"Pilvi "+(secrets.UserRemoved||!IsPaired?"○":CloudStatus.Contains("epäonnistui")?"!":"●");
     public ObservableCollection<SensorRow> Rows {get;}=new();
+    /// <summary>
+    /// Mittauspaikkojen taulukko monipisteisessä kokoonpanossa.
+    ///
+    /// Taulukko näytetään vain, kun verkkokäyttöliittymä on antanut
+    /// kokoonpanon. Yksipiirissä käytetään klassista roolitaulukkoa.
+    /// </summary>
+    public ObservableCollection<SlotRow> SlotRows {get;}=new();
+    /// <summary>Onko mittauspaikkojen taulukko näkyvissä.</summary>
+    public bool HasSlotRows=>SlotRows.Count>0;
+    /// <summary>Kokoonpanon kuvaus käyttöliittymää varten.</summary>
+    public string SetupSummary=>SelectedProjectConfiguration is {} p && p.Setup.IsMulti
+        ? $"{(p.Setup.Mode=="rack"?"Keskuskoneikko":"Monipisteinen piiri")}: {p.Setup.Compressors} kompressoria, {p.Setup.Evaporators} höyrystintä · {p.Setup.Slots.Count} mittauspaikkaa"
+        : "Yksipiirinen kokoonpano: mittauspaikkoja ei ole, käytetään mittausrooleja.";
     public ObservableCollection<string> FoundHosts {get;}=new();
     public ObservableCollection<Project> Projects {get;}=new();
     public ObservableCollection<Device> Devices {get;}=new();
@@ -552,7 +565,7 @@ public sealed class Station : Notify, IDisposable {
         Settings=Store.LoadSettings();Settings.SampleIntervalSeconds=Math.Clamp(Settings.SampleIntervalSeconds,.5,60);secrets=Store.LoadSecrets();pairedKeyAtStartup=secrets.DeviceKey;if(secrets.DeviceOwnerUserId=="" && secrets.UserId!="")secrets.DeviceOwnerUserId=secrets.UserId;intervalInput=new IntervalInput(Settings.SampleIntervalSeconds);measurementProvider=new UserOpenMeasurementProvider(cloud,()=>AccessToken());pending=Store.LoadQueue();HardwareId=Store.HardwareId;
         foreach(var role in Roles.All.Where(r=>r.Id!="None"))ManualInputs.Add(new ManualInput(role,Refresh));
         foreach(var value in ManualCalculated.All)ManualCalculatedInputs.Add(new ManualCalculatedInput(value,Refresh));
-        activeHost=Settings.Host; roleStore=new LocalProbeRoleStore(Path.Combine(Store.Root,"probe-roles.json"));measurementSelection=new LocalMeasurementSelectionStore(Path.Combine(Store.Root,"measurement-selection.json"));
+        activeHost=Settings.Host; roleStore=new LocalProbeRoleStore(Path.Combine(Store.Root,"probe-roles.json"));slotStore=new SlotStore(Path.Combine(Store.Root,"probe-slots.json"));measurementSelection=new LocalMeasurementSelectionStore(Path.Combine(Store.Root,"measurement-selection.json"));
         Subnets=TestoClient.LocalPrefixes();subnet=Subnets.FirstOrDefault(p=>Settings.Host.StartsWith(p+"."))??Subnets.FirstOrDefault()??"192.168.50";
         if(!Subnets.Contains(subnet)) Subnets=Subnets.Append(subnet).ToArray();
         if(IsPaired) {CloudStatus="Paritettu · automaattinen lähetys";CloudDetail=$"Jonossa {pending.Count} näytettä · mittaus alkaa anturidatasta";}
@@ -612,6 +625,84 @@ public sealed class Station : Notify, IDisposable {
             row.Update(SensorRow.Normalize(c,row.Role),now);
         }
         foreach(var r in Rows.Where(r=>!seen.Contains(r.Key)))r.Link.Observe(false,now);
+        // Taulukko päivitetään käyttöliittymän säikeellä, koska anturit
+        // tulevat taustasäikeeltä.
+        OnUiThread(SyncSlotRows);
+    }
+    /// <summary>
+    /// Mittauspaikkojen taulukko kokoonpanon mukaan.
+    ///
+    /// Taulukko päivittyy, kun kokoonpano tai anturikanavat muuttuvat.
+    /// Muuten taulukkoa ei kosketa, jottei käyttäjän valinta hyppää.
+    /// </summary>
+    private string slotRowsSignature="";
+    private void SyncSlotRows() {
+        var setup=SelectedProjectConfiguration?.Setup;
+        var multi=setup is {IsMulti:true};
+        var signature=(setup==null?"":setup.Mode+"|"+setup.Compressors+"|"+setup.Evaporators+"|"+string.Join(";",setup.Slots.Select(s=>s.Id+"="+s.Label+"="+s.Key)))+"#"+string.Join(";",Rows.Select(r=>r.Channel.Model+"|"+r.Channel.Serial+"|"+r.Channel.Name));
+        if(signature==slotRowsSignature)return;
+        slotRowsSignature=signature;
+        SlotRows.Clear();
+        if(!multi||setup==null)return;
+        foreach(var slot in setup.Slots) {
+            var options=new List<SlotChannelOption>{new("","Ei sidottu")};
+            var kind=MeasurementSetup.KindFor(slot.Position);
+            foreach(var row in Rows) {
+                // Painepaikkaan sidotaan vain painekanava ja lämpötilapaikkaan
+                // lämpötilakanava, jotta väärät mittarit eivät kelpaa.
+                if(kind!=Kind.Unknown&&row.Channel.Kind!=kind)continue;
+                options.Add(new(SlotStore.ChannelId(row.Channel),row.Source+" · "+row.Name));
+            }
+            var slotRow=new SlotRow(slot,options);
+            if(slotStore.TryGet(slot.Id,out var bound)&&bound!=null) {
+                var id=SlotStore.ChannelId(bound);
+                if(options.Any(o=>o.Id==id))slotRow.SelectedChannelId=id;
+            }
+            slotRow.BindingChanged=OnSlotBindingChanged;
+            SlotRows.Add(slotRow);
+        }
+    }
+    /// <summary>Tallentaa käyttäjän valinnan sidontana heti.</summary>
+    private void OnSlotBindingChanged(SlotRow row,string? channelId) {
+        try {
+            if(string.IsNullOrWhiteSpace(channelId))slotStore.Unbind(row.Id);
+            else {
+                var channel=Rows.Select(r=>r.Channel).FirstOrDefault(c=>SlotStore.ChannelId(c)==channelId);
+                if(channel==null){slotStore.Unbind(row.Id);Message="Anturikanavaa ei löytynyt.";Refresh();return;}
+                slotStore.Bind(row.Id,channel);
+            }
+            Message="Mittauspaikka "+row.Label+" sidottu.";
+        } catch(Exception e){Message="Sidonnan tallennus epäonnistui: "+e.Message;}
+        Refresh();
+    }
+    /// <summary>
+    /// Monipisteisen kokoonpanon paikkojen arvot mittauspakettiin.
+    ///
+    /// Arvo otetaan sidotusta anturikanavasta. Jos sidontaa ei ole, kanava ei
+    /// ole tuore tai arvoa ei ole, jää paikko arvottomaksi.
+    /// </summary>
+    private List<(SetupSlot Slot,double Value)> SlotValues(DateTimeOffset now) {
+        var result=new List<(SetupSlot,double)>();
+        var setup=SelectedProjectConfiguration?.Setup;
+        if(setup is not {IsMulti:true} s)return result;
+        foreach(var slot in s.Slots) {
+            if(!slotStore.TryGet(slot.Id,out var bound)||bound==null)continue;
+            var row=Rows.FirstOrDefault(r=>r.Channel.Model==bound.Model&&r.Channel.Serial==bound.Serial&&r.Channel.Name==bound.Name);
+            if(row==null||!row.Link.Fresh(now)||row.Channel.Value is not {} value)continue;
+            result.Add((slot,value));
+        }
+        return result;
+    }
+    /// <summary>Paikkojen mittausavaimet kanavakohtaisesti (pilven rooliraporttia varten).</summary>
+    private Dictionary<string,string> SlotKeys() {
+        var result=new Dictionary<string,string>();
+        var setup=SelectedProjectConfiguration?.Setup;
+        if(setup is not {IsMulti:true} s)return result;
+        foreach(var slot in s.Slots) {
+            if(!slotStore.TryGet(slot.Id,out var bound)||bound==null)continue;
+            result[SlotStore.ChannelId(bound)]=slot.Key;
+        }
+        return result;
     }
     private void OnEdit(SensorRow row) {
         if(editing)return;editing=true;
@@ -651,14 +742,14 @@ public sealed class Station : Notify, IDisposable {
         var now=DateTimeOffset.UtcNow;
         if(!diagnostics && !refreshingSession && HasUser && (lastSessionCheck==null || now-lastSessionCheck>TimeSpan.FromMinutes(1)))_ = RestoreSession();
         foreach(var r in Rows){r.Link.Expire(now);r.Refresh();}
-        Current=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)),ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter);analysisReading=Current;
+        Current=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)),ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now));analysisReading=Current;
         var manual=ActiveManualInputs.ToArray();var manualCalculated=ActiveManualCalculated.ToArray();
         // Käsinarvot koskevat vain analyysiä. Lähetettava näyte (Current) pidetään
         // puhtaana, jotta käsinarvo ei päätyisi anturimittauksena pilveen.
         // Projektin käsin tallennetut arvot täydentävät antureita: ne tulevat
         // ensin, joten käyttäjän sovellukseen syöttämä arvo voittaa ne.
         var projectManual=ProjectManualInputs(now);projectInputs=projectManual;
-        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)).Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&MeterFresh&&(!HasProject||SupplyPhase!=null)?EffectivePower:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter);
+        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)).Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&MeterFresh&&(!HasProject||SupplyPhase!=null)?EffectivePower:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now));
         if(manualCalculated.Length>0)ManualCalculated.Apply(analysisReading,manualCalculated.ToDictionary(m=>m.Key,m=>m.Value));
         if(HasProject&&string.IsNullOrEmpty(EffectiveElectricalMeter))Measurement.HideElectricalCard(Current.payload);
         else Current.payload["_status_electrical_enabled"]=ElectricalEnabled?1:0;
@@ -724,7 +815,7 @@ public sealed class Station : Notify, IDisposable {
             var batch=pending.Take(100).ToList();
             // Anturiroolit mukana: pilvi näyttää saman roolin verkkokäyttöliittymässä
             // heti, kun rooli vaihtuu tässä ohjelmassa.
-            var probeRoles=Measurement.ProbeRoleReports(Rows.Select(r=>r.Input(DateTimeOffset.UtcNow)));
+            var probeRoles=Measurement.ProbeRoleReports(Rows.Select(r=>r.Input(DateTimeOffset.UtcNow)),SlotKeys());
             // Näytteet lähetetään omaan projektiinsa: jokainen näyte tietää
             // mihin projektiin se kuului tallennushetkellä. Näin offline-
             // jonosta synkkitty näyte osuu oikeaan projektiin.
@@ -944,7 +1035,7 @@ public sealed class Station : Notify, IDisposable {
             if(current!=null&&current.CompressorModelId==configuration.CompressorModelId) {
                 var compressor=current.Compressor;compressor.Refrigerant=configuration.Fluid;configuration.Compressor=compressor;
             } else await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;lastProjectSync=DateTimeOffset.UtcNow;projectError="";Refresh();
+            SelectedProjectConfiguration=configuration;lastProjectSync=DateTimeOffset.UtcNow;projectError="";SyncSlotRows();Refresh();
         } catch(Exception e) {
             // Verkkohäiriö ei pysäytä mittausta: vanhat asetukset pysyvät voimassa.
             projectError=e.Message;
@@ -1036,7 +1127,7 @@ public sealed class Station : Notify, IDisposable {
             if(!HasUser||ChosenMeasurement?.Id!=id)return;
             var configuration=ProjectConfiguration.Parse(rows[0]);
             await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;ApplyMeterDraft(configuration);sampleCadence.Reset();Refresh();
+            SelectedProjectConfiguration=configuration;ApplyMeterDraft(configuration);sampleCadence.Reset();SyncSlotRows();Refresh();
         }catch(Exception e){OpenMeasurementStatus="Projektin asetuksia ei voitu lukea: "+e.Message;Message=OpenMeasurementStatus;Refresh();}
     }
 
@@ -1121,4 +1212,25 @@ public sealed class Station : Notify, IDisposable {
         Settings.Compressor=c;Settings.Fluid=c.Refrigerant;Save();Refresh();Message="Kompressorin tiedot tuotiin. Tarkista valmistajan mittausalue ja yksiköt.";
     }
     public void Dispose() {life.Cancel();timer.Stop();scan?.Cancel();shellyScan?.Cancel();udp?.Dispose();testo.Dispose();shellyClient.Dispose();cloud.Dispose();updateClient.Dispose();life.Dispose();}
+}
+/// <summary>Anturikanava valikossa: tunnus ja näyttönimi.</summary>
+public sealed record SlotChannelOption(string Id,string Label);
+/// <summary>
+/// Mittauspaikka ja siihen valittu anturikanava.
+///
+/// Valinta tallennetaan heti sidontatiedostoon, joten se säilyy
+/// uudelleenkäynnistyksessä ja sama kanava löytää oman paikkansa.
+/// </summary>
+public sealed class SlotRow : Notify {
+    private string selected="";
+    public SetupSlot Slot {get;}
+    public string Id=>Slot.Id;
+    public string Label=>Slot.Label;
+    public string Key=>Slot.Key;
+    public string Unit=>MeasurementSetup.UnitFor(Slot.Position);
+    public IReadOnlyList<SlotChannelOption> Options {get;}
+    /// <summary>Kutsutaan, kun käyttäjä valitsee kanavan.</summary>
+    public Action<SlotRow,string?>? BindingChanged;
+    public string SelectedChannelId {get=>selected;set{if(Set(ref selected,value??""))BindingChanged?.Invoke(this,value);}}
+    public SlotRow(SetupSlot slot,IReadOnlyList<SlotChannelOption> options){Slot=slot;Options=options;}
 }

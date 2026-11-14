@@ -21,6 +21,13 @@ public sealed class CircuitView : FrameworkElement {
     private static void OnShowHydronicChanged(DependencyObject d,DependencyPropertyChangedEventArgs e){if(d is CircuitView view)view.UpdateContentHeight();}
     private void UpdateContentHeight(){
         if(FillView) { if(!double.IsNaN(Height))Height=double.NaN; return; }
+        // Webin tallentaman sijoittelun korkeus tulee suoraan kaaviosta, joten
+        // mittakaava on sama kuin webissä.
+        if(Project?.Layout is {} layout && layout.Width>0 && layout.Height>0) {
+            var layoutHeight=layout.Height*(ActualWidth/layout.Width);
+            if(double.IsNaN(Height)||Math.Abs(Height-layoutHeight)>0.5)Height=layoutHeight;
+            return;
+        }
         var scene=BuildScene();var total=scene.MaxX-scene.MinX;
         if(total<=0||ActualWidth<=0)return;
         // Kaavio skaalataan leveydelle kuten verkkosovelluksessa: korkeus
@@ -135,7 +142,11 @@ public sealed class CircuitView : FrameworkElement {
         return new Scene(document,evapX,compX,condX,width,pipeY,bottomY,anchored,contentHeight,minX,maxX,baseHeight);
     }
     protected override void OnRender(DrawingContext dc) {
-        base.OnRender(dc);var scene=BuildScene();var document=scene.Document;
+        base.OnRender(dc);
+        // Webin tallentama sijoittelu piirtää saman kaavion kuin webissä.
+        // Ilman sitä käytetään vanhaa yhden silmukan piirustusta.
+        if(Project?.Layout is {} layout){RenderLayout(dc,layout);return;}
+        var scene=BuildScene();var document=scene.Document;
         var evap=document.First(n=>n.Kind=="evaporator");var comp=document.First(n=>n.Kind=="compressor");var cond=document.First(n=>n.Kind=="condenser");
         var suction=document.Where(n=>n.Leg=="suction"&&n.Kind!="compressor").OrderBy(n=>n.Order).ThenBy(n=>n.Id).ToList();var liquid=document.Where(n=>n.Leg=="liquid").OrderBy(n=>n.Order).ThenBy(n=>n.Id).ToList();
         var evapX=scene.EvapX;var compX=scene.CompX;var condX=scene.CondX;var pipeY=scene.PipeY;var bottomY=scene.BottomY;var width=scene.Width;
@@ -186,6 +197,67 @@ public sealed class CircuitView : FrameworkElement {
         // Vihje: kaikki puuttuvat arvot voi täydentää käsin.
         Text(dc,"Puuttuvat arvot (ei mitattu) voi syöttää käsin: MITTAUS → Käsinarvot"+(ManualRoles?.Length>0?"   ·   käsinarvot merkitty *":""),width/2,footer-18,10,Muted);
         Text(dc,Fluid+" · bar(g) / °C"+(ManualRoles?.Length>0?" · * käsinarvo":""),width/2,21,11,Muted,false,true);dc.Pop();dc.Pop();
+    }
+    /// <summary>
+    /// Piirtää webin tallentaman kaavion sijainnin mukaan.
+    ///
+    /// Symbolit, putket ja mittarit ovat samoissa koordinaateissa kuin
+    /// webissä, joten kaavio näyttää molemmilla alustoilla samalta. Putkien
+    /// värit ovat samat kuin yhden silmukan kaaviossa.
+    /// </summary>
+    private void RenderLayout(DrawingContext dc,PortableLayout layout) {
+        dc.DrawRectangle(Background,null,new Rect(0,0,ActualWidth,ActualHeight));
+        var width=layout.Width<=0?1:layout.Width;var height=layout.Height<=0?1:layout.Height;
+        var scale=FillView?Math.Min(ActualWidth/width,ActualHeight/height):ActualWidth/width;
+        if(!double.IsFinite(scale)||scale<=0)return;
+        var tx=(ActualWidth-width*scale)/2;var ty=(ActualHeight-height*scale)/2;
+        renderScale=scale;renderTx=tx;renderTy=ty;
+        dc.PushTransform(new TranslateTransform(tx,ty));dc.PushTransform(new ScaleTransform(scale,scale));
+        foreach(var segment in layout.Segments)Segment(dc,segment.X1,segment.Y1,segment.X2,segment.Y2,Tone(segment.Tone),2);
+        foreach(var symbol in layout.Symbols) {
+            var node=new CircuitNode(symbol.Id,symbol.Kind,"suction",0,symbol.Variant);
+            dc.PushTransform(new TranslateTransform(symbol.X,symbol.Y));
+            Symbol(dc,node);
+            dc.Pop();
+            var caption=Caption(symbol);
+            var (w,h)=PortableLayout.SymbolSize(symbol.Kind);
+            if(caption!=""&&w>0)Text(dc,caption,symbol.X+w/2,symbol.Y+h+15,10,Muted);
+        }
+        foreach(var instrument in layout.Instruments)Instrument(dc,instrument);
+        // Tallennuksen tila näkyy kaaviossa kuten yhden silmukan kaaviossa.
+        var badgeLabel=RecordingActive?"TALLENNUS ●":"EI TALLENNETA";
+        dc.DrawRectangle(Surface,new Pen(Line,.8),new(28,8,144,26));
+        TextAt(dc,badgeLabel,100,21,11,RecordingActive?Recording:Faint,"middle",true);
+        // Otsikko on sama kuin yhden silmukan kaaviossa.
+        Text(dc,Fluid+" · bar(g) / °C",width/2,21,11,Muted,false,true);
+        dc.Pop();dc.Pop();
+    }
+    /// <summary>Putken väri tonin mukaan (sama jako kuin webissä).</summary>
+    private static Brush Tone(string tone)=>tone switch {
+        "low"=>Low,"high"=>High,"liquid"=>Liquid,"secondary"=>Secondary,_=>Line};
+    /// <summary>Symbolin nimi. Keskuskoneikossa järjestysnumero näkyy nimen perässä.</summary>
+    private static string Caption(LayoutSymbol symbol) {
+        var label=symbol.Kind switch {
+            "compressor"=>"Kompressori","evaporator"=>"Höyrystin","condenser"=>"Lauhdutin",
+            "expansion_valve"=>symbol.Variant=="eev"?"EEV":"TXV","receiver"=>"Nestesäiliö",
+            "filter_drier"=>"Kuivain","solenoid"=>"Magneettiventtiili","suction_filter"=>"Imusuodatin",_=>""};
+        if(label=="")return "";
+        var digits=new string(symbol.Id.Where(char.IsDigit).ToArray());
+        return digits.Length>0?label+" "+digits:label;
+    }
+    /// <summary>
+    /// Mittarin arvolaatikko: käyttäjän antama paikan nimi tai mittausavain
+    /// sekä mitattu arvo.
+    /// </summary>
+    private void Instrument(DrawingContext dc,LayoutInstrument instrument) {
+        var value=V(instrument.MetricKey);
+        var slot=Project?.Setup.Slots.FirstOrDefault(s=>s.Key==instrument.MetricKey);
+        var label=slot?.Label??MeasurementProfiles.PointLabels.GetValueOrDefault(instrument.MetricKey,instrument.MetricKey);
+        var unit=instrument.Kind=="pressure"?"bar(g)":"°C";
+        const double w=110,h=36;
+        dc.DrawRectangle(Surface,new Pen(Tone(instrument.Tone),1),new(instrument.X-w/2,instrument.Y-h/2,w,h));
+        Text(dc,label.ToUpper(),instrument.X,instrument.Y-9,9.5,Muted);
+        Text(dc,value==null?"ei mitattu":F(value,2)+" "+unit,instrument.X,instrument.Y+7,value==null?10:13,value==null?Faint:Ink,true);
     }
     private static void Symbol(DrawingContext dc,CircuitNode n) {
         switch(n.Kind) {

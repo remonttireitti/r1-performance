@@ -104,6 +104,19 @@ public sealed class ProjectConfiguration {
     /// </summary>
     public HydronicOptions Hydronic {get;init;}=HydronicOptions.Default;
     public JsonElement Circuit {get;init;}
+    /// <summary>
+    /// Mittauskokoonpano projektista (web on totuus).
+    ///
+    /// Puuttuva sarake ei kaata projektin lukea: silloin käytetään oletus,
+    /// joka on yksi piiri ilman paikkoja, ja mittausasema käyttää klassista
+    /// roolisidontaa.
+    /// </summary>
+    public MeasurementSetup Setup {get;init;}=MeasurementSetup.Default;
+    /// <summary>
+    /// Siirrettävä kaavion sijoittelu (web tallentaa sen piiridokumenttiin).
+    /// null = tavallinen yhden silmukan piirustus.
+    /// </summary>
+    public PortableLayout? Layout {get;init;}
     public List<CircuitNode> Nodes=>CircuitDocument.Parse(Circuit);
     /// <summary>
     /// Mittauspisteet, joita täydellinen analyysi tarvitsee tässä kokoonpanossa.
@@ -130,9 +143,24 @@ public sealed class ProjectConfiguration {
             list.Add((condAir?"cond_air_in_c":"cond_in_c",condAir?"lauhduttimen ilma sisään":"lauhduttimen neste sisään"));
             list.Add((condAir?"cond_air_out_c":"cond_out_c",condAir?"lauhduttimen ilma ulos":"lauhduttimen neste ulos"));
             list.Add((condAir?"cond_airflow_m3h":"cond_flow",condAir?"lauhduttimen ilmanvirtaus":"lauhduttimen nestevirtaus"));
+            // Monipisteisessä kokoonpanossa sama tehtävä toistuu jokaisella
+            // kompressorilla ja höyrystimellä, joten vaatimukset laajenevat.
+            // Paineavaimet lisätään vain kerran, koska paine on yhteinen.
+            if(Setup.IsMulti)foreach(var slot in Setup.Slots) {
+                if(string.IsNullOrWhiteSpace(slot.Key))continue;
+                if(list.Any(x=>x.Item1==slot.Key))continue;
+                list.Add((slot.Key,slot.Label));
+            }
             return list;
         }
     }
+    /// <summary>
+    /// Onko rooli tässä kokoonpanossa käytössä.
+    ///
+    /// Monipisteisessä kokoonpanossa vanhat roolit (esim. SuctionTemperature)
+    /// ovat yhä kelvollisiä: ne toimivat fallbackina, kun paikalle ei ole
+    /// sidontaa.
+    /// </summary>
     public bool IsRelevantRole(string role) {
         var evapAir=EquipmentSides.IsAir(EvapSide);var condAir=EquipmentSides.IsAir(CondSide);
         if(role=="ElectricalPower"&&!ElectricalEnabled)return false;
@@ -169,7 +197,12 @@ public sealed class ProjectConfiguration {
         var manualPoints=new Dictionary<string,double>();
         if(row.TryGetProperty("manual_points",out var points)&&points.ValueKind==JsonValueKind.Object)foreach(var point in points.EnumerateObject())if(point.Value.ValueKind==JsonValueKind.Number&&point.Value.TryGetDouble(out var number)&&double.IsFinite(number))manualPoints[point.Name]=number;
         var hydronic=row.TryGetProperty("hydronic",out var hydronicRow)?HydronicAnchored.ParseOptions(hydronicRow):HydronicOptions.Default;
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,HighPressureMeasured=highPressure,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=row.TryGetProperty("circuit",out var circuit)?circuit.Clone():default};
+        // Mittauskokoonpano ja kaavion sijoittelu luetaan projektista. Puuttuva
+        // sarake ei saa kaata projektin lukea, joten ne jätetään oletukseen.
+        var setup=MeasurementSetup.Parse(row.TryGetProperty("measurement_setup",out var setupRow)?setupRow:null);
+        var circuit=row.TryGetProperty("circuit",out var circuitRow)?circuitRow:default;
+        var layout=PortableLayout.Parse(circuit);
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,HighPressureMeasured=highPressure,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {

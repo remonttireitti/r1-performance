@@ -159,7 +159,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.39";
+    public const string AppVersion="1.0.40";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -213,12 +213,18 @@ public sealed class Measurement {
     /// Anturit, joiden rooli on mitattu ja jolla on mittausavain.
     /// Yhdelle anturille (malli + sarja) raportoidaan yksi rooli: sama
     /// anturi muistaa roolinsa myös pilvessä.
-    public static List<ProbeRoleReport> ProbeRoleReports(IEnumerable<Input> input) {
+    ///
+    /// Monipisteisessä kokoonpanossa anturin "rooli" on paikan mittausavain
+    /// (esim. t_suction_2_c), jotta web osaa sitoa arvon omaan paikkaan.
+    public static List<ProbeRoleReport> ProbeRoleReports(IEnumerable<Input> input,IReadOnlyDictionary<string,string>? slotKeys=null) {
         var reports=new List<ProbeRoleReport>();
         var seen=new HashSet<string>();
         foreach(var i in input) {
-            if(i.Role=="None")continue;
-            var key=RolePayloadKey(i.Role);
+            string? key=null;
+            // Paikkaan sidottu kanava raportoidaan paikan avaimella, muuten
+            // klassisella rooliavaimella.
+            if(slotKeys!=null&&slotKeys.TryGetValue(SlotStore.ChannelId(i.Channel),out var slotKey))key=slotKey;
+            else if(i.Role!="None")key=RolePayloadKey(i.Role);
             if(key==null)continue;
             if(!seen.Add(i.Channel.Model+"|"+i.Channel.Serial))continue;
             reports.Add(new ProbeRoleReport(i.Channel.Model,i.Channel.Serial,key));
@@ -269,7 +275,15 @@ public sealed class Measurement {
         payload["_status_electrical_connected"]=0;
         foreach(var key in payload.Keys.Where(k=>k.StartsWith("electrical_",StringComparison.Ordinal)||k is "_status_electrical_phase_estimate" or "_status_electrical_source").ToList()) payload.Remove(key);
     }
-    public Reading Build(string hardwareId, IEnumerable<Input> input, PowerData? power, bool threePhase, string fluid, Compressor compressor, DateTimeOffset now, out string hint, bool highPressureMeasured=true, bool heatingMode=false, string? electricalMeter=null) {
+    /// <summary>
+    /// Rakentaa mittauspaketin.
+    ///
+    /// Monipisteisen kokoonpanon paikkojen arvot lisätään omalla
+    /// mittausavaimellaan (esim. t_suction_2_c), jotta web osaa sitoa ne
+    /// omaan paikkaan. Paikan arvo on aina klassisen rooliarvon päällä,
+    /// koska kokoonpano on webin totuus.
+    /// </summary>
+    public Reading Build(string hardwareId, IEnumerable<Input> input, PowerData? power, bool threePhase, string fluid, Compressor compressor, DateTimeOffset now, out string hint, bool highPressureMeasured=true, bool heatingMode=false, string? electricalMeter=null, IEnumerable<(SetupSlot Slot,double Value)>? slotValues=null) {
         var list=input.ToList();var values=new Dictionary<string,double?>();
         foreach(var i in list.Where(x=>x.Fresh && x.Role!="None" && x.Channel.Value!=null)) values[i.Role]=i.Channel.Value;
         foreach(var i in list.Where(x=>x.Fresh && x.DuctAreaM2 is >0 && x.Channel.Value!=null)) {
@@ -277,6 +291,13 @@ public sealed class Measurement {
             if(i.Role=="CondAirVelocity") values["CondAirVolumeFlow"]=i.Channel.Value*i.DuctAreaM2*3600;
         }
         var payload=Fields.ToDictionary(x=>x.Value,x=>values.GetValueOrDefault(x.Key));
+        // Monipisteisen kokoonpanon paikkojen arvot lähtevät omilla avaimillaan.
+        // Kenttärajaa ei ylitetä, joten liika paikka jätetään pois.
+        if(slotValues!=null)foreach(var (slot,value) in slotValues) {
+            if(string.IsNullOrWhiteSpace(slot.Key)||!double.IsFinite(value))continue;
+            if(payload.Count>=MaxPayloadFields)break;
+            payload[slot.Key]=value;
+        }
         // Käsisyötetty sähköteho on jo kokonaisteho: sitä ei kerrota kolmella.
         // Käsinarvo tulee joko käyttäjältä sovelluksesta tai projektista.
         var manualPower=list.Where(x=>x.Fresh&&x.Role=="ElectricalPower"&&(x.Channel.Serial.StartsWith("MANUAL-",StringComparison.Ordinal)||x.Channel.Serial.StartsWith("PROJEKTI-",StringComparison.Ordinal))).Select(x=>x.Channel.Value).FirstOrDefault();

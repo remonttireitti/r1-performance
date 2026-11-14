@@ -746,6 +746,121 @@ Test("Latausosoite yhdistetään perusosoitteeseen",()=>{
     Assert(AppUpdateClient.ResolveDownloadUrl("https://bestcool.eu","https://muu/x.zip")=="https://muu/x.zip","absoluuttinen osoite");
     Assert(AppUpdateClient.ResolveDownloadUrl("https://bestcool.eu","")=="","tyhjä osoite");
 });
+// Monipisteinen kokoonpano: mittauspaikat, mittausavaimet ja paikkasidonta.
+Test("measurement_setup: yksipiirinen kokoonpano lukee paikat ja avaimet",()=>{
+    using var json=JsonDocument.Parse("{\"version\":1,\"mode\":\"single\",\"compressors\":1,\"evaporators\":1,\"slots\":[{\"id\":\"suction_line_1\",\"position\":\"suction_line\",\"index\":1,\"label\":\"Imuputki\"},{\"id\":\"discharge_line_1\",\"position\":\"discharge_line\",\"index\":1,\"label\":\"Kuumakaasu\"}],\"units\":[]}");
+    var setup=MeasurementSetup.Parse(json.RootElement);
+    Assert(setup.Mode=="single","tila");
+    Assert(!setup.IsMulti,"yksipiiri ei ole monipisteinen");
+    Assert(setup.Slots.Count==2,"paikat");
+    Assert(setup.Slots[0].Key=="t_suction_c","imuputken avain");
+    Assert(setup.Slots[1].Key=="t_discharge_c","kuumakaasun avain");
+});
+Test("measurement_setup: rack-kokoonpano on monipisteinen ja avaimet instanssikohtaisia",()=>{
+    using var json=JsonDocument.Parse("{\"version\":1,\"mode\":\"rack\",\"compressors\":2,\"evaporators\":2,\"slots\":[{\"id\":\"suction_line_2\",\"position\":\"suction_line\",\"index\":2,\"label\":\"Höyrystin 2 imu\"},{\"id\":\"discharge_line_2\",\"position\":\"discharge_line\",\"index\":2,\"label\":\"Kompressori 2 kuumakaasu\"},{\"id\":\"evap_outlet_1\",\"position\":\"evap_outlet\",\"index\":1,\"label\":\"Höyrystin 1 ulostulo\"}],\"units\":[{\"index\":1,\"kind\":\"compressor\",\"modelId\":\"m1\",\"isEstimate\":false,\"estimateNote\":null}]}");
+    var setup=MeasurementSetup.Parse(json.RootElement);
+    Assert(setup.IsMulti,"rack on monipisteinen");
+    Assert(setup.Compressors==2&&setup.Evaporators==2,"määrät");
+    Assert(setup.Slots.Count==3,"paikat");
+    Assert(setup.Slots[0].Key=="t_suction_2_c","toinen imuputki");
+    Assert(setup.Slots[1].Key=="t_discharge_2_c","toinen kuumakaasu");
+    Assert(setup.Slots[2].Key=="evap_outlet_1_c","ulostuloputki");
+    Assert(setup.Units.Count==1&&setup.Units[0].ModelId=="m1","piirin laite");
+});
+Test("measurement_setup: puuttuva sarake ei kaada projektin lukea",()=>{
+    using var json=JsonDocument.Parse("{\"id\":\"p\",\"refrigerant\":\"R32\"}");
+    var project=ProjectConfiguration.Parse(json.RootElement);
+    Assert(project.Setup.Mode=="single","oletus");
+    Assert(project.Setup.Slots.Count==0,"ei paikkoja");
+    Assert(!project.Setup.IsMulti,"ei monipisteinen");
+    Assert(project.Layout==null,"ei sijoittelua");
+});
+Test("measurement_setup: tyhjä tai tuntematon arvo ei kaada",()=>{
+    using var empty=JsonDocument.Parse("{\"measurement_setup\":{}}");
+    var setup=MeasurementSetup.Parse(empty.RootElement.GetProperty("measurement_setup"));
+    Assert(setup.Slots.Count==0&&!setup.IsMulti,"tyhjä oletukseen");
+    using var broken=JsonDocument.Parse("{\"measurement_setup\":{\"mode\":\"rack\",\"compressors\":\"x\",\"slots\":[{\"position\":\"tuntematon\",\"index\":\"y\"},null,5]}}");
+    var parsed=MeasurementSetup.Parse(broken.RootElement.GetProperty("measurement_setup"));
+    Assert(parsed.IsMulti,"rack tunnetaan");
+    Assert(parsed.Compressors==1&&parsed.Evaporators==1,"virheellinen määrä");
+    Assert(parsed.Slots.All(s=>s.Key.Length>0),"paikoilla on mittausavain");
+});
+Test("Mittausavainten nimet täsmäävät sopimukseen (web ja Android)",()=>{
+    Assert(MeasurementSetup.KeyFor("pressure_low",1)=="p_low_barg","matalapaine");
+    Assert(MeasurementSetup.KeyFor("pressure_high",1)=="p_high_barg","korkeapaine");
+    Assert(MeasurementSetup.KeyFor("suction_header",1)=="t_suction_header_c","yhteinen imuputki");
+    Assert(MeasurementSetup.KeyFor("suction_line",1)=="t_suction_c","ensimmäinen imuputki");
+    Assert(MeasurementSetup.KeyFor("suction_line",2)=="t_suction_2_c","toinen imuputki");
+    Assert(MeasurementSetup.KeyFor("discharge_line",1)=="t_discharge_c","ensimmäinen kuumakaasu");
+    Assert(MeasurementSetup.KeyFor("discharge_line",3)=="t_discharge_3_c","kolmas kuumakaasu");
+    Assert(MeasurementSetup.KeyFor("liquid_line",1)=="t_liquid_c","nestelinja");
+    Assert(MeasurementSetup.KeyFor("evap_outlet",1)=="evap_outlet_1_c","ulostuloputki");
+    Assert(MeasurementSetup.KeyFor("evap_outlet",2)=="evap_outlet_2_c","toinen ulostuloputki");
+    Assert(MeasurementSetup.KeyFor("evap_coil",1)=="evap_coil_c","höyrystimen kenno");
+    Assert(MeasurementSetup.KeyFor("evap_coil",2)=="evap_coil_2_c","toinen höyrystimen kenno");
+    Assert(MeasurementSetup.KeyFor("cond_coil",1)=="cond_coil_c","lauhduttimen kenno");
+    Assert(MeasurementSetup.KeyFor("cond_coil",2)=="cond_coil_2_c","toinen lauhduttimen kenno");
+    Assert(MeasurementSetup.KeyFor("evap_in",1)=="evap_in_c","höyrystin sisään");
+    Assert(MeasurementSetup.KeyFor("evap_out",1)=="evap_out_c","höyrystin ulos");
+});
+Test("Paikkasidonta: sidonta, purku ja säilyminen levyllä",()=>{
+    var path=Path.Combine(Path.GetTempPath(),"r1-slots-"+Guid.NewGuid()+".json");
+    try {
+        var channel=new Channel("45948031","T115i","Temperature","",Kind.Temperature,21.5,"°C");
+        var store=new SlotStore(path);
+        store.Bind("suction_line_2",channel);
+        Assert(store.TryGet("suction_line_2",out var bound)&&bound!=null,"sidonta löytyy");
+        Assert(bound!.Serial=="45948031"&&bound.Model=="T115i"&&bound.Name=="Temperature","kanavan tunnus");
+        // Sidonta säilyy uudelleenkäynnistyksessä.
+        store=new SlotStore(path);
+        Assert(store.TryGet("suction_line_2",out var reloaded)&&reloaded!=null&&reloaded.Serial=="45948031","luetaan levyltä");
+        store.Unbind("suction_line_2");
+        Assert(!store.TryGet("suction_line_2",out _),"sidonta purettu");
+        store=new SlotStore(path);
+        Assert(!store.TryGet("suction_line_2",out _),"purku tallentui");
+    } finally {if(File.Exists(path))File.Delete(path);}
+});
+Test("Sidotun paikan arvo lähtee omalla mittausavaimellaan",()=>{
+    var slot=new SetupSlot("suction_line_2","suction_line",2,"Höyrystin 2 imu","t_suction_2_c");
+    var reading=engine.Build("PC-T",Array.Empty<Input>(),null,true,"R410A",new(),time,out _,slotValues:new[]{(slot,18.5)});
+    Near(reading.payload["t_suction_2_c"],18.5);
+    Assert(reading.payload.Count<=Measurement.MaxPayloadFields,"kenttäraja");
+});
+Test("Monipisteessä anturin rooli on paikan mittausavain",()=>{
+    var temp=data.Channels.First(x=>x.Model=="T405i"&&x.Kind==Kind.Temperature);
+    var keys=new Dictionary<string,string>{{SlotStore.ChannelId(temp),"t_suction_2_c"}};
+    var reports=Measurement.ProbeRoleReports(new[]{new Input(temp,"None",true)},keys);
+    Assert(reports.Count==1&&reports[0].role=="t_suction_2_c","paikan mittausavain");
+    Assert(Measurement.ProbeRoleReports(new[]{new Input(temp,"DischargeTemperature",true)}).Single().role=="t_discharge_c","ilman sidontaa klassinen rooli");
+});
+Test("Monipisteisessä kokoonpanossa vaatimukset laajenevat per instanssi",()=>{
+    using var json=JsonDocument.Parse("{\"measurement_setup\":{\"mode\":\"rack\",\"compressors\":2,\"evaporators\":2,\"slots\":[{\"position\":\"suction_line\",\"index\":2,\"label\":\"Höyrystin 2 imu\"},{\"position\":\"discharge_line\",\"index\":2,\"label\":\"Kompressori 2 kuumakaasu\"}]}}");
+    var project=ProjectConfiguration.Parse(json.RootElement);
+    var keys=project.RequiredMeasurements.Select(r=>r.Key).ToList();
+    Assert(keys.Contains("t_suction_2_c"),"toinen imuputki");
+    Assert(keys.Contains("t_discharge_2_c"),"toinen kuumakaasu");
+    Assert(keys.Count(k=>k=="p_low_barg")==1,"paine vain kerran");
+});
+Test("Siirrettävä kaavio luetaan piiridokumentista",()=>{
+    using var json=JsonDocument.Parse("{\"layout\":{\"width\":900,\"height\":800,\"symbols\":[{\"id\":\"comp-1\",\"kind\":\"compressor\",\"variant\":null,\"x\":40,\"y\":190},{\"id\":\"evap-1\",\"kind\":\"evaporator\",\"x\":40,\"y\":404}],\"segments\":[{\"x1\":112,\"y1\":226,\"x2\":112,\"y2\":152,\"tone\":\"high\",\"side\":null}],\"instruments\":[{\"id\":\"p-low\",\"kind\":\"pressure\",\"metricKey\":\"p_low_barg\",\"x\":210,\"y\":78,\"tone\":\"low\"}]}}");
+    var layout=PortableLayout.Parse(json.RootElement);
+    Assert(layout!=null,"sijoittelu luettu");
+    Assert(layout!.Width==900&&layout.Height==800,"mitat");
+    Assert(layout.Symbols.Count==2&&layout.Symbols[0].Kind=="compressor","symbolit");
+    Assert(layout.Segments.Count==1&&layout.Segments[0].Tone=="high","putki");
+    Assert(layout.Instruments.Count==1&&layout.Instruments[0].MetricKey=="p_low_barg","mittari");
+    using var projectJson=JsonDocument.Parse("{\"circuit\":{\"version\":1,\"nodes\":[{\"id\":\"c1\",\"kind\":\"compressor\",\"leg\":\"suction\",\"order\":50}],\"layout\":{\"width\":900,\"height\":800,\"symbols\":[{\"id\":\"comp-1\",\"kind\":\"compressor\",\"x\":40,\"y\":190}]}}}");
+    var project=ProjectConfiguration.Parse(projectJson.RootElement);
+    Assert(project.Layout!=null&&project.Layout!.Symbols.Count==1,"projekti lukee sijainnin");
+});
+Test("Sijoittelu puuttuu tai on virheellinen: kaavio ei kaatu",()=>{
+    using var missing=JsonDocument.Parse("{\"nodes\":[]}");
+    Assert(PortableLayout.Parse(missing.RootElement)==null,"puuttuva sijoittelu");
+    using var broken=JsonDocument.Parse("{\"layout\":{\"width\":\"x\",\"symbols\":[{\"kind\":\"tuntematon\"},null]}}");
+    Assert(PortableLayout.Parse(broken.RootElement)==null,"virheellinen sijoittelu");
+    using var empty=JsonDocument.Parse("{\"layout\":{\"width\":100,\"height\":100,\"symbols\":[]}}");
+    Assert(PortableLayout.Parse(empty.RootElement)==null,"ilman symboleja");
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);
