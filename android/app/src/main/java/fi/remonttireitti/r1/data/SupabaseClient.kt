@@ -498,7 +498,8 @@ class SupabaseClient(
                     path = "/rest/v1/r1_projects" +
                         "?select=id,company_id,customer_id,device_id,name,site_label,equipment_type," +
                         "refrigerant,evap_side_type,cond_side_type,electrical_enabled,electrical_meter," +
-                        "electrical_meter_host,compressor_model_id,high_pressure_measured,status,updated_at" +
+                        "electrical_meter_host,supply_phase,compressor_model_id,high_pressure_measured," +
+                        "status,updated_at" +
                         "&status=eq.active&order=updated_at.desc",
                     headers = authHeaders(accessToken),
                 )
@@ -514,7 +515,7 @@ class SupabaseClient(
         }
 
     /**
-     * Tallentaa projektin sähkömittarin ja sen osoitteen.
+     * Tallentaa projektin sähköasetukset.
      *
      * Mittarin valinta ja Shellyn IP-osoite kirjoitetaan mittausprojektiin,
      * jotta verkkokäyttöliittymä näyttää saman mittarin kaikissa sovelluksissa.
@@ -531,15 +532,48 @@ class SupabaseClient(
         projectId: String,
         meter: String?,
         host: String?,
+    ): Result<Unit> = updateProject(accessToken, projectId, mapOf(
+        "electrical_meter" to meter,
+        "electrical_meter_host" to host,
+    ))
+
+    /**
+     * Tallentaa projektin kylmäaineen.
+     *
+     * Kylmäaine valitaan R1-sovelluksessa, mutta se tallennetaan projektiin,
+     * jotta verkkokäyttöliittymä näyttää saman kylmäaineen.
+     *
+     * @param accessToken käyttäjän access token
+     * @param projectId projektin tunnus
+     * @param refrigerant kylmäaineen tunnus, esimerkiksi `R410A`
+     */
+    suspend fun saveRefrigerant(
+        accessToken: String,
+        projectId: String,
+        refrigerant: String,
+    ): Result<Unit> = updateProject(accessToken, projectId, mapOf("refrigerant" to refrigerant))
+
+    /**
+     * Päivittää projektin kentät.
+     *
+     * @param accessToken käyttäjän access token
+     * @param projectId projektin tunnus
+     * @param fields päivitettävät kentät (null tyhjentää kentän)
+     */
+    suspend fun updateProject(
+        accessToken: String,
+        projectId: String,
+        fields: Map<String, String?>,
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val body = buildString {
                     append("{")
-                    append("\"electrical_meter\":")
-                    append(meter?.let { "\"$it\"" } ?: "null")
-                    append(",\"electrical_meter_host\":")
-                    append(host?.let { "\"$it\"" } ?: "null")
+                    fields.entries.forEachIndexed { index, (key, value) ->
+                        if (index > 0) append(",")
+                        append("\"$key\":")
+                        append(value?.let { "\"$it\"" } ?: "null")
+                    }
                     append("}")
                 }
                 val response = request(
@@ -549,7 +583,7 @@ class SupabaseClient(
                     body = body,
                 )
                 if (response.code !in 200..299) {
-                    throw SupabaseException("Sähkömittarin tallennus epäonnistui", response.code)
+                    throw SupabaseException("Asetusten tallennus epäonnistui", response.code)
                 }
             }
         }

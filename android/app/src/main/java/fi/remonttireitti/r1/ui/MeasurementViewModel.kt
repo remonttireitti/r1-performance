@@ -191,6 +191,9 @@ data class AppState(
     /** Sähköasetusten viimeisin tulos (virhe tai onnistuminen). */
     val electricalMessage: String? = null,
 
+    /** Projektiasetusten viimeisin tulos (virhe tai onnistuminen). */
+    val projectMessage: String? = null,
+
     /**
      * Mitataanko lämmitystoimintoa.
      *
@@ -777,6 +780,13 @@ class MeasurementViewModel(
         if (project?.supportsHeatingMode() != true) setHeatingMode(false)
         val measured = project?.measuresHighPressure() ?: true
         engine.setHighPressureMeasured(measured)
+        // Syöttövaihe tulee verkkokäyttöliittymästä: kaikki sovellukset
+        // käyttävät samaa vaihetta, joten sitä ei valita tabletilla.
+        val phase = SupplyPhase.fromProjectCode(project?.supplyPhase)
+        if (phase != _state.value.supplyPhase) {
+            engine.setSupplyPhase(phase)
+            _state.value = _state.value.copy(supplyPhase = phase)
+        }
         // Kompressori tulee projektista: valinta on tehty verkkokäyttöliittymässä.
         val compressor = project?.compressorModelId?.let { _state.value.compressors[it] }
         engine.setCompressor(compressor)
@@ -1003,10 +1013,64 @@ class MeasurementViewModel(
         applyLiveData()
     }
 
-    /** Asettaa kylmäaineen. */
+    /**
+     * Asettaa kylmäaineen.
+     *
+     * Kylmäaine valitaan R1-sovelluksessa. Valinta tulee tallentaa
+     * erikseen ([saveRefrigerant]), jotta käyttäjä näkee, mitä projektille
+     * on kirjoitettu.
+     *
+     * @param value kylmäaineen tunnus, esimerkiksi `R410A`
+     */
     fun setRefrigerant(value: String) {
         engine.setRefrigerant(value)
         _state.value = _state.value.copy(refrigerant = value)
+    }
+
+    /**
+     * Tallentaa kylmäaineen mittausprojektiin.
+     *
+     * Projekti on kylmäaineen omistaja: kun valinta tallennetaan, muut
+     * sovellukset ja verkkokäyttöliittymä näyttävät saman kylmäaineen.
+     */
+    fun saveRefrigerant() {
+        val value = _state.value.refrigerant
+        saveProjectField("refrigerant", value, "Kylmäaine tallennettu projektiin.")
+    }
+
+    /**
+     * Tallentaa yhden projektikentän.
+     *
+     * @param key kentän nimi
+     * @param value arvo
+     * @param successMessage onnistumisviesti
+     */
+    private fun saveProjectField(key: String, value: String, successMessage: String) {
+        val projectId = _state.value.projectId
+        if (projectId.isNullOrBlank()) {
+            _state.value = _state.value.copy(
+                projectMessage = "Valitse mittausprojekti ennen tallennusta.",
+            )
+            return
+        }
+        viewModelScope.launch {
+            val token = deviceStore.accessToken() ?: sessionManager.refreshAccessToken()
+            if (token.isNullOrBlank()) {
+                _state.value = _state.value.copy(
+                    projectMessage = "Kirjaudu sisään, jotta asetuksen voi tallentaa.",
+                )
+                return@launch
+            }
+            supabase.updateProject(token, projectId, mapOf(key to value))
+                .onSuccess {
+                    _state.value = _state.value.copy(projectMessage = successMessage)
+                }
+                .onFailure { error ->
+                    _state.value = _state.value.copy(
+                        projectMessage = "Tallennus epäonnistui: ${error.message ?: "tuntematon virhe"}",
+                    )
+                }
+        }
     }
 
     /** Asettaa laitteen tyypin. */
@@ -1015,13 +1079,8 @@ class MeasurementViewModel(
         _state.value = _state.value.copy(deviceType = value)
     }
 
-    /** Asettaa kompressorin sähkösyötön. */
-    fun setSupplyPhase(value: SupplyPhase) {
-        engine.setSupplyPhase(value)
-        _state.value = _state.value.copy(supplyPhase = value)
-    }
-
-    /** Asettaa sähkötehon lähteen. */
+    /**
+     * Asettaa sähkötehon lähteen. */
     fun setElectricalSource(value: ElectricalSource) {
         engine.setElectricalSource(value)
         _state.value = _state.value.copy(electricalSource = value)

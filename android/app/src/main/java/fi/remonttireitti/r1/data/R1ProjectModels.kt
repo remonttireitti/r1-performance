@@ -36,6 +36,14 @@ data class R1Project(
     @SerialName("cond_side_type") val condSideType: String = R1SideType.Water.value,
     @SerialName("electrical_enabled") val electricalEnabled: Boolean = true,
     /**
+     * Sähkön syöttövaihe.
+     *
+     * `single_phase` = kompressori on kytketty yhteen vaiheeseen,
+     * `three_phase` = kolmeen vaiheeseen. Arvo tulee verkkokäyttöliittymästä,
+     * joten kaikki sovellukset käyttävät samaa vaihetta.
+     */
+    @SerialName("supply_phase") val supplyPhase: String? = null,
+    /**
      * Projektin sähkömittari.
      *
      * `esp32` = oma ESP32-mittasalkku, `testo` = Teston pihtiamperimittari,

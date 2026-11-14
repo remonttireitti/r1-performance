@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +57,7 @@ import fi.remonttireitti.r1.measurement.AirFlowDirection
 import fi.remonttireitti.r1.measurement.AirFlowShape
 import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.ElectricalSource
+import fi.remonttireitti.r1.measurement.LogPhAvailability
 import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProjectRequirements
@@ -104,7 +106,7 @@ fun R1AppScreen(
     onChannelRoleChange: (String, ProbeRole) -> Unit,
     onAirDuctChange: (String, AirDuct) -> Unit,
     onRefrigerantChange: (String) -> Unit,
-    onSupplyPhaseChange: (SupplyPhase) -> Unit,
+    onSaveRefrigerant: () -> Unit,
     onElectricalSourceChange: (ElectricalSource) -> Unit,
     onShellyHostChange: (String) -> Unit,
     onShellySubnetChange: (String) -> Unit,
@@ -145,6 +147,18 @@ fun R1AppScreen(
     var tab by rememberSaveable { mutableStateOf(AppTab.Live) }
     var settingsTab by rememberSaveable { mutableStateOf(SettingsTab.Measurement) }
 
+    // Log p - h -kaavio näytetään vasta, kun kaikki sen piirtämiseksi
+    // tarvittavat mittaukset ovat olemassa. Osittainen kaavio olisi
+    // harhaanjohtava.
+    val logPhReady = LogPhAvailability.canDraw(state.effectiveSensors)
+    val tabs = remember(logPhReady) {
+        AppTab.entries.filter { it != AppTab.LogPh || logPhReady }
+    }
+    // Jos kaavio ei ole enää piirrettävissä, siirrytään etusivulle.
+    LaunchedEffect(logPhReady) {
+        if (!logPhReady && tab == AppTab.LogPh) tab = AppTab.Live
+    }
+
     Column(modifier = Modifier.fillMaxSize().background(R1Colors.BgPage)) {
         WebTopBar(
             state = state,
@@ -175,14 +189,10 @@ fun R1AppScreen(
                 AppTab.Assessment -> ScrollablePage {
                     DiagnosticsView(state = state)
                 }
-                // Mittarit ja anturit: sähkömittari, Testo ja anturien roolit.
+                // Laitteet ja anturit: yhteydet, sähkömittari ja anturien
+                // roolit samalla sivulla, jotta mittauksen kannalta olennainen
+                // löytyy yhdestä paikasta.
                 AppTab.Meters -> ScrollablePage {
-                    ProjectPointsPanel(state = state)
-                    MeasurementActions(
-                        state = state,
-                        onStart = onStartMeasurement,
-                        onStop = onStopMeasurement,
-                    )
                     ConnectionPanel(
                         state = state,
                         onTestoHostChange = onTestoHostChange,
@@ -202,8 +212,14 @@ fun R1AppScreen(
                         onChannelRoleChange = onChannelRoleChange,
                         onAirDuctChange = onAirDuctChange,
                     )
+                    ProjectPointsPanel(state = state)
                     // Puuttuvat mittauspisteet täydennetään käsin.
                     ManualSensorPanel(state = state, onManualSensorChange = onManualSensorChange)
+                    MeasurementActions(
+                        state = state,
+                        onStart = onStartMeasurement,
+                        onStop = onStopMeasurement,
+                    )
                 }
                 AppTab.Settings -> ScrollablePage {
                     SettingsTabStrip(selected = settingsTab, onSelect = { settingsTab = it })
@@ -212,7 +228,7 @@ fun R1AppScreen(
                             ConfigPanel(
                                 state = state,
                                 onRefrigerantChange = onRefrigerantChange,
-                                onSupplyPhaseChange = onSupplyPhaseChange,
+                                onSaveRefrigerant = onSaveRefrigerant,
                             )
                         }
                         SettingsTab.Charge -> ChargePanel(
@@ -241,7 +257,7 @@ fun R1AppScreen(
         }
 
         WebStatusStrip(state = state)
-        WebBottomNav(selected = tab, onSelect = { tab = it })
+        WebBottomNav(selected = tab, onSelect = { tab = it }, tabs = tabs)
     }
 }
 
@@ -1229,23 +1245,24 @@ private fun ElectricalPanel(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        // Syöttövaihe tulee verkkokäyttöliittymästä. Mittausmenetelmä
+        // riippuu vaiheesta ja mittarista: kolmevaiheisessa Teston
+        // pihtiamperimittarissa mitataan yksi vaihe ja oletetaan tasapaino.
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            WebPill(state.supplyPhase.label, tone = WebTone.Accent)
+            Text(
+                "Syöttövaihe bc-smartappista",
+                style = MaterialTheme.typography.labelSmall,
+                color = R1Colors.TextMuted,
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
-            when (state.electricalSource) {
-                ElectricalSource.Esp32 ->
-                    "1-vaiheessa mittasalkun vaiheen 1 pätöteho, 3-vaiheessa kolmen vaiheen summa."
-                ElectricalSource.Shelly ->
-                    "Shelly luetaan suoraan lähiverkosta: mittari mittaa kaikki kolme vaihetta erikseen."
-                ElectricalSource.Testo -> if (state.supplyPhase.usesThreeMeters) {
-                    "Testo mittaa yhden vaiheen: kokonaisteho arvioidaan 3 × vaiheen teho " +
-                        "(vaiheet oletetaan tasapainossa, poikkeama enintään 5 %)."
-                } else {
-                    "Testo mittaa koneen vaiheen: 1-vaiheessa mitattu pätöteho on koko koneen teho."
-                }
-                ElectricalSource.Manual -> "Syötä laitteen pätöteho käsin (kW)."
-                ElectricalSource.AirflowEstimate ->
-                    "Sähköteho arvioidaan ilmanvirtauksesta: P = Q / vertailu-COP."
-            },
+            state.supplyPhase.methodLabel(state.electricalSource),
             style = MaterialTheme.typography.bodySmall,
             color = R1Colors.TextMuted,
         )
@@ -1760,15 +1777,13 @@ private fun PressureChart(points: List<Double>) {
 private fun ConfigPanel(
     state: AppState,
     onRefrigerantChange: (String) -> Unit,
-    onSupplyPhaseChange: (SupplyPhase) -> Unit,
+    onSaveRefrigerant: () -> Unit,
 ) {
     var refrigerantExpanded by remember { mutableStateOf(false) }
-    var supplyExpanded by remember { mutableStateOf(false) }
-    var refrigerant by remember { mutableStateOf(state.refrigerant) }
 
     val refrigerants = listOf("R410A", "R32", "R290", "R134a", "R407C")
 
-    PanelCard(title = "Asetukset") {
+    PanelCard(title = "Mittausasetukset") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Kylmäaine", style = MaterialTheme.typography.labelSmall)
@@ -1778,7 +1793,7 @@ private fun ConfigPanel(
                     onExpandedChange = { refrigerantExpanded = it },
                 ) {
                     OutlinedTextField(
-                        value = refrigerant,
+                        value = state.refrigerant,
                         onValueChange = {},
                         readOnly = true,
                         singleLine = true,
@@ -1795,7 +1810,6 @@ private fun ConfigPanel(
                             DropdownMenuItem(
                                 text = { Text(option) },
                                 onClick = {
-                                    refrigerant = option
                                     onRefrigerantChange(option)
                                     refrigerantExpanded = false
                                 },
@@ -1804,76 +1818,88 @@ private fun ConfigPanel(
                     }
                 }
             }
+        }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Kompressorin syöttö", style = MaterialTheme.typography.labelSmall)
-                Spacer(modifier = Modifier.height(4.dp))
-                ExposedDropdownMenuBox(
-                    expanded = supplyExpanded,
-                onExpandedChange = { supplyExpanded = it },
-                ) {
-                    OutlinedTextField(
-                        value = state.supplyPhase.label,
-                        onValueChange = {},
-                        readOnly = true,
-                        singleLine = true,
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = supplyExpanded)
-                        },
-                        modifier = Modifier.fillMaxWidth().menuAnchor(),
-                    )
-                    ExposedDropdownMenu(
-                        expanded = supplyExpanded,
-                        onDismissRequest = { supplyExpanded = false },
-                    ) {
-                        SupplyPhase.entries.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(option.label) },
-                                onClick = {
-                                    onSupplyPhaseChange(option)
-                                    supplyExpanded = false
-                                },
-                            )
-                        }
-                    }
-                }
+        // Kylmäaine tallennetaan mittausprojektiin, jotta verkkokäyttöliittymä
+        // näyttää saman kylmäaineen kaikissa sovelluksissa.
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                onClick = onSaveRefrigerant,
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text("Tallenna kylmäaine")
+            }
+            state.projectMessage?.let { message ->
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = R1Colors.TextMuted,
+                )
             }
         }
+
+        // Syöttövaihe tulee verkkokäyttöliittymästä, joten sitä vain luetaan.
+        Spacer(modifier = Modifier.height(16.dp))
+        Text("Syöttövaihe", style = MaterialTheme.typography.labelSmall)
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            WebPill(state.supplyPhase.label, tone = WebTone.Accent)
+            Text(
+                "Valitaan bc-smartappissa.",
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.TextMuted,
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            state.supplyPhase.methodLabel(state.electricalSource),
+            style = MaterialTheme.typography.bodySmall,
+            color = R1Colors.TextMuted,
+        )
     }
 }
 
-/** Yleinen paneeli kortti. */
+/**
+ * Yleinen paneeli kortti.
+ *
+ * Kortti on samaa tyyliä kuin verkkokäyttöliittymän kortit, jotta
+ * tabletin sivut näyttävät yhtenäiseltä.
+ *
+ * @param title paneelin otsikko
+ * @param modifier sijainti ja koko
+ * @param content paneelin sisältö
+ */
 @Composable
 fun PanelCard(
     title: String,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = R1Colors.BgSurface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, R1Colors.Border),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .width(4.dp)
-                        .height(20.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(R1Colors.Primary),
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = R1Colors.Text,
-                )
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-            content()
+    WebCard(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(20.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(R1Colors.Primary),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = R1Colors.Text,
+            )
         }
+        Spacer(modifier = Modifier.height(14.dp))
+        content()
     }
 }
 

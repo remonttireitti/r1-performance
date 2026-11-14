@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
                     onChannelRoleChange = viewModel::setChannelRole,
                     onAirDuctChange = viewModel::setAirDuct,
                     onRefrigerantChange = viewModel::setRefrigerant,
-                    onSupplyPhaseChange = viewModel::setSupplyPhase,
+                    onSaveRefrigerant = viewModel::saveRefrigerant,
                     onElectricalSourceChange = viewModel::setElectricalSource,
                     onShellyHostChange = viewModel::setShellyHost,
                     onShellySubnetChange = viewModel::setShellySubnet,

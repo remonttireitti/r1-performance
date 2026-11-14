@@ -78,8 +78,8 @@ enum class AppTab(val label: String) {
     /** Arvio ja diagnoosi omana sivunaan. */
     Assessment("ARVIO"),
 
-    /** Mittarit ja anturit omana sivunaan. */
-    Meters("MITTARIT"),
+    /** Laitteet ja anturit omana sivunaan. */
+    Meters("LAITTEET"),
 
     /** Asetukset: mittaus, kylmäaine, raportit ja käyttäjä. */
     Settings("ASETUKSET"),
@@ -95,8 +95,8 @@ enum class SettingsTab(val label: String) {
     /** Mittausasetukset ja laskennan lähteet. */
     Measurement("MITTAUS"),
 
-    /** Kylmäaineen määrä. */
-    Charge("KYLMÄAINE"),
+    /** Kylmäaineen määrä: vaaka, lisäykset ja talteenotot. */
+    Charge("MÄÄRÄ"),
 
     /** Tyhjennys- ja tiiveyskoe. */
     Reports("RAPORTIT"),

@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.cop.LogPhDiagram
 import fi.remonttireitti.r1.cop.RefrigerantProperties
 import fi.remonttireitti.r1.cop.RefrigerantTableLoader
+import fi.remonttireitti.r1.measurement.LogPhAvailability
 import fi.remonttireitti.r1.ui.theme.R1Colors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -119,8 +120,13 @@ fun LogPhPage(state: AppState) {
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 if (curves.isEmpty() || measured.isEmpty()) {
+                    val missing = LogPhAvailability.missing(sensors)
                     Text(
-                        "Kaavio vaatii imu- ja korkeapaineen sekä imu- ja kuumakaasun lämpötilan.",
+                        if (missing.isEmpty()) {
+                            "Kaavio odottaa kylmäaineen ominaisuuksia."
+                        } else {
+                            "Kaavion piirtämiseen tarvitaan: ${missing.joinToString(", ")}."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = R1Colors.TextSubtle,
                     )
