@@ -134,8 +134,12 @@ fun WebTopBar(
             HeaderChip(label = "TESTO", detail = state.testoStatusText, ok = state.testoConnected)
             HeaderChip(
                 label = "SÄHKÖ",
-                detail = if (state.powerConnected) "kytketty" else "ei yhteyttä",
-                ok = state.powerConnected,
+                detail = when {
+                    state.powerConnected -> "mittasalkku"
+                    state.shellyConnected -> "Shelly"
+                    else -> "ei yhteyttä"
+                },
+                ok = state.powerConnected || state.shellyConnected,
             )
             HeaderChip(
                 label = "PILVI",

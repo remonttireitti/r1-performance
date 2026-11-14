@@ -51,6 +51,7 @@ import fi.remonttireitti.r1.measurement.partialUploadHint
 import fi.remonttireitti.r1.measurement.projectManualValues
 import fi.remonttireitti.r1.testo.TestoChannelKeys
 import fi.remonttireitti.r1.power.PowerMeterUdpClient
+import fi.remonttireitti.r1.power.ShellyClient
 import fi.remonttireitti.r1.report.ReportCalculator
 import fi.remonttireitti.r1.report.ReportConfig
 import fi.remonttireitti.r1.report.ReportKind
@@ -167,6 +168,28 @@ data class AppState(
 
     /** Sähkötehon lähde. */
     val electricalSource: ElectricalSource = ElectricalSource.Esp32,
+
+    /**
+     * Shelly-mittarin osoite lähiverkossa.
+     *
+     * Tyhjä arvo tarkoittaa, ettei osoitetta ole asetettu.
+     */
+    val shellyHost: String = "",
+
+    /** Lähiverkko, josta Shelly-mittareita etsitään (verkon alkuosa). */
+    val shellySubnet: String = "192.168.50",
+
+    /** Skannauksessa löytyneet Shelly-mittarit. */
+    val shellyHosts: List<String> = emptyList(),
+
+    /** Skannauksen tila käyttöliittymää varten. */
+    val shellyScanStatus: String = "",
+
+    /** Onko Shelly-mittari yhteydessä. */
+    val shellyConnected: Boolean = false,
+
+    /** Sähköasetusten viimeisin tulos (virhe tai onnistuminen). */
+    val electricalMessage: String? = null,
 
     /**
      * Mitataanko lämmitystoimintoa.
@@ -413,6 +436,12 @@ class MeasurementViewModel(
 
     /** ESP32-mittasalkun UDP-asiakas. */
     val powerMeter = PowerMeterUdpClient()
+
+    /** Shelly EM3 / Pro 3EM -mittarin lähiverkko-asiakas. */
+    private val shelly = ShellyClient()
+
+    /** Shelly-mittarin lukemisen taustatyö. */
+    private var shellyJob: Job? = null
 
     /** Palveluraporttien tallennus. */
     private val reportStore = ReportStore(context)
@@ -753,7 +782,39 @@ class MeasurementViewModel(
         engine.setCompressor(compressor)
         val values = projectManualValues(project?.manualPoints ?: emptyMap())
         engine.setProjectValues(values)
+        applyProjectElectricalMeter(project)
         syncEngineState()
+    }
+
+    /**
+     * Ottaa projektin sähkömittarin käyttöön.
+     *
+     * Mittari tallennetaan mittausprojektiin, jotta verkkokäyttöliittymä,
+     * mittausasema ja tabletti näyttävät saman mittarin. Shelly-mittarin
+     * osoite tulee samasta paikasta, joten tabletti lukee oman
+     * lähiverkkonsa mittarin.
+     *
+     * @param project valittu mittausprojekti
+     */
+    private fun applyProjectElectricalMeter(project: R1Project?) {
+        val code = project?.electricalMeter?.takeIf { it.isNotBlank() } ?: return
+        val source = ElectricalSource.fromProjectCode(code)
+        if (source != _state.value.electricalSource) {
+            engine.setElectricalSource(source)
+            _state.value = _state.value.copy(electricalSource = source)
+        }
+        if (source != ElectricalSource.Shelly) {
+            stopShellyPolling()
+            return
+        }
+        val host = project.electricalMeterHost?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        if (host == _state.value.shellyHost) {
+            startShellyPolling()
+            return
+        }
+        _state.value = _state.value.copy(shellyHost = host)
+        viewModelScope.launch { deviceStore.setShellyHost(host) }
+        startShellyPolling()
     }
 
     /**
@@ -890,6 +951,14 @@ class MeasurementViewModel(
         _state.value = _state.value.copy(themeMode = ThemeMode.fromName(stored))
     }
 
+    /** Palauttaa tallennetut Shelly-asetukset. */
+    private suspend fun restoreShelly() {
+        val host = deviceStore.shellyHost.firstOrNull().orEmpty()
+        val subnet = deviceStore.shellySubnet.firstOrNull().orEmpty().ifEmpty { "192.168.50" }
+        _state.value = _state.value.copy(shellyHost = host, shellySubnet = subnet)
+        if (host.isNotBlank()) startShellyPolling()
+    }
+
     /** Palauttaa tallennetut kanavakohtaiset roolit. */
     private suspend fun restoreChannelRoles() {
         val stored = deviceStore.channelRoles()
@@ -956,6 +1025,154 @@ class MeasurementViewModel(
     fun setElectricalSource(value: ElectricalSource) {
         engine.setElectricalSource(value)
         _state.value = _state.value.copy(electricalSource = value)
+        if (value == ElectricalSource.Shelly) {
+            startShellyPolling()
+        } else {
+            stopShellyPolling()
+            _state.value = _state.value.copy(shellyConnected = false)
+        }
+    }
+
+    /**
+     * Asettaa Shelly-mittarin osoitteen.
+     *
+     * Osoite tallennetaan laitteelle ja mittarin lukeminen alkaa heti, jotta
+     * käyttäjä näkisi lukemat ennen tallennusta. Osoite tarkistetaan
+     * tallennuksessa, joten keskeneräinen kirjoitus ei aiheuta virhettä.
+     *
+     * @param host mittarin IP-osoite
+     */
+    fun setShellyHost(host: String) {
+        val cleaned = host.trim()
+        _state.value = _state.value.copy(shellyHost = cleaned, electricalMessage = null)
+        val validated = runCatching { shelly.validateHost(cleaned) }.getOrNull()
+        if (validated == null) {
+            stopShellyPolling()
+            _state.value = _state.value.copy(shellyConnected = false)
+            return
+        }
+        viewModelScope.launch { deviceStore.setShellyHost(validated) }
+        startShellyPolling()
+    }
+
+    /**
+     * Asettaa lähiverkon, josta Shelly-mittareita etsitään.
+     *
+     * @param subnet verkon alkuosa, esimerkiksi `192.168.50`
+     */
+    fun setShellySubnet(subnet: String) {
+        val cleaned = subnet.trim().trimEnd('.').ifEmpty { "192.168.50" }
+        _state.value = _state.value.copy(shellySubnet = cleaned)
+        viewModelScope.launch { deviceStore.setShellySubnet(cleaned) }
+    }
+
+    /**
+     * Etsii Shelly-mittareita lähiverkosta.
+     *
+     * Haku kysyy jokaiselta osoitteelta ensin Gen2-rajapintaa ja tarvittaessa
+     * Gen1-rajapintaa. Vain laite, joka vastaa kolmella vaiheella, hyväksytään.
+     */
+    fun scanShelly() {
+        val subnet = _state.value.shellySubnet
+        _state.value = _state.value.copy(
+            shellyHosts = emptyList(),
+            shellyScanStatus = "Haetaan Shelly-mittareita verkosta $subnet.0/24…",
+        )
+        viewModelScope.launch {
+            val found = runCatching { shelly.scan(subnet) }.getOrElse { error ->
+                _state.value = _state.value.copy(
+                    shellyScanStatus = "Haku epäonnistui: ${error.message ?: "tuntematon virhe"}",
+                )
+                return@launch
+            }
+            _state.value = _state.value.copy(
+                shellyHosts = found,
+                shellyScanStatus = if (found.isEmpty()) {
+                    "Verkosta $subnet.0/24 ei löytynyt Shelly-mittareita."
+                } else {
+                    "Löytyi ${found.size} Shelly-mittaria: ${found.joinToString(", ")}"
+                },
+            )
+        }
+    }
+
+    /**
+     * Tallentaa valitun sähkömittarin ja Shelly-mittarin osoitteen projektiin.
+     *
+     * Mittari tallennetaan mittausprojektiin, jotta verkkokäyttöliittymä ja
+     * mittausasema näyttävät saman mittarin.
+     */
+    fun saveElectricalMeter() {
+        val state = _state.value
+        val projectId = state.projectId
+        if (projectId.isNullOrBlank()) {
+            _state.value = state.copy(electricalMessage = "Valitse mittausprojekti ennen mittarin tallennusta.")
+            return
+        }
+        val source = state.electricalSource
+        val host = if (source == ElectricalSource.Shelly) {
+            val validated = runCatching { shelly.validateHost(state.shellyHost) }.getOrElse { error ->
+                _state.value = state.copy(electricalMessage = error.message)
+                return
+            }
+            validated
+        } else {
+            null
+        }
+        if (source == ElectricalSource.Shelly && host.isNullOrBlank()) {
+            _state.value = state.copy(electricalMessage = "Anna Shelly-mittarin IP-osoite ennen tallennusta.")
+            return
+        }
+        viewModelScope.launch {
+            val token = deviceStore.accessToken()
+            if (token.isNullOrBlank()) {
+                _state.value = _state.value.copy(electricalMessage = "Kirjaudu sisään, jotta mittarin voi tallentaa.")
+                return@launch
+            }
+            val code = source.projectCode.ifBlank { null }
+            supabase.saveElectricalMeter(token, projectId, code, host)
+                .onSuccess {
+                    _state.value = _state.value.copy(electricalMessage = "Sähkömittari tallennettu projektiin.")
+                    if (host != null) deviceStore.setShellyHost(host)
+                    applyProjectMeasurementSettings()
+                }
+                .onFailure { error ->
+                    _state.value = _state.value.copy(
+                        electricalMessage = "Mittarin tallennus epäonnistui: ${error.message ?: "tuntematon virhe"}",
+                    )
+                }
+        }
+    }
+
+    /**
+     * Lukee Shelly-mittarin lukemia taustalla.
+     *
+     * Lukeminen alkaa, kun lähde on Shelly ja osoite on asetettu. Lukemat
+     * syötetään samaan mittausmuotoon kuin ESP32-mittasalkun data, joten
+     * laskenta ei erota lähteitä.
+     */
+    private fun startShellyPolling() {
+        val host = _state.value.shellyHost.ifBlank { return }
+        stopShellyPolling()
+        shellyJob = viewModelScope.launch {
+            while (isActive) {
+                val reading = runCatching { shelly.read(host) }.getOrNull()
+                if (reading != null) {
+                    _state.value = _state.value.copy(shellyConnected = true)
+                    engine.updateElectrical(reading.toElectrical())
+                    syncEngineState()
+                } else {
+                    _state.value = _state.value.copy(shellyConnected = false)
+                }
+                delay(SHELLY_POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    /** Lopettaa Shelly-mittarin lukemisen. */
+    private fun stopShellyPolling() {
+        shellyJob?.cancel()
+        shellyJob = null
     }
 
     /** Asettaa käsin syötetyn sähkötehon (kW). */
@@ -1440,9 +1657,11 @@ class MeasurementViewModel(
     private fun buildReading(): R1Reading? {
         val sample = engine.buildSample()
         val engineState = engine.state.value
-        // Sähkömittari on yhdistetty, jos mittasalkku on yhteydessä tai jos
-        // Testo on kytketty sähkömittariksi ja antaa lukemia.
+        // Sähkömittari on yhdistetty, jos mittasalkku on yhteydessä, jos
+        // Shelly-mittari luetaan lähiverkosta tai jos Testo on kytketty
+        // sähkömittariksi ja antaa lukemia.
         val electricalConnected = _state.value.powerConnected ||
+            _state.value.shellyConnected ||
             SensorStatus.electricalConnected(_state.value.channelRoles, engineState.sensors)
         return R1Reading(
             sampleId = "${deviceIdentity.hardwareId}-${sample.recordedAt}",
@@ -1460,8 +1679,11 @@ class MeasurementViewModel(
                     sensors = engineState.sensors,
                     electricalConnected = electricalConnected,
                     electricalEnabled = electricalConnected ||
-                        engineState.electricalSource == ElectricalSource.Esp32,
+                        engineState.electricalSource == ElectricalSource.Esp32 ||
+                        engineState.electricalSource == ElectricalSource.Shelly,
                 ),
+                electrical = engineState.electrical,
+                electricalSource = engineState.electricalSource,
             ),
             calculated = R1PayloadMapper.buildCalculated(engineState.cop),
         )
@@ -1858,6 +2080,7 @@ class MeasurementViewModel(
             restoreTestoSource()
             restoreChannelRoles()
             restoreThemeMode()
+            restoreShelly()
             observeSources()
             startStatusLoop()
             startAssessmentLoop()
@@ -1869,6 +2092,7 @@ class MeasurementViewModel(
     override fun onCleared() {
         testo.stop()
         powerMeter.stop()
+        stopShellyPolling()
         super.onCleared()
     }
 
@@ -1878,6 +2102,9 @@ class MeasurementViewModel(
 
         /** Live-lähetyksen väli tallennusjakson ulkopuolella. */
         private const val LIVE_INTERVAL_MS = 3_000L
+
+        /** Shelly-mittarin lukemisen väli millisekunteina. */
+        private const val SHELLY_POLL_INTERVAL_MS = 1_000L
 
     /** Yhdellä lähetyksellä lähetettävien näytteiden määrä. */
     private const val UPLOAD_BATCH = 100

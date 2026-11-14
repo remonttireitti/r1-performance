@@ -474,6 +474,7 @@ class MeasurementEngine(
         sides: SideCapacities? = null,
     ): Double? = when (current.electricalSource) {
         ElectricalSource.Esp32,
+        ElectricalSource.Shelly,
         ElectricalSource.Testo -> measuredPowerKw(current, sensors) ?: fallbackPowerKw(current)
         ElectricalSource.Manual -> manualOrProjectPowerKw(current)
         ElectricalSource.AirflowEstimate -> {
@@ -570,7 +571,10 @@ class MeasurementEngine(
         current: MeasurementState,
         sensors: SensorSnapshot = current.sensors,
     ): Double? = when (current.electricalSource) {
-        ElectricalSource.Esp32 ->
+        // ESP32 ja Shelly mittaavat kaikki kolme vaihetta erikseen, joten
+        // teho tulee mittarista itsestään.
+        ElectricalSource.Esp32,
+        ElectricalSource.Shelly ->
             current.electrical?.effectivePowerKw(current.supplyPhase.usesThreeMeters)
         ElectricalSource.Testo -> testoPhasePowerKw(current, sensors)
             ?.let { if (current.supplyPhase.usesThreeMeters) it * PHASE_BALANCE_FACTOR else it }

@@ -497,8 +497,8 @@ class SupabaseClient(
                     method = "GET",
                     path = "/rest/v1/r1_projects" +
                         "?select=id,company_id,customer_id,device_id,name,site_label,equipment_type," +
-                        "refrigerant,evap_side_type,cond_side_type,electrical_enabled," +
-                        "compressor_model_id,high_pressure_measured,status,updated_at" +
+                        "refrigerant,evap_side_type,cond_side_type,electrical_enabled,electrical_meter," +
+                        "electrical_meter_host,compressor_model_id,high_pressure_measured,status,updated_at" +
                         "&status=eq.active&order=updated_at.desc",
                     headers = authHeaders(accessToken),
                 )
@@ -510,6 +510,47 @@ class SupabaseClient(
                     ListSerializer(R1Project.serializer()),
                     response.body,
                 )
+            }
+        }
+
+    /**
+     * Tallentaa projektin sähkömittarin ja sen osoitteen.
+     *
+     * Mittarin valinta ja Shellyn IP-osoite kirjoitetaan mittausprojektiin,
+     * jotta verkkokäyttöliittymä näyttää saman mittarin kaikissa sovelluksissa.
+     * Verkkokäyttöliittymä ei itse valitse mittaria, koska se ei ole
+     * lähiverkossa.
+     *
+     * @param accessToken käyttäjän access token
+     * @param projectId projektin tunnus
+     * @param meter mittarin koodi (`esp32`, `testo` tai `shelly_pro_3em`)
+     * @param host mittarin osoite lähiverkossa (Shelly) tai null
+     */
+    suspend fun saveElectricalMeter(
+        accessToken: String,
+        projectId: String,
+        meter: String?,
+        host: String?,
+    ): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val body = buildString {
+                    append("{")
+                    append("\"electrical_meter\":")
+                    append(meter?.let { "\"$it\"" } ?: "null")
+                    append(",\"electrical_meter_host\":")
+                    append(host?.let { "\"$it\"" } ?: "null")
+                    append("}")
+                }
+                val response = request(
+                    method = "PATCH",
+                    path = "/rest/v1/r1_projects?id=eq.${java.net.URLEncoder.encode(projectId, "UTF-8")}",
+                    headers = authHeaders(accessToken),
+                    body = body,
+                )
+                if (response.code !in 200..299) {
+                    throw SupabaseException("Sähkömittarin tallennus epäonnistui", response.code)
+                }
             }
         }
 

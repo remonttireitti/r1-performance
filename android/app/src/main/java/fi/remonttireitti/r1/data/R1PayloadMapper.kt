@@ -41,6 +41,9 @@ object R1PayloadMapper {
         evapCapacityKw: Double? = null,
         condCapacityKw: Double? = null,
         statusFields: Map<String, Double?> = emptyMap(),
+        electrical: fi.remonttireitti.r1.measurement.ThreePhaseElectrical? = null,
+        electricalSource: fi.remonttireitti.r1.measurement.ElectricalSource =
+            fi.remonttireitti.r1.measurement.ElectricalSource.Esp32,
     ): Map<String, Double?> = buildMap {
         put("p_low_barg", sensors.pLowBarG)
         put("p_high_barg", sensors.pHighBarG)
@@ -89,6 +92,26 @@ object R1PayloadMapper {
         put("electrical_current_a", sensors.electricalCurrentA)
         put("electrical_voltage_v", sensors.electricalVoltageV)
         put("electrical_power_factor", sensors.electricalPowerFactor)
+        // Sähkön lähde: 1 = ESP32, 2 = Testo, 3 = käsinsyötetty, 4 = Shelly.
+        put("_status_electrical_source", electricalSourceCode(electricalPowerKw, electricalSource))
+        // Vaihekohtaiset sähkölukemat. ESP32 ja Shelly mittaavat kaikki kolme
+        // vaihetta erikseen; Teston pihtiamperimittari näkee vain yhden.
+        if (electrical != null && electricalSource.measuresPhases) {
+            put("electrical_l1_voltage_v", electrical.voltageL1)
+            put("electrical_l2_voltage_v", electrical.voltageL2)
+            put("electrical_l3_voltage_v", electrical.voltageL3)
+            put("electrical_l1_current_a", electrical.currentL1)
+            put("electrical_l2_current_a", electrical.currentL2)
+            put("electrical_l3_current_a", electrical.currentL3)
+            put("electrical_l1_power_w", electrical.powerL1Kw.times(1000.0))
+            put("electrical_l2_power_w", electrical.powerL2Kw.times(1000.0))
+            put("electrical_l3_power_w", electrical.powerL3Kw.times(1000.0))
+            put("electrical_l1_power_factor", electrical.powerFactorL1)
+            put("electrical_l2_power_factor", electrical.powerFactorL2)
+            put("electrical_l3_power_factor", electrical.powerFactorL3)
+            // Kokonaisvirta lähetetään vain, kun mittari mittaa sen suoraan.
+            put("electrical_total_current_a", electrical.totalCurrentA)
+        }
         // Sähköteho arvioitu yhdestä mitatusta vaiheesta (3-vaihe, Testo):
         // kokonaisteho on 3 × vaiheen teho (vaiheet oletetaan tasapainossa).
         if (electricalPhaseEstimate) put("_status_electrical_phase_estimate", 1.0)
@@ -100,6 +123,27 @@ object R1PayloadMapper {
         // Anturien tila (_status_*): verkko-UI näyttää näistä, mitkä anturit
         // ovat yhteydessä.
         putAll(statusFields)
+    }
+
+    /**
+     * Sähkön lähdekoodi mittauspayloadiin.
+     *
+     * Koodit ovat samat kuin mittausasemassa: 1 = ESP32, 2 = Testo,
+     * 3 = käsinsyötetty, 4 = Shelly. Ilman tehon lähdettä koodi on 0.
+     *
+     * @param powerKw mitattu sähköteho (kW)
+     * @param source valittu lähde
+     */
+    private fun electricalSourceCode(
+        powerKw: Double?,
+        source: fi.remonttireitti.r1.measurement.ElectricalSource,
+    ): Double = when {
+        powerKw == null -> 0.0
+        source == fi.remonttireitti.r1.measurement.ElectricalSource.Shelly -> 4.0
+        source == fi.remonttireitti.r1.measurement.ElectricalSource.Esp32 -> 1.0
+        source == fi.remonttireitti.r1.measurement.ElectricalSource.Testo -> 2.0
+        source == fi.remonttireitti.r1.measurement.ElectricalSource.Manual -> 3.0
+        else -> 0.0
     }
 
     /**

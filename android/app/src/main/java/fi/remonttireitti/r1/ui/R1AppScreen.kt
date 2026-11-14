@@ -106,6 +106,10 @@ fun R1AppScreen(
     onRefrigerantChange: (String) -> Unit,
     onSupplyPhaseChange: (SupplyPhase) -> Unit,
     onElectricalSourceChange: (ElectricalSource) -> Unit,
+    onShellyHostChange: (String) -> Unit,
+    onShellySubnetChange: (String) -> Unit,
+    onScanShelly: () -> Unit,
+    onSaveElectricalMeter: () -> Unit,
     onManualElectricalChange: (Double?, Double?, Double?, Double?) -> Unit,
     onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
     onReferenceCopChange: (Double) -> Unit,
@@ -188,6 +192,10 @@ fun R1AppScreen(
                         onElectricalSourceChange = onElectricalSourceChange,
                         onManualElectricalChange = onManualElectricalChange,
                         onReferenceCopChange = onReferenceCopChange,
+                        onShellyHostChange = onShellyHostChange,
+                        onShellySubnetChange = onShellySubnetChange,
+                        onScanShelly = onScanShelly,
+                        onSaveElectricalMeter = onSaveElectricalMeter,
                     )
                     ProbePanel(
                         state = state,
@@ -1142,10 +1150,16 @@ private fun ElectricalPanel(
     onElectricalSourceChange: (ElectricalSource) -> Unit,
     onManualElectricalChange: (Double?, Double?, Double?, Double?) -> Unit,
     onReferenceCopChange: (Double) -> Unit,
+    onShellyHostChange: (String) -> Unit,
+    onShellySubnetChange: (String) -> Unit,
+    onScanShelly: () -> Unit,
+    onSaveElectricalMeter: () -> Unit,
 ) {
     var sourceOpen by remember { mutableStateOf(false) }
     var manualPower by remember { mutableStateOf(state.manualPowerKw?.toString() ?: "") }
     var referenceCop by remember { mutableStateOf(formatNumber(state.referenceCop, 1)) }
+    var shellyHost by remember(state.shellyHost) { mutableStateOf(state.shellyHost) }
+    var shellySubnet by remember(state.shellySubnet) { mutableStateOf(state.shellySubnet) }
 
     PanelCard(title = "Sähköteho") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1220,6 +1234,8 @@ private fun ElectricalPanel(
             when (state.electricalSource) {
                 ElectricalSource.Esp32 ->
                     "1-vaiheessa mittasalkun vaiheen 1 pätöteho, 3-vaiheessa kolmen vaiheen summa."
+                ElectricalSource.Shelly ->
+                    "Shelly luetaan suoraan lähiverkosta: mittari mittaa kaikki kolme vaihetta erikseen."
                 ElectricalSource.Testo -> if (state.supplyPhase.usesThreeMeters) {
                     "Testo mittaa yhden vaiheen: kokonaisteho arvioidaan 3 × vaiheen teho " +
                         "(vaiheet oletetaan tasapainossa, poikkeama enintään 5 %)."
@@ -1233,6 +1249,90 @@ private fun ElectricalPanel(
             style = MaterialTheme.typography.bodySmall,
             color = R1Colors.TextMuted,
         )
+
+        // Shelly-mittarin osoite ja lähiverkkohaku.
+        if (state.electricalSource == ElectricalSource.Shelly) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Shellyn IP-osoite", style = MaterialTheme.typography.labelSmall)
+                    OutlinedTextField(
+                        value = shellyHost,
+                        onValueChange = {
+                            shellyHost = it
+                            onShellyHostChange(it)
+                        },
+                        singleLine = true,
+                        placeholder = { Text("192.168.50.120") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Lähiverkko", style = MaterialTheme.typography.labelSmall)
+                    OutlinedTextField(
+                        value = shellySubnet,
+                        onValueChange = {
+                            shellySubnet = it
+                            onShellySubnetChange(it)
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onScanShelly, shape = RoundedCornerShape(10.dp)) {
+                    Text("Hae lähiverkosta")
+                }
+            }
+            if (state.shellyScanStatus.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    state.shellyScanStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = R1Colors.TextMuted,
+                )
+            }
+            if (state.shellyHosts.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                state.shellyHosts.forEach { host ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                shellyHost = host
+                                onShellyHostChange(host)
+                            }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WebDot(state.shellyHost == host, size = 8)
+                        Text(host, style = MaterialTheme.typography.bodyMedium, color = R1Colors.Text)
+                    }
+                }
+            }
+        }
+
+        state.electricalMessage?.let { message ->
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(message, style = MaterialTheme.typography.bodySmall, color = R1Colors.TextMuted)
+        }
+
+        // Mittari tallennetaan mittausprojektiin, jotta verkkokäyttöliittymä
+        // ja mittausasema näyttävät saman mittarin.
+        Spacer(modifier = Modifier.height(10.dp))
+        Button(
+            onClick = onSaveElectricalMeter,
+            shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = R1Colors.BgSubtle,
+                contentColor = R1Colors.Text,
+            ),
+        ) {
+            Text("Tallenna mittari")
+        }
     }
 }
 

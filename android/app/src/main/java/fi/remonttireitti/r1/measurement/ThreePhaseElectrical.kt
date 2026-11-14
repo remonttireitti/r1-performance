@@ -19,6 +19,13 @@ data class ThreePhaseElectrical(
     val powerFactorL2: Double,
     val powerFactorL3: Double,
     val totalPowerKw: Double,
+    /**
+     * Kokonaisvirta (A), kun mittari mittaa sen suoraan.
+     *
+     * Shelly raportoi kokonaisvirran, ESP32-mittasalkku ei: siinä kokonaisvirta
+     * jätetään nulliksi, jotta web ei näytä arvausta mitatun sijaan.
+     */
+    val totalCurrentA: Double? = null,
     /** Kertynyt energiamäärä (Wh). */
     val energyWh: Double,
     /** Vaihekohtaiset pätötehot (kW). */

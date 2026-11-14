@@ -36,6 +36,22 @@ data class R1Project(
     @SerialName("cond_side_type") val condSideType: String = R1SideType.Water.value,
     @SerialName("electrical_enabled") val electricalEnabled: Boolean = true,
     /**
+     * Projektin sähkömittari.
+     *
+     * `esp32` = oma ESP32-mittasalkku, `testo` = Teston pihtiamperimittari,
+     * `shelly_pro_3em` = Shelly EM3 / Pro 3EM, joka luetaan lähiverkosta.
+     * Mittarin ja sen osoitteen kirjoittaa sovellus, joka on lähiverkossa
+     * (mittausasema tai tabletti); verkkokäyttöliittymä ei ole lähiverkossa.
+     */
+    @SerialName("electrical_meter") val electricalMeter: String? = null,
+    /**
+     * Sähkömittarin osoite lähiverkossa (Shellyn IP-osoite).
+     *
+     * Tyhjä arvo tarkoittaa, ettei mittarille ole osoitetta: silloin mittaria
+     * ei voi lukea.
+     */
+    @SerialName("electrical_meter_host") val electricalMeterHost: String? = null,
+    /**
      * Projektiin valittu kompressori katalogista.
      *
      * Valinta tehdään verkkokäyttöliittymässä, jossa katalogi on. Sovellus

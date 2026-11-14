@@ -40,6 +40,8 @@ class DeviceStore(private val context: Context) : SessionStore {
     private val testoHostKey = stringPreferencesKey(SessionKeys.TESTO_HOST)
     private val lastTestoHostKey = stringPreferencesKey(SessionKeys.LAST_TESTO_HOST)
     private val themeModeKey = stringPreferencesKey("theme_mode")
+    private val shellyHostKey = stringPreferencesKey("shelly_host")
+    private val shellySubnetKey = stringPreferencesKey("shelly_subnet")
 
     /** Onko käyttäjä kirjautunut. */
     val isLoggedIn: Flow<Boolean> = context.deviceDataStore.data
@@ -69,6 +71,48 @@ class DeviceStore(private val context: Context) : SessionStore {
     suspend fun setThemeMode(mode: String) {
         context.deviceDataStore.edit { prefs ->
             prefs[themeModeKey] = mode
+        }
+    }
+
+    // ------------------------------------------------------------- Shelly
+
+    /**
+     * Shelly-mittarin osoite lähiverkossa.
+     *
+     * Tyhjä arvo tarkoittaa, ettei osoitetta ole asetettu.
+     */
+    val shellyHost: Flow<String?> = context.deviceDataStore.data.map { it[shellyHostKey] }
+
+    /**
+     * Lähiverkko, josta Shelly-mittareita etsitään.
+     *
+     * Arvo on verkon alkuosa, esimerkiksi `192.168.50`.
+     */
+    val shellySubnet: Flow<String> = context.deviceDataStore.data.map {
+        it[shellySubnetKey] ?: DEFAULT_SHELLY_SUBNET
+    }
+
+    /**
+     * Tallentaa Shelly-mittarin osoitteen.
+     *
+     * @param host mittarin IP-osoite tai null, jolloin osoite poistetaan
+     */
+    suspend fun setShellyHost(host: String?) {
+        context.deviceDataStore.edit { prefs ->
+            val cleaned = host?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleaned == null) prefs.remove(shellyHostKey) else prefs[shellyHostKey] = cleaned
+        }
+    }
+
+    /**
+     * Tallentaa lähiverkon, jota skannataan.
+     *
+     * @param subnet verkon alkuosa, esimerkiksi `192.168.50`
+     */
+    suspend fun setShellySubnet(subnet: String) {
+        context.deviceDataStore.edit { prefs ->
+            val cleaned = subnet.trim().trimEnd('.').ifEmpty { DEFAULT_SHELLY_SUBNET }
+            prefs[shellySubnetKey] = cleaned
         }
     }
 
@@ -219,6 +263,9 @@ class DeviceStore(private val context: Context) : SessionStore {
     private companion object {
         /** Etuliite roolien tallennusavaimille. */
         const val ROLE_PREFIX = SessionKeys.ROLE_PREFIX
+
+        /** Oletuslähiverkko Shelly-mittareiden etsimiseen. */
+        const val DEFAULT_SHELLY_SUBNET = "192.168.50"
 
         /** Muodostaa roolin tallennusavaimen. */
         fun roleKey(key: String): String = ROLE_PREFIX + key
