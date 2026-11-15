@@ -86,10 +86,22 @@ public static class SchematicLayoutEngine {
     private const double GaugeY=112;
     /// <summary>Piirin sisältö alkaa tästä, jotta mittarien otsikot jäävät vapaaksi.</summary>
     private const double ContentY=268;
-    /// <summary>Höyrystinten väli: väliin mahtuu kunkin imupuutaras.</summary>
-    private const double EvapGap=120;
-    /// <summary>Imupuutaras etäisyys höyrystimen oikeasta reunasta.</summary>
-    private const double RiserGap=48;
+    /// <summary>
+    /// Höyrystinten väli.
+    ///
+    /// Väliin mahtuu kunkin höyrystimen vaakasuuntainen ulostuloputki, sen
+    /// nousuputki ja mittarilaatikko, joten yhden höyrystimen ulostuloputki ei
+    /// kierrä toisen höyrystimen ohi.
+    /// </summary>
+    private const double EvapGap=200;
+    /// <summary>
+    /// Imupuutaras etäisyys höyrystimen oikeasta reunasta.
+    ///
+    /// Vaakasuuntainen ulostuloputki on tämän pitkä, jotta sen päällä on tilaa
+    /// mittarilaatikolle. Laatikko istuu putken päällä eikä putken päässä, joten
+    /// putki ei näytä haarautuvan mittauspisteeseen.
+    /// </summary>
+    private const double RiserGap=150;
     /// <summary>Kompressorien pystyrivin väli.</summary>
     private const double CompStep=104;
     /// <summary>Imurungon ja kompressorikolonnin väli.</summary>
@@ -105,8 +117,14 @@ public static class SchematicLayoutEngine {
     /// omalla haarallaan, joka muodostaa näkyvän T-haaran.
     /// </summary>
     private const double SuctionHeaderY=192;
-    /// <summary>Imurungon etäisyys viimeisestä höyrystimestä.</summary>
-    private const double SuctionTrunkGap=120;
+    /// <summary>
+    /// Imurungon etäisyys viimeisestä höyrystimestä.
+    ///
+    /// Runko laskeutuu vasta viimeisen höyrystimen nousuputken oikealta puolelta.
+    /// Väli on suurempi kuin nousuputken etäisyys, muuten pystyrunko leikkaisi
+    /// höyrystimen vaakasuuntaisen ulostuloputken.
+    /// </summary>
+    private const double SuctionTrunkGap=190;
     /// <summary>
     /// Kylmäainepiirin ja lämmitys- ja kerupiirin väli.
     ///
@@ -555,10 +573,11 @@ public static class SchematicLayoutEngine {
         instruments.Add(new("p-high","pressure","p_high_barg",condX+condBox.W/2,GaugeY,"high",null));
 
         for(var index=0;index<evaporators.Count;index++){
-            // Höyrystimen imupuutken lämpötila mitataan nousuputken yläosasta.
-            instruments.Add(new($"t-suction-{index+1}","temperature",index==0?"t_suction_c":$"t_suction_{index+1}_c",riserXs[index],headerY+48,"low","below"));
-            // Höyrystimen ulostuloputken mittari: heti putken alkua kohti imurunkoa.
-            instruments.Add(new($"t-evap-outlet-{index+1}","temperature",$"evap_outlet_{index+1}_c",riserXs[index],evapOutY,"low","below"));
+            // Höyrystimen ulostuloputken mittari istuu vaakusuuntaisen putken
+            // päällä. Mittarin johto ei saa jatkua pystyriserille, joten mittari
+            // sijoitetaan putken keskelle eikä mutkaan.
+            var outletProbeX=(int)Math.Round(evapXs[index]+evapBox.W+RiserGap/2,MidpointRounding.AwayFromZero);
+            instruments.Add(new($"t-evap-outlet-{index+1}","temperature",$"evap_outlet_{index+1}_c",outletProbeX,evapOutY,"low","above"));
         }
 
         for(var index=0;index<compressors.Count;index++){
@@ -566,13 +585,12 @@ public static class SchematicLayoutEngine {
             instruments.Add(new($"t-discharge-{index+1}","temperature",index==0?"t_discharge_c":$"t_discharge_{index+1}_c",compX+compBox.W+40,compCenters[index],"high","above"));
         }
         if(compressors.Count>0&&evaporators.Count>0){
-            // Yhteisen imuputken eli rakeen lämpötila mitataan vaakasuuntaisesta
-            // rungosta. Mittari asetetaan kahden haarauksen väliin, joten sen
-            // laatikko ei osu painemittareihen eikä kuumakaasulaatikkoihin.
-            var headerProbeX=riserXs.Count>1
-                ?(int)Math.Round((riserXs[0]+riserXs[1])/2,MidpointRounding.AwayFromZero)
-                :(int)Math.Round((riserXs[0]+suctionX)/2,MidpointRounding.AwayFromZero);
-            instruments.Add(new("t-suction-header","temperature","t_suction_header_c",headerProbeX,headerY,"low","above"));
+            // Yhteisen imuputken eli rakeen lämpötila mitataan kompressorin
+            // imupuolelta. Mittari istuu vaakusuuntaisen imuputken päällä heti
+            // ensimmäisen kompressorin edessä, joten mittarin johto ei jatka
+            // pystyrunkoa eikä laatikko osu kompressorin laatikkoon.
+            var headerProbeX=(int)Math.Round(suctionX+SuctionColumnGap/2,MidpointRounding.AwayFromZero);
+            instruments.Add(new("t-suction-header","temperature","t_suction_header_c",headerProbeX,compCenters[0],"low","above"));
         }
         if(evaporators.Count>0){
             // Nestelinjan lämpötila mitataan yhteiseltä linjalta heti kuivaimen

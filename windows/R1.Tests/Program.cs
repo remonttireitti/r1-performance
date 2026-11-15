@@ -533,7 +533,7 @@ Test("Keskuskoneikon kaavion koordinaatit ovat samat kuin webissä",()=>{
         new("valve-1","expansion_valve","liquid",41,"txv"),
         new("valve-2","expansion_valve","liquid",42,"txv")};
     var layout=SchematicLayoutEngine.Layout(nodes);
-    Near(layout.Width,1456);Near(layout.Height,968);
+    Near(layout.Width,1606);Near(layout.Height,968);
     Assert(layout.Paths.Count==16,"putkien määrä");
     var evaporators=layout.Symbols.Where(s=>s.Kind=="evaporator").ToList();
     var compressors=layout.Symbols.Where(s=>s.Kind=="compressor").ToList();
@@ -541,62 +541,62 @@ Test("Keskuskoneikon kaavion koordinaatit ovat samat kuin webissä",()=>{
     var solenoids=layout.Symbols.Where(s=>s.Kind=="solenoid").ToList();
     var driers=layout.Symbols.Where(s=>s.Kind=="filter_drier").ToList();
     Near(evaporators[0].X,168);Near(evaporators[0].Y,268);
-    Near(evaporators[1].X,424);Near(evaporators[1].Y,268);
-    Near(compressors[0].X,820);Near(compressors[0].Y,358);
-    Near(compressors[1].X,820);Near(compressors[1].Y,462);
-    Near(layout.Symbols.First(s=>s.Kind=="condenser").X,1152);
+    Near(evaporators[1].X,504);Near(evaporators[1].Y,268);
+    Near(compressors[0].X,970);Near(compressors[0].Y,358);
+    Near(compressors[1].X,970);Near(compressors[1].Y,462);
+    Near(layout.Symbols.First(s=>s.Kind=="condenser").X,1302);
     Near(valves[0].X,278);Near(valves[0].Y,464);
-    Near(valves[1].X,534);Near(valves[1].Y,464);
+    Near(valves[1].X,614);Near(valves[1].Y,464);
     Assert(valves.All(v=>v.Orientation=="vertical"),"paisuntaventtiilit ovat pystyssä");
     // Kuivain on yhteinen ja jokaisella höyrystimmellä on oma
     // magneettiventtiili pystyssä nestelinjalla.
     Assert(driers.Count==1,"kuivain on yhteinen");
-    Near(driers[0].X,1122);Near(driers[0].Y,620);
+    Near(driers[0].X,1272);Near(driers[0].Y,620);
     Assert(solenoids.Count==2,"jokaisella höyrystimmellä on magneettiventtiili");
     Near(solenoids[0].X,264);Near(solenoids[0].Y,516);
-    Near(solenoids[1].X,520);Near(solenoids[1].Y,516);
+    Near(solenoids[1].X,600);Near(solenoids[1].Y,516);
     Assert(solenoids.All(s=>s.Orientation=="vertical"),"magneettiventtiilit ovat pystyssä");
     // Imupuutaras nousee höyrystimen oikeasta reunasta yhteiselle rungolle.
-    Near(layout.Paths[0].Points[0].X,304);Near(layout.Paths[0].Points[1].X,352);Near(layout.Paths[0].Points[2].Y,192);
-    Near(layout.Paths[1].Points[0].X,560);Near(layout.Paths[1].Points[1].X,608);Near(layout.Paths[1].Points[2].Y,192);
+    Near(layout.Paths[0].Points[0].X,304);Near(layout.Paths[0].Points[1].X,454);Near(layout.Paths[0].Points[2].Y,192);
+    Near(layout.Paths[1].Points[0].X,640);Near(layout.Paths[1].Points[1].X,790);Near(layout.Paths[1].Points[2].Y,192);
     // Yhteinen imurunko alkaa ensimmäisestä haarasta ja laskeutuu viimeisen
     // kompressorin liitokseen, joten putki ei pääty mihinkään.
-    Near(layout.Paths[2].Points[0].X,352);Near(layout.Paths[2].Points[1].X,680);Near(layout.Paths[2].Points[2].Y,498);
+    Near(layout.Paths[2].Points[0].X,454);Near(layout.Paths[2].Points[1].X,830);Near(layout.Paths[2].Points[2].Y,498);
     // Nestelinja kulkee koko piirin alapuolella, kuivain katkaisee sen ja
     // kunkin höyrystimen haarassa on oma magneettiventtiili.
-    Near(layout.Paths[8].Points[0].X,1220);Near(layout.Paths[8].Points[1].Y,640);Near(layout.Paths[8].Points[2].X,1196);
-    Near(layout.Paths[9].Points[0].X,1122);Near(layout.Paths[9].Points[1].X,304);
+    Near(layout.Paths[8].Points[0].X,1370);Near(layout.Paths[8].Points[1].Y,640);Near(layout.Paths[8].Points[2].X,1346);
+    Near(layout.Paths[9].Points[0].X,1272);Near(layout.Paths[9].Points[1].X,304);
     Near(layout.Paths[10].Points[1].Y,580);Near(layout.Paths[11].Points[0].Y,516);Near(layout.Paths[11].Points[1].Y,532);
     Near(layout.Paths[12].Points[0].Y,464);Near(layout.Paths[12].Points[1].Y,424);
     SchematicInstrument Instrument(string key)=>layout.Instruments.First(i=>i.MetricKey==key);
     Near(Instrument("p_low_barg").X,236);Near(Instrument("p_low_barg").Y,112);
-    Near(Instrument("p_high_barg").X,1220);Near(Instrument("p_high_barg").Y,112);
-    Near(Instrument("evap_outlet_1_c").X,352);Near(Instrument("evap_outlet_1_c").Y,346);Assert(Instrument("evap_outlet_1_c").Place=="below");
-    Near(Instrument("t_suction_c").X,352);Near(Instrument("t_suction_c").Y,240);Assert(Instrument("t_suction_c").Place=="below");
-    Near(Instrument("evap_outlet_2_c").X,608);Near(Instrument("evap_outlet_2_c").Y,346);Assert(Instrument("evap_outlet_2_c").Place=="below");
-    Near(Instrument("t_suction_2_c").X,608);Near(Instrument("t_suction_2_c").Y,240);Assert(Instrument("t_suction_2_c").Place=="below");
-    Near(Instrument("t_discharge_c").X,932);Near(Instrument("t_discharge_c").Y,394);Assert(Instrument("t_discharge_c").Place=="above");
-    Near(Instrument("t_discharge_2_c").X,932);Near(Instrument("t_discharge_2_c").Y,498);Assert(Instrument("t_discharge_2_c").Place=="above");
-    Near(Instrument("t_suction_header_c").X,480);Near(Instrument("t_suction_header_c").Y,192);Assert(Instrument("t_suction_header_c").Place=="above");
-    // Yhteisen imuputken laatikko on rungon yläpuolella, joten sen nimi ei
-    // painu höyrystimen symbolin päälle.
-    var evaporator=layout.Symbols.First(s=>s.Kind=="evaporator");
-    Assert(192-62+28<evaporator.Y,"laatikko jää höyrystimen yläpuolelle");
-    Near(Instrument("t_liquid_c").X,1062);Near(Instrument("t_liquid_c").Y,640);Assert(Instrument("t_liquid_c").Place=="above");
+    Near(Instrument("p_high_barg").X,1370);Near(Instrument("p_high_barg").Y,112);
+    // Ulostulomittari istuu höyrystimen vaakasuuntaisen ulostuloputken
+    // päällä, ei nousuputken mutkassa.
+    Near(Instrument("evap_outlet_1_c").X,379);Near(Instrument("evap_outlet_1_c").Y,346);Assert(Instrument("evap_outlet_1_c").Place=="above");
+    Near(Instrument("evap_outlet_2_c").X,715);Near(Instrument("evap_outlet_2_c").Y,346);Assert(Instrument("evap_outlet_2_c").Place=="above");
+    Near(Instrument("t_discharge_c").X,1082);Near(Instrument("t_discharge_c").Y,394);Assert(Instrument("t_discharge_c").Place=="above");
+    Near(Instrument("t_discharge_2_c").X,1082);Near(Instrument("t_discharge_2_c").Y,498);Assert(Instrument("t_discharge_2_c").Place=="above");
+    // Yhteinen imuputki mitataan kompressorin imupuolelta.
+    Near(Instrument("t_suction_header_c").X,900);Near(Instrument("t_suction_header_c").Y,394);Assert(Instrument("t_suction_header_c").Place=="above");
+    // Keskuskoneikossa ei ole omia imuputkimittareita höyrystimille.
+    Assert(!layout.Instruments.Any(i=>i.MetricKey=="t_suction_c"),"höyrystimen imuputkimittari ei näy kaaviossa");
+    Assert(!layout.Instruments.Any(i=>i.MetricKey=="t_suction_2_c"),"höyrystimen imuputkimittari ei näy kaaviossa");
+    Near(Instrument("t_liquid_c").X,1212);Near(Instrument("t_liquid_c").Y,640);Assert(Instrument("t_liquid_c").Place=="above");
     var hydronic=layout.Hydronic;
     Assert(hydronic!=null,"hydroniikan kiinnityskohdat");
     Near(hydronic!.EvapOutX,134);Near(hydronic.EvapOutY,376);
     Near(hydronic.EvapInX,134);Near(hydronic.EvapInY,320);
     Near(hydronic.EvapFaceX,168);
-    Near(hydronic.CondOutX,1322);Near(hydronic.CondOutY,376);
-    Near(hydronic.CondInX,1322);Near(hydronic.CondInY,320);
-    Near(hydronic.CondFaceX,1288);
+    Near(hydronic.CondOutX,1472);Near(hydronic.CondOutY,376);
+    Near(hydronic.CondInX,1472);Near(hydronic.CondInY,320);
+    Near(hydronic.CondFaceX,1438);
     // Lämmitys- ja kerupiiri ovat nestelinjan alla, joten nestelinja ei jää
     // niiden taakse.
     Near(hydronic.SupplyY,760);Near(hydronic.ReturnY,928);
     var electrical=layout.Electrical;
     Assert(electrical!=null,"sähköalue");
-    Near(electrical!.X,602);Near(electrical.Y,40);Near(electrical.W,252);Near(electrical.H,92);
+    Near(electrical!.X,677);Near(electrical.Y,40);Near(electrical.W,252);Near(electrical.H,92);
 });
 // Keskuskoneikon kaavion rakenne: putket eivät riste toisiinsa, imupuussa on
 // T-haara jokaisen höyrystimen kohdalla ja paisuntaventtiili on heti
@@ -660,6 +660,24 @@ Test("Putket eivät riste toisiinsa",()=>{
             if(parts[i].Pipe==parts[j].Pipe)continue;
             Assert(!Crosses(parts[i],parts[j]),
                 $"{setup.Item1}k/{setup.Item2}v: putket risteävät ({parts[i].X1},{parts[i].Y1})-({parts[i].X2},{parts[i].Y2}) ja ({parts[j].X1},{parts[j].Y1})-({parts[j].X2},{parts[j].Y2})");
+        }
+    }
+});
+Test("Lämpötilamittarit istuvat vaakusuuntaisen putken päällä",()=>{
+    // Mittarin johto ei saa jatkua pystypuuta, joten mittaripisteen on
+    // oltava vaakasuuntaisen putken sisällä eikä putken mutkassa.
+    foreach(var setup in new[]{(2,1),(3,2),(4,3)}) {
+        var layout=SetupLayout(setup.Item1,setup.Item2);
+        var parts=PipeParts(layout);
+        foreach(var probe in layout.Instruments.Where(i=>i.Kind=="temperature")) {
+            var onHorizontal=parts.Any(part=>{
+                if(part.Y1!=part.Y2)return false;
+                var left=Math.Min(part.X1,part.X2);
+                var right=Math.Max(part.X1,part.X2);
+                return Math.Abs(part.Y1-probe.Y)<1&&probe.X>left+0.5&&probe.X<right-0.5;
+            });
+            Assert(onHorizontal,
+                $"{setup.Item1}k/{setup.Item2}v: {probe.MetricKey} ei ole vaakasuuntaisen putken päällä");
         }
     }
 });
