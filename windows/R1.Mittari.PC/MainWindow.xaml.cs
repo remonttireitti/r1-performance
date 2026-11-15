@@ -60,12 +60,24 @@ public partial class MainWindow : Window {
                     OpenSchematicFullscreen();
                     await Task.Delay(1200);
                     if(schematicWindow is {} full && full.Content is FrameworkElement fullContent)CaptureVisual(fullContent,folder,"r1pc-schematic-fullscreen.png");
-                    // Sähkön vaihetiedot avattuna: laatikko avautuu kaavion alle
-                    // eikä peitä piiriä.
+                    // Sähkön vaihetiedot avattuna: arvot avautuvat yhteen
+                    // paikkaan kaavion päälle eivätkä kaavion alle.
                     if(schematicView!=null) {
                         schematicView.ElectricalExpanded=true;
                         await Task.Delay(700);
                         if(schematicWindow is {} open && open.Content is FrameworkElement openContent)CaptureVisual(openContent,folder,"r1pc-schematic-electrical-open.png");
+                        if(schematicView.ElectricalPopupContent is {} popupContent)CaptureVisual(popupContent,folder,"r1pc-schematic-electrical-panel.png");
+                    }
+                    // Keskuskoneikon kaavio kuvatestissä. Piiri rakennetaan
+                    // paikallisesti, jotta layout voidaan tarkistaa myös silloin,
+                    // kun pilvessä ei ole avointa projektia.
+                    if(args.Contains("--rack")&&schematicView!=null) {
+                        schematicView.SetValue(CircuitView.ProjectProperty,RackDemoProject());
+                        schematicView.SetValue(CircuitView.ReadingProperty,RackDemoReading());
+                        schematicView.SetValue(CircuitView.LiveRolesProperty,RackDemoRoles());
+                        schematicView.SetValue(CircuitView.PowerProperty,RackDemoPower());
+                        await Task.Delay(900);
+                        if(schematicWindow is {} rackWindow && rackWindow.Content is FrameworkElement rackContent)CaptureVisual(rackContent,folder,"r1pc-rack.png");
                     }
                     schematicWindow?.Close();
                     // Mollier-kaavio erillisenä ikkunana. Kuvatestissä piirretään
@@ -75,7 +87,7 @@ public partial class MainWindow : Window {
                     await Task.Delay(900);
                     if(mollier.Content is FrameworkElement mollierContent)CaptureVisual(mollierContent,folder,"r1pc-mollier.png");
                     mollier.Close();
-                    var report=new {hardware_id=station.HardwareId,station.TestoStatus,station.TestoDetail,station.PowerStatus,station.PowerDetail,station.CloudStatus,upload_attempted=false,saved_user_restored=station.HasUser,paired_key_unchanged=station.PairingUnchanged,open_projects=station.OpenMeasurements.Count,station.OpenMeasurementStatus,interval_seconds=station.Settings.SampleIntervalSeconds,refrigerant=station.EffectiveFluid,assessment=station.Assessments.Select(a=>new{a.Severity,a.Title,a.Explanation}),channels=station.Rows.Select(r=>new {r.Channel.Serial,r.Channel.Model,r.Channel.Name,r.Channel.Value,r.Channel.Unit,r.Role,r.Stability}),station.Hint,verification,schematic=new{view_width=SchematicView.ActualWidth,view_height=SchematicView.ActualHeight,view_height_set=double.IsNaN(SchematicView.Height)?-1:SchematicView.Height,scroll_extent=SchematicScroll.ScrollableHeight,scroll_offset=SchematicScroll.VerticalOffset,viewport=SchematicScroll.ViewportWidth,panel=SchematicScroll.ActualWidth}};
+                    var report=new {hardware_id=station.HardwareId,station.TestoStatus,station.TestoDetail,station.PowerStatus,station.PowerDetail,station.CloudStatus,upload_attempted=false,saved_user_restored=station.HasUser,paired_key_unchanged=station.PairingUnchanged,open_projects=station.OpenMeasurements.Count,station.OpenMeasurementStatus,interval_seconds=station.Settings.SampleIntervalSeconds,refrigerant=station.EffectiveFluid,assessment=station.Assessments.Select(a=>new{a.Severity,a.Title,a.Explanation}),channels=station.Rows.Select(r=>new {r.Channel.Serial,r.Channel.Model,r.Channel.Name,r.Channel.Value,r.Channel.Unit,r.Role,r.Stability}),station.Hint,verification,schematic=new{view_width=SchematicView.ActualWidth,view_height=SchematicView.ActualHeight,view_height_set=double.IsNaN(SchematicView.Height)?-1:SchematicView.Height,scrollable=false}};
                     File.WriteAllText(Path.Combine(folder,"live-window-check.json"),JsonSerializer.Serialize(report,new JsonSerializerOptions {WriteIndented=true}));                }catch(Exception e){File.WriteAllText(Path.Combine(folder,"window-error.txt"),e.ToString());}
                 Close();
             }
@@ -174,6 +186,30 @@ public partial class MainWindow : Window {
         schematicWindow = window;
         window.Show();
     }
+    /// <summary>
+    /// Kuvatestin keskuskoneikko: kaksi höyrystintä ja kolme kompressoria.
+    /// Piiri piirtyy samalla tavalla kuin oikeassa projektissa, joten layout
+    /// voidaan tarkistaa myös ilman pilvessä olevaa projektia.
+    /// </summary>
+    private static R1.Core.ProjectConfiguration RackDemoProject() {
+        using var json=JsonDocument.Parse("{\"id\":\"smoke-rack\",\"name\":\"Keskuskoneikko (kuvatesti)\",\"refrigerant\":\"R410A\",\"equipment_type\":\"ground_source_hp\",\"evap_side_type\":\"brine\",\"cond_side_type\":\"water\",\"supply_phase\":\"3\",\"electrical_meter\":\"esp32\",\"measurement_setup\":{\"mode\":\"rack\",\"compressors\":3,\"evaporators\":2}}");
+        return R1.Core.ProjectConfiguration.Parse(json.RootElement);
+    }
+    /// <summary>Kuvatestin esimerkkilukemat kaavioon.</summary>
+    private static R1.Core.Reading RackDemoReading()=>new("smoke",DateTimeOffset.UtcNow.ToString("o"),new Dictionary<string,double?>{
+        ["p_low_barg"]=3.6,["p_high_barg"]=29.0,["t_suction_c"]=7.2,["t_discharge_c"]=128.5,["t_liquid_c"]=38.2,
+        ["electrical_power_w"]=2450,["electrical_current_a"]=11.2,["_status_electrical_connected"]=1
+    },new Dictionary<string,double?>());
+    /// <summary>Kuvatestin esimerkkilämpötilat ja virtaamat vesipuolelle.</summary>
+    private static Dictionary<string,double?> RackDemoRoles()=>new(){
+        ["CondOutTemperature"]=42.0,["CondInTemperature"]=34.0,["CondWaterFlow"]=17.6,
+        ["EvapOutTemperature"]=11.5,["EvapInTemperature"]=11.1,["WaterFlow"]=18.2,
+        ["HeatSupplyTemperature"]=48.0,["HeatReturnTemperature"]=38.0,["HeatFlow"]=2.4,["HeatCircuitFlow"]=16.5,
+        ["DhwSupplyTemperature"]=48.0,["EvapAirInTemperature"]=11.1,["EvapAirOutTemperature"]=11.5,
+        ["CondAirInTemperature"]=34.0,["CondAirOutTemperature"]=42.0
+    };
+    /// <summary>Kuvatestin esimerkki sähkön lukemista.</summary>
+    private static R1.Core.PowerData RackDemoPower()=>new(new Dictionary<string,double?>{{"tp",2.45},{"e",12.3}});
 
     /// <summary>
     /// Sopeuttaa ikkunan koon ja sijainnin näytön työalueeseen.

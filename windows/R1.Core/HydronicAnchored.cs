@@ -9,9 +9,9 @@ namespace R1.Core;
 public sealed record HydronicOptions(bool HeatingPump,bool FlowHeater,bool DhwTank,string DhwMode,string Buffer) {
     /// <summary>
     /// Oletukset kuten verkkokäyttöliittymässä: kiertopumppu on, käyttövesi-
-    /// varaaja on ja puskurivaraaja on sarjamallinen.
+    /// varaaja on ja puskurivaraajaa ei ole.
     /// </summary>
-    public static HydronicOptions Default=>new(true,false,true,"stored_potable","series");
+    public static HydronicOptions Default=>new(true,false,true,"stored_potable","none");
     /// <summary>Onko lämmityspiiri neliporainen puskurivaraaja.</summary>
     public bool FourPortBuffer=>Buffer=="four_port";
 }
@@ -65,9 +65,12 @@ public static class HydronicAnchored {
         if(element.ValueKind!=JsonValueKind.Object)return HydronicOptions.Default;
         bool Flag(string key,bool fallback)=>element.TryGetProperty(key,out var value)&&value.ValueKind==JsonValueKind.True?true:value.ValueKind==JsonValueKind.False?false:fallback;
         // Valinnat ovat samat kuin verkkokäyttöliittymässä: puuttuva arvo
-        // pitää kiertopumpun ja käyttövesivaraajan päällä, ja puskurivaraaja
-        // on sarjamallinen, ellei se ole neliporainen.
-        var buffer=element.TryGetProperty("buffer",out var b)&&b.ValueKind==JsonValueKind.String&&b.ToString()=="four_port"?"four_port":"series";
+        // pitää kiertopumpun ja käyttövesivaraajan päällä. Puskurivaraajan
+        // valinta kunnioitetaan: "none" tarkoittaa, ettei kaaviossa piirrä
+        // puskuria.
+        var buffer=element.TryGetProperty("buffer",out var b)&&b.ValueKind==JsonValueKind.String
+            ?b.ToString()=="four_port"?"four_port":b.ToString()=="series"?"series":"none"
+            :"none";
         var mode=element.TryGetProperty("dhw_mode",out var m)&&m.ValueKind==JsonValueKind.String&&m.ToString()=="fresh_water_coil"?"fresh_water_coil":"stored_potable";
         return new HydronicOptions(Flag("heating_pump",true),Flag("flow_heater",false),Flag("dhw_tank",true),mode,buffer);
     }
@@ -237,29 +240,29 @@ public static class HydronicAnchored {
             AddBox("evap_in_c","SISÄÄN","°C",boxX,inn.Y-ValueH/2);
             AddText(input.CollectionMedium,boxX+ValueW/2,inn.Y-ValueH/2-16,"middle",10,600);
             var supplyDropX=boxX-18;var returnRiserX=supplyDropX-48;
-            Seg("supply",face,outp.Y,boxRight,outp.Y);
-            Seg("supply",boxX,outp.Y,supplyDropX,outp.Y);
-            Seg("supply",supplyDropX,outp.Y,supplyDropX,supplyY);
-            Seg("return",face,inn.Y,boxRight,inn.Y);
-            Seg("return",boxX,inn.Y,returnRiserX,inn.Y);
-            Seg("return",returnRiserX,inn.Y,returnRiserX,returnY);
-            arrows.Add(new HydronicArrow(face-16,outp.Y,"left","supply"));
-            arrows.Add(new HydronicArrow(face-16,inn.Y,"right","return"));
+            Seg("ground_supply",face,outp.Y,boxRight,outp.Y);
+            Seg("ground_supply",boxX,outp.Y,supplyDropX,outp.Y);
+            Seg("ground_supply",supplyDropX,outp.Y,supplyDropX,supplyY);
+            Seg("ground_return",face,inn.Y,boxRight,inn.Y);
+            Seg("ground_return",boxX,inn.Y,returnRiserX,inn.Y);
+            Seg("ground_return",returnRiserX,inn.Y,returnRiserX,returnY);
+            arrows.Add(new HydronicArrow(face-16,outp.Y,"left","ground_supply"));
+            arrows.Add(new HydronicArrow(face-16,inn.Y,"right","ground_return"));
 
             var flowX=supplyDropX+16;
             AddBox("evap_flow","VIRTAAMA","l/min",flowX,supplyY-ValueH/2);
-            Seg("supply",supplyDropX,supplyY,flowX,supplyY);
+            Seg("ground_supply",supplyDropX,supplyY,flowX,supplyY);
             var pumpW=36.0;var pumpX=flowX+ValueW+18;
             AddSymbol(new HydronicSymbol("circulation_pump","brine-pump","Kiertopumppu",pumpX,supplyY-pumpW/2,pumpW,pumpW,pumpX+pumpW/2,supplyY+pumpW/2+12,"middle",null,"right",null));
-            Seg("supply",flowX+ValueW,supplyY,pumpX,supplyY);
+            Seg("ground_supply",flowX+ValueW,supplyY,pumpX,supplyY);
             var groundW=46.0;var groundX=pumpX+pumpW+26;var groundH=returnY-supplyY;
             AddSymbol(new HydronicSymbol("ground_collector","ground","Keruupiiri",groundX,supplyY,groundW,groundH,groundX+groundW/2,supplyY-8,"middle",null,"right",null));
-            Seg("supply",pumpX+pumpW,supplyY,groundX+groundW/2-7,supplyY);
+            Seg("ground_supply",pumpX+pumpW,supplyY,groundX+groundW/2-7,supplyY);
             var returnTop=supplyY-28;var returnX=groundX+groundW+18;
-            Seg("return",groundX+groundW/2+7,supplyY,groundX+groundW/2+7,returnTop);
-            Seg("return",groundX+groundW/2+7,returnTop,returnX,returnTop);
-            Seg("return",returnX,returnTop,returnX,returnY);
-            Seg("return",returnX,returnY,returnRiserX,returnY);
+            Seg("ground_return",groundX+groundW/2+7,supplyY,groundX+groundW/2+7,returnTop);
+            Seg("ground_return",groundX+groundW/2+7,returnTop,returnX,returnTop);
+            Seg("ground_return",returnX,returnTop,returnX,returnY);
+            Seg("ground_return",returnX,returnY,returnRiserX,returnY);
         }
 
         if(!double.IsFinite(minX))return null;

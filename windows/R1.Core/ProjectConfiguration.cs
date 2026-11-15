@@ -14,6 +14,31 @@ public static class CircuitDocument {
         }
         foreach(var n in Defaults())if(!result.Any(x=>x.Kind==n.Kind))result.Add(n);return result;
     }
+    /// <summary>
+    /// Piiridokumentti mittauskokoonpanon mukaan (sama kuin webissä).
+    ///
+    /// Keskuskoneikossa dokumenttiin tulee yksi solmu jokaiselle kompressorille ja
+    /// höyrystinelle sekä paisuntaventtiili jokaiselle höyrystinelle. Lisäksi
+    /// mukaan tulee yhteinen kuivain ja jokaiselle höyrystinelle oma
+    /// magneettiventtiili, jotta höyrystimet voi sulkea erikseen.
+    /// </summary>
+    public static List<CircuitNode> ForSetup(MeasurementSetup setup){
+        if(!setup.IsMulti)return Defaults();
+        var result=new List<CircuitNode>();
+        var evaps=Math.Clamp(setup.Evaporators,1,MeasurementSetup.MaxEvaporators);
+        var comps=Math.Clamp(setup.Compressors,1,MeasurementSetup.MaxCompressors);
+        for(var index=1;index<=evaps;index++)result.Add(new($"evap-{index}","evaporator","evaporator",index));
+        for(var index=1;index<=comps;index++)result.Add(new($"comp-{index}","compressor","suction",50+index));
+        result.Add(new("cond","condenser","condenser",0));
+        // Kuivain on yhteinen: se istuu yhteisellä nestelinjalla.
+        result.Add(new("drier","filter_drier","liquid",20));
+        for(var index=1;index<=evaps;index++){
+            // Magneettiventtiili on jokaisella höyrystimmellä oma.
+            result.Add(new($"solenoid-{index}","solenoid","liquid",30+index));
+            result.Add(new($"valve-{index}","expansion_valve","liquid",40+index,"txv"));
+        }
+        return result;
+    }
 }
 public sealed class ProjectConfiguration {
     public string Id {get;init;}="";public string Name {get;init;}="";public string Fluid {get;init;}="";public string Equipment {get;init;}="";
@@ -141,7 +166,7 @@ public sealed class ProjectConfiguration {
     /// null = tavallinen yhden silmukan piirustus.
     /// </summary>
     public PortableLayout? Layout {get;init;}
-    public List<CircuitNode> Nodes=>CircuitDocument.Parse(Circuit);
+    public List<CircuitNode> Nodes=>Setup.IsMulti?CircuitDocument.ForSetup(Setup):CircuitDocument.Parse(Circuit);
     /// <summary>
     /// Mittauspisteet, joita täydellinen analyysi tarvitsee tässä kokoonpanossa.
     ///

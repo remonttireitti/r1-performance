@@ -84,7 +84,9 @@ public static class SchematicTexts {
             "condenser"=>"",
             "compressor"=>ordinal!=null?"Kompressori "+ordinal:"Kompressori",
             "expansion_valve"=>ordinal!=null?"Paisuntaventtiili "+ordinal:"Paisuntaventtiili",
-            "solenoid"=>"Magneettiventtiili",
+            // Keskuskoneikossa jokaisella höyrystimmellä on oma
+            // magneettiventtiili, joten ne on numeroitava.
+            "solenoid"=>ordinal!=null?"Magneettiventtiili "+ordinal:"Magneettiventtiili",
             "receiver"=>"Nestesäiliö",
             "filter_drier"=>"Kuivain",
             "suction_filter"=>"Imusuodatin",
@@ -158,11 +160,11 @@ public static class SchematicTexts {
             var title=SymbolTitle(symbol);
             if(title=="")continue;
             var (w,h)=SchematicLayoutEngine.SymbolSize(symbol.Kind,symbol.Orientation);
-            // Pystysuuntainen paisuntaventtiili on käännetty, joten sen nimi
+            // Pystysuunnassa oleva venttiili on käännetty, joten sen nimi
             // piirtyy symbolin oikealle puolelle eikä keskitetysti. Muissa
             // symboleissa nimi on keskitetty: kompressorin nimi on alla ja
             // muiden yllä.
-            var vertical=symbol.Kind=="expansion_valve"&&symbol.Orientation=="vertical";
+            var vertical=symbol.Orientation=="vertical"&&(symbol.Kind=="expansion_valve"||symbol.Kind=="solenoid");
             var anchor=vertical?"start":"middle";
             var x=vertical?symbol.X+w+12:symbol.X+w/2;
             var baseY=vertical?symbol.Y+h/2:symbol.Y+(symbol.Kind=="compressor"?h+12:-10);
@@ -178,6 +180,9 @@ public static class SchematicTexts {
         var userLabelY=new Dictionary<string,double>();
         if(userLabels!=null)foreach(var instrument in layout.Instruments) {
             if(instrument.Kind=="pressure")continue;
+            // Kuumakaasun paikannimeä käytetään kompressorin omaa nimeä, joten
+            // sitä ei piirretä uudelleen (sama sääntö kuin webissä).
+            if(instrument.MetricKey.StartsWith("t_discharge"))continue;
             if(!userLabels.TryGetValue(instrument.MetricKey,out var label)||string.IsNullOrEmpty(label))continue;
             var below=instrument.Place=="below";
             var x=instrument.X;

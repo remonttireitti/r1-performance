@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using R1.Core;
@@ -7,7 +9,19 @@ namespace R1.PC;
 // Native vector port of bc-smartapp src/components/r1Schematic and r1Circuit.
 // Values are the same role-keyed, freshness-filtered reading used for upload.
 public sealed class CircuitView : FrameworkElement {
-    public CircuitView(){SizeChanged+=(_,_)=>UpdateContentHeight();}
+    public CircuitView(){
+        SizeChanged+=(_,_)=>UpdateContentHeight();
+        // Sähkön arvot avautuvat kaavion päälle omana ikkunanaan. Näin arvot
+        // ovat yhdessä paikassa eivätkä kaavion alla, joten kaavio ei kasva
+        // eikä sitä tarvitse vierittää.
+        electricalPopupContent=new StackPanel{Margin=new Thickness(4,2,4,2)};
+        electricalPopup=new Popup{
+            Child=new Border{Background=B("#1C212B"),BorderBrush=B("#475569"),BorderThickness=new Thickness(1),Padding=new Thickness(12,8,12,10),Child=electricalPopupContent},
+            AllowsTransparency=true,
+            StaysOpen=false,
+        };
+        electricalPopup.Closed+=(_,_)=>{electricalExpanded=false;};
+    }
     public static readonly DependencyProperty ReadingProperty=DependencyProperty.Register(nameof(Reading),typeof(Reading),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty ProjectProperty=DependencyProperty.Register(nameof(Project),typeof(ProjectConfiguration),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender,OnProjectChanged));
     /// <summary>Näytetäänkö lämmitys- ja lähtevä piiri kaavion alalaidassa.</summary>
@@ -20,16 +34,10 @@ public sealed class CircuitView : FrameworkElement {
     private static void OnProjectChanged(DependencyObject d,DependencyPropertyChangedEventArgs e){if(d is CircuitView view)view.UpdateContentHeight();}
     private static void OnShowHydronicChanged(DependencyObject d,DependencyPropertyChangedEventArgs e){if(d is CircuitView view)view.UpdateContentHeight();}
     private void UpdateContentHeight(){
-        if(FillView) { if(!double.IsNaN(Height))Height=double.NaN; return; }
-        // Kaavion korkeus tulee lasketusta layoutista, joten mittakaava on
-        // sama kuin webissä.
-        var scene=BuildScene();var total=scene.MaxX-scene.MinX;
-        if(total<=0||ActualWidth<=0)return;
-        // Kaavio skaalataan leveydelle kuten verkkosovelluksessa: korkeus
-        // kasvaa suhteessa, jolloin piiri mahtuu näkyviin eikä pieneene.
-        var height=scene.ContentHeight*(ActualWidth/total);
-        // Height on aluksi NaN (automaattinen), joten vertailu on tehtävä erikseen.
-        if(double.IsNaN(Height)||Math.Abs(Height-height)>0.5)Height=height;
+        // Kaavio sovitetaan näkymään: korkeus tulee ikkunasta ja mittakaava
+        // lasketaan piirroksen yhteydessä, joten kaaviossa ei ole vieritettävää
+        // aluetta eikä sitä venytetä leveydelle.
+        InvalidateVisual();
     }
     public static readonly DependencyProperty FluidProperty=DependencyProperty.Register(nameof(Fluid),typeof(string),typeof(CircuitView),new FrameworkPropertyMetadata("R410A",FrameworkPropertyMetadataOptions.AffectsRender));
     public Reading? Reading {get=>(Reading?)GetValue(ReadingProperty);set=>SetValue(ReadingProperty,value);}
@@ -56,22 +64,35 @@ public sealed class CircuitView : FrameworkElement {
     /// Kaavion tumma teema (SCADA-tyylinen).
     ///
     /// Tausta #12151C, komponenttilaatikot #1C212B, pääteksti valkoinen ja
-    /// matalapaine sininen / korkeapaine oranssi. Nestelinja on violetti, jotta
+    /// matalapaine sininen / korkeapaine oranssi. Nestelinja on keltainen, jotta
     /// se erottuu selvästi kuumakaasun oranssista ja imuputken sinisestä.
+    /// Lämmityspiirin menevä putki on punainen ja palaava sininen.
     /// </summary>
-    private static readonly Brush Ink=B("#FFFFFF"),Background=B("#12151C"),Surface=B("#1C212B"),Readout=B("#0F172A"),Muted=B("#A0AAB8"),Line=B("#475569"),LineSoft=B("#334155"),Low=B("#38BDF8"),High=B("#F97316"),Liquid=B("#A78BFA"),Secondary=B("#2DD4BF"),Supply=B("#F43F5E"),Return=B("#14B8A6"),Faint=B("#64748B"),Recording=B("#34D399");
+    private static readonly Brush Ink=B("#FFFFFF"),Background=B("#12151C"),Surface=B("#1C212B"),Readout=B("#0F172A"),Muted=B("#A0AAB8"),Line=B("#475569"),LineSoft=B("#334155"),Low=B("#38BDF8"),High=B("#F97316"),Liquid=B("#F3D13C"),Secondary=B("#2DD4BF"),Supply=B("#EF4444"),Return=B("#3B82F6"),Faint=B("#64748B"),Recording=B("#34D399");
     private static readonly Pen Outline=new(B("#64748B"),1.15);
     private readonly Thermo thermo=new();
     /// <summary>Onko sähkön vaihetiedot avattu.</summary>
     private bool electricalExpanded;
+    /// <summary>Sähkön arvot avautuvat tähän ikkunaan kaavion päälle.</summary>
+    private readonly Popup electricalPopup;
+    /// <summary>Sähköikkunan sisältö.</summary>
+    private readonly StackPanel electricalPopupContent;
     /// <summary>Yhteenveton ja avatun laatikon paikka kaavion koordinaateissa (napsautus).</summary>
-    private Rect stripRect,panelRect;
+    private Rect stripRect;
     /// <summary>Viimeisimmän piirroksen muunnokset, joilla napsautus muunnetaan kaavion koordinaateiksi.</summary>
     private double renderScale,renderTx,renderTy;
     /// <summary>
     /// Onko sähkön vaihetiedot avattu. Käytetään myös automaattisessa kuvatestissä.
     /// </summary>
-    public bool ElectricalExpanded {get=>electricalExpanded;set=>SetElectricalExpanded(value);}
+    public bool ElectricalExpanded {
+        get=>electricalExpanded;
+        set{
+            SetElectricalExpanded(value);
+            if(value)ShowElectricalPopup(ActualWidth/2,ActualHeight/2);
+        }
+    }
+    /// <summary>Sähköikkunan sisältö kuvatestiä varten.</summary>
+    public FrameworkElement? ElectricalPopupContent=>electricalPopupContent;
     /// <summary>Kaavion layout, lämmityspiiri ja mitat yhdessä paikassa.</summary>
     private sealed record Scene(SchematicLayout Layout,HydronicDrawing? Hydronic,double ContentHeight,double MinX,double MaxX,double BaseHeight);
     /// <summary>Sähkömittauksen sisältö: kokonaisteho ja vaihekohtaiset tiedot.</summary>
@@ -142,12 +163,25 @@ public sealed class CircuitView : FrameworkElement {
         var minX=Math.Min(0,hydronic?.MinX??0);var maxX=Math.Max(layout.Width,hydronic?.MaxX??0);
         // Alatunniste istuu piirin alle, joten se ei peitä mitään.
         var footerTop=Math.Max(layout.Height-70,(hydronic?.MaxY??0)+36);
-        var baseHeight=footerTop+78;
+        // Selitteen toinen rivi tarvitsee lisää korkeutta.
+        var baseHeight=footerTop+(LegendRows(hydronic).Count>1?96:78);
         var contentHeight=baseHeight;
-        // Sähkön vaihetiedot avataan tarvittaessaan. Avattu laatikko piirretään
-        // kaavion alle varattuun tilaan, joten se ei peitä piiriä.
-        if(electricalExpanded)contentHeight=baseHeight+ReadElectrical().Height+26+40;
         return new Scene(layout,hydronic,contentHeight,minX,maxX,baseHeight);
+    }
+    /// <summary>
+    /// Värisellitteen rivit: kylmäaineen putket ylhäällä ja vesipuolen putket
+    /// alhaalla. Sama jako kuin webissä.
+    /// </summary>
+    private static List<List<(string Text,Brush Brush)>> LegendRows(HydronicDrawing? hydronic){
+        var rows=new List<List<(string Text,Brush Brush)>>{new(){("Imu",Low),("Kuumakaasu",High),("Neste",Liquid)}};
+        var water=new List<(string Text,Brush Brush)>();
+        if(hydronic!=null){
+            if(hydronic.Heating){water.Add(("Lämmitys lähtö",Supply));water.Add(("Lämmitys paluu",Return));}
+            if(hydronic.Collection){water.Add(("Keruu lähtö",Return));water.Add(("Keruu paluu",Supply));}
+            if(hydronic.Symbols.Any(s=>s.Kind=="dhw_tank")){water.Add(("Kuuma käyttövesi",Supply));water.Add(("Kylmä käyttövesi",Return));}
+        }
+        if(water.Count>0)rows.Add(water);
+        return rows;
     }
     /// <summary>
     /// Kaavion tekstien sijaintisuunnitelma.
@@ -175,7 +209,12 @@ public sealed class CircuitView : FrameworkElement {
         // webissä myös vanhoissa projekteissa.
         var scene=BuildScene();var layout=scene.Layout;
         var totalWidth=scene.MaxX-scene.MinX;
-        var scale=FillView?Math.Min(ActualWidth/totalWidth,ActualHeight/scene.ContentHeight):ActualWidth/totalWidth;if(!double.IsFinite(scale)||scale<=0)return;
+        // Kaavio sovitetaan näkymään molemmissa suunnissa, joten koko piiri on
+        // näkyvissä ilman vieritystä.
+        var scaleByWidth=ActualWidth/totalWidth;
+        var scaleByHeight=ActualHeight>0?ActualHeight/scene.ContentHeight:scaleByWidth;
+        var scale=Math.Min(scaleByWidth,scaleByHeight);
+        if(!double.IsFinite(scale)||scale<=0)return;
         // Muunnosta säilytetään, jotta napsautus osuu oikeaan kohtaan.
         var tx=(ActualWidth-totalWidth*scale)/2-scene.MinX*scale;var ty=(ActualHeight-scene.ContentHeight*scale)/2;
         renderScale=scale;renderTx=tx;renderTy=ty;
@@ -200,11 +239,12 @@ public sealed class CircuitView : FrameworkElement {
         var plan=TextPlan(scene);
         foreach(var symbol in layout.Symbols) {
             dc.PushTransform(new TranslateTransform(symbol.X,symbol.Y));
-            // Pystysuuntainen paisuntaventtiili on käännetty: sama käännös kuin
-            // webissä (translate(0 68) rotate(-90)), jolloin piste (x, y) ->
-            // (y, 68 - x) ja laatikko on 52 x 68.
-            var vertical=symbol.Kind=="expansion_valve"&&symbol.Orientation=="vertical";
-            if(vertical)dc.PushTransform(new MatrixTransform(new Matrix(0,-1,1,0,0,68)));
+            // Pystysuunnassa oleva venttiili on käännetty: sama käännös kuin
+            // webissä (translate(0 h) rotate(-90)), jolloin piste (x, y) ->
+            // (y, h - x). Paisuntaventtiilin laatikko on 52 x 68 ja
+            // magneettiventtiilin 58 x 64.
+            var vertical=symbol.Orientation=="vertical"&&(symbol.Kind=="expansion_valve"||symbol.Kind=="solenoid");
+            if(vertical)dc.PushTransform(new MatrixTransform(new Matrix(0,-1,1,0,0,symbol.Kind=="solenoid"?64:68)));
             Symbol(dc,new CircuitNode(symbol.Id,symbol.Kind,"suction",0,symbol.Variant));
             if(vertical)dc.Pop();
             dc.Pop();
@@ -250,14 +290,16 @@ public sealed class CircuitView : FrameworkElement {
         // Väriselite: putkien väri kertoo, mitä putkessa kulkee. Selite on
         // vasemmalla ja kylmäaineen nimi oikealla, kuten webissä. Vesipuolen
         // värit näytetään vain, kun kaaviossa on lämmitys- tai kerupiiri.
-        var legendItems=new List<(string Text,Brush Brush)>{("Imu",Low),("Kuumakaasu",High),("Neste",Liquid)};
-        if(anchoredHydronic!=null){legendItems.Add(("Lämmin lähtö",Supply));legendItems.Add(("Viileä paluu",Return));}
+        var legendRows=LegendRows(anchoredHydronic);
         var legendY=footerTop+62;
-        var legendX=scene.MinX+28;
-        foreach(var item in legendItems){
-            Segment(dc,legendX,legendY,legendX+28,legendY,item.Brush,1.4);
-            TextLeft(dc,item.Text,legendX+34,legendY,8.5,Muted);
-            legendX+=34+item.Text.Length*4.9+20;
+        for(var rowIndex=0;rowIndex<legendRows.Count;rowIndex++){
+            var legendX=scene.MinX+28;
+            var y=legendY+rowIndex*18;
+            foreach(var item in legendRows[rowIndex]){
+                Segment(dc,legendX,y,legendX+28,y,item.Brush,1.4);
+                TextLeft(dc,item.Text,legendX+34,y,8.5,Muted);
+                legendX+=34+item.Text.Length*4.9+20;
+            }
         }
         TextAt(dc,"Asteikon sisälukemat ovat kyllästyslämpöjä, "+Fluid,scene.MaxX-28,legendY,8.5,Muted,"end");
         Text(dc,Fluid+" · bar(g) / °C"+(ManualRoles?.Length>0?" · * käsinarvo":""),layout.Width/2,21,11,Muted,false,true);dc.Pop();dc.Pop();
@@ -277,6 +319,15 @@ public sealed class CircuitView : FrameworkElement {
     /// <summary>Putken väri tonin mukaan (sama jako kuin webissä).</summary>
     private static Brush Tone(string tone)=>tone switch {
         "low"=>Low,"high"=>High,"liquid"=>Liquid,"secondary"=>Secondary,_=>Line};
+    /// <summary>
+    /// Vesipuolen putken väri sävyn mukaan.
+    ///
+    /// Lämmityspiirissä menevä putki on punainen ja palaava sininen. Keruupiiri
+    /// kääntää värit: vaihtimeltä lähtevä putki on sininen ja maasta palaava
+    /// punainen.
+    /// </summary>
+    private static Brush HydronicTone(string tone)=>tone switch {
+        "supply"=>Supply,"return"=>Return,"ground_supply"=>Return,"ground_return"=>Supply,_=>Return};
     /// <summary>
     /// Mittarin arvolaatikko: käyttäjän antama paikan nimi tai mittausavain
     /// sekä mitattu arvo.
@@ -318,13 +369,17 @@ public sealed class CircuitView : FrameworkElement {
         // täsmälleen samalla tavalla.
         var tagY=below?instrument.Y+22:instrument.Y-62;
         Segment(dc,instrument.X,instrument.Y,instrument.X,below?tagY:tagY+16,tone,1);
-        dc.DrawEllipse(Surface,Outline,new(instrument.X,below?instrument.Y+8:instrument.Y-8),3.4,3.4);
+        // Mittaripiste täytetään putken värisellä, joten putki näyttää jatkuvan
+        // mittarin läpi eikä pääty tyhjään renkaaseen.
+        dc.DrawEllipse(tone,new Pen(Ink,1.1),new(instrument.X,below?instrument.Y+8:instrument.Y-8),3.4,3.4);
         dc.DrawRectangle(Surface,new Pen(tone,1),new(instrument.X-boxWidth/2,tagY,boxWidth,SchematicTexts.BoxH));
         Text(dc,caption,instrument.X,tagY+8,SchematicTexts.BoxCaptionSize,Muted);
         Text(dc,value==null?"ei mitattu":F(value,1)+" °C",instrument.X,tagY+19,value==null?10:12,value==null?Faint:Ink,true);
         // Käyttäjän antama paikan nimi mittarin vieressä, kuten webissä. Jos
         // paikalle on jo jokin muu teksti, nimi siirtyy omaan riviinsä.
-        if(!string.IsNullOrEmpty(userLabel)){
+        // Kuumakaasun kohdalla nimeä käytetään kompressorin omaa nimeä, joten
+        // sitä ei piirretä uudelleen.
+        if(!string.IsNullOrEmpty(userLabel)&&!instrument.MetricKey.StartsWith("t_discharge")){
             var labelY=plan.UserLabelY.TryGetValue(instrument.MetricKey,out var placed)?placed:(below?instrument.Y+60:instrument.Y-70);
             Text(dc,userLabel,instrument.X,labelY,SchematicTexts.UserLabelSize,Muted);
         }
@@ -379,8 +434,8 @@ public sealed class CircuitView : FrameworkElement {
     /// arvojen laatikot samalla ulkoasulla.
     /// </summary>
     private void HydronicView(DrawingContext dc,HydronicDrawing drawing) {
-        foreach(var pipe in drawing.Pipes)Segment(dc,pipe.X1,pipe.Y1,pipe.X2,pipe.Y2,pipe.Tone=="supply"?Supply:Return,1.6);
-        foreach(var arrow in drawing.Arrows)ArrowGlyph(dc,arrow.X,arrow.Y,arrow.Tone=="supply"?Supply:Return,arrow.Dir);
+        foreach(var pipe in drawing.Pipes)Segment(dc,pipe.X1,pipe.Y1,pipe.X2,pipe.Y2,HydronicTone(pipe.Tone),1.6);
+        foreach(var arrow in drawing.Arrows)ArrowGlyph(dc,arrow.X,arrow.Y,HydronicTone(arrow.Tone),arrow.Dir);
         foreach(var joint in drawing.Joints)dc.DrawEllipse(Supply,new Pen(Ink,.6),new(joint.X,joint.Y),3.4,3.4);
         foreach(var symbol in drawing.Symbols) {
             dc.PushTransform(new TranslateTransform(symbol.X,symbol.Y));
@@ -521,14 +576,12 @@ public sealed class CircuitView : FrameworkElement {
         return new(kw,source.CurrentA,sourceText,lines,height);
     }
     /// <summary>
-    /// Sähkön yhteenveto ja avattava vaihetietojen laatikko.
+    /// Sähkön yhteenveto. Arvot avautuvat kaavion päälle.
     ///
-    /// Yhteenveto (kW) on aina näkyvissä, mutta se on matala ja sijoitettu
-    /// kompressorin alle, jossa piirissä on tyhjää tilaa: se ei peitä
-    /// paisuntaventtiiliä eikä muuta piirin osaa. Vaihekohtaiset tiedot
-    /// (jännite, virta, tehokerroin) avataan napsauttamalla yhteenvetoa, ja
-    /// avattu laatikko piirretään kaavion alle varattuun tilaan, joten se ei
-    /// peitä piiriä edes avattuna.
+    /// Yhteenveto (kW) on aina näkyvissä kaavion yläreunassa. Vaihekohtaiset
+    /// tiedot (jännite, virta, tehokerroin) avataan napsauttamalla yhteenvetoa,
+    /// ja ne näytetään yhdessä paikassa kaavion päällä avautuvassa ikkunassa.
+    /// Näin arvot eivät ole kaavion alla eikä kaavio kasva niiden vuoksi.
     /// </summary>
     private void Electrical(DrawingContext dc,SchematicElectrical region,Scene scene) {
         var data=ReadElectrical();
@@ -544,14 +597,31 @@ public sealed class CircuitView : FrameworkElement {
         Text(dc,stateText,cx,region.Y+57,9,Muted);
         if(data.CurrentA is {} current)Text(dc,"I "+F(current,1)+" A",cx,region.Y+70,10,Ink,true,true);
         stripRect=new Rect(region.X,region.Y,region.W,region.H);
-        if(!electricalExpanded)return;
-        // Avattu laatikko piirretään kaavion alle varattuun tilaan.
-        var panelTop=scene.BaseHeight+14;
-        var panelWidth=Math.Max(region.W,data.Lines.Max(l=>Measure(l.Text,l.Size,l.Mono,l.Bold))+28);
-        dc.DrawRectangle(Surface,new Pen(Line,.8),new(cx-panelWidth/2,panelTop,panelWidth,data.Height));
-        var y=panelTop+16.0;
-        foreach(var line in data.Lines){Text(dc,line.Text,cx,y,line.Size,line.Brush,line.Mono,line.Bold);y+=line.Size+3.5;}
-        panelRect=new Rect(cx-panelWidth/2,panelTop,panelWidth,data.Height);
+    }
+    /// <summary>
+    /// Sähkön arvot avautuvat kaavion päälle omana ikkunanaan.
+    ///
+    /// Arvot ovat yhdessä paikassa eivätkä kaavion alla, joten kaavio ei
+    /// kasva eikä sitä tarvitse vierittää.
+    /// </summary>
+    private void ShowElectricalPopup(double elementX,double elementY){
+        var data=ReadElectrical();
+        electricalPopupContent.Children.Clear();
+        foreach(var line in data.Lines){
+            electricalPopupContent.Children.Add(new TextBlock{
+                Text=line.Text,
+                FontSize=line.Size,
+                Foreground=line.Brush,
+                FontFamily=new FontFamily(line.Mono?"Consolas":"Segoe UI"),
+                FontWeight=line.Bold?FontWeights.SemiBold:FontWeights.Normal,
+                Margin=new Thickness(0,0,0,3),
+            });
+        }
+        electricalPopup.PlacementTarget=this;
+        electricalPopup.Placement=System.Windows.Controls.Primitives.PlacementMode.Relative;
+        electricalPopup.HorizontalOffset=elementX;
+        electricalPopup.VerticalOffset=elementY;
+        electricalPopup.IsOpen=true;
     }
     /// <summary>Tekstin leveys nykyisellä fontilla.</summary>
     private static double Measure(string text,double size,bool mono=false,bool bold=false)=>Format(text,size,Ink,mono,bold).Width;
@@ -566,20 +636,25 @@ public sealed class CircuitView : FrameworkElement {
         if(renderScale<=0)return;
         var p=e.GetPosition(this);
         var sx=(p.X-renderTx)/renderScale;var sy=(p.Y-renderTy)/renderScale;
-        if(stripRect.Contains(sx,sy)){SetElectricalExpanded(!electricalExpanded);e.Handled=true;return;}
-        if(electricalExpanded&&panelRect.Contains(sx,sy)){SetElectricalExpanded(false);e.Handled=true;}
+        if(stripRect.Contains(sx,sy)){
+            SetElectricalExpanded(!electricalExpanded);
+            if(electricalExpanded)ShowElectricalPopup(p.X+12,p.Y+12);
+            e.Handled=true;return;
+        }
     }
     protected override void OnMouseMove(MouseEventArgs e) {
         base.OnMouseMove(e);
         if(renderScale<=0)return;
         var p=e.GetPosition(this);
         var sx=(p.X-renderTx)/renderScale;var sy=(p.Y-renderTy)/renderScale;
-        Cursor=stripRect.Contains(sx,sy)||(electricalExpanded&&panelRect.Contains(sx,sy))?Cursors.Hand:Cursors.Arrow;
+        Cursor=stripRect.Contains(sx,sy)?Cursors.Hand:Cursors.Arrow;
     }
-    /// <summary>Avaa tai sulkee sähkön vaihetiedot ja laskee kaavion korkeuden uudelleen.</summary>
+    /// <summary>Avaa tai sulkee sähkön vaihetiedot.</summary>
     private void SetElectricalExpanded(bool value) {
         if(electricalExpanded==value)return;
-        electricalExpanded=value;UpdateContentHeight();InvalidateVisual();
+        electricalExpanded=value;
+        if(!value)electricalPopup.IsOpen=false;
+        InvalidateVisual();
     }
     private void Gauge(DrawingContext dc,double cx,double cy,string caption,double? value,bool high) {
         var accent=high?High:Low;var (min,max,step)=thermo.PressureScale(Fluid,high,value);

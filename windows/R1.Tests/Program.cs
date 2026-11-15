@@ -468,7 +468,7 @@ Test("Yhden laitteen kaavion koordinaatit ovat samat kuin webissä",()=>{
         new("cond","condenser","condenser",0),
         new("valve","expansion_valve","liquid",40,"txv")};
     var layout=SchematicLayoutEngine.Layout(nodes);
-    Near(layout.Width,1004);Near(layout.Height,816);
+    Near(layout.Width,1004);Near(layout.Height,828);
     Assert(layout.Paths.Count==4,"putkien määrä");
     var evaporator=layout.Symbols.First(s=>s.Kind=="evaporator");
     var compressor=layout.Symbols.First(s=>s.Kind=="compressor");
@@ -499,7 +499,7 @@ Test("Yhden laitteen kaavion koordinaatit ovat samat kuin webissä",()=>{
     Near(hydronic.CondOutX,870);Near(hydronic.CondOutY,348);
     Near(hydronic.CondInX,870);Near(hydronic.CondInY,292);
     Near(hydronic.CondFaceX,836);
-    Near(hydronic.SupplyY,608);Near(hydronic.ReturnY,776);
+    Near(hydronic.SupplyY,620);Near(hydronic.ReturnY,788);
     var electrical=layout.Electrical;
     Assert(electrical!=null,"sähköalue");
     Near(electrical!.X,376);Near(electrical.Y,40);Near(electrical.W,252);Near(electrical.H,92);
@@ -511,14 +511,19 @@ Test("Keskuskoneikon kaavion koordinaatit ovat samat kuin webissä",()=>{
         new("comp-1","compressor","suction",50),
         new("comp-2","compressor","suction",51),
         new("cond-1","condenser","condenser",0),
-        new("valve-1","expansion_valve","liquid",40,"txv"),
-        new("valve-2","expansion_valve","liquid",41,"txv")};
+        new("drier","filter_drier","liquid",20),
+        new("solenoid-1","solenoid","liquid",31),
+        new("solenoid-2","solenoid","liquid",32),
+        new("valve-1","expansion_valve","liquid",41,"txv"),
+        new("valve-2","expansion_valve","liquid",42,"txv")};
     var layout=SchematicLayoutEngine.Layout(nodes);
-    Near(layout.Width,1456);Near(layout.Height,880);
-    Assert(layout.Paths.Count==13,"putkien määrä");
+    Near(layout.Width,1456);Near(layout.Height,920);
+    Assert(layout.Paths.Count==16,"putkien määrä");
     var evaporators=layout.Symbols.Where(s=>s.Kind=="evaporator").ToList();
     var compressors=layout.Symbols.Where(s=>s.Kind=="compressor").ToList();
     var valves=layout.Symbols.Where(s=>s.Kind=="expansion_valve").ToList();
+    var solenoids=layout.Symbols.Where(s=>s.Kind=="solenoid").ToList();
+    var driers=layout.Symbols.Where(s=>s.Kind=="filter_drier").ToList();
     Near(evaporators[0].X,168);Near(evaporators[0].Y,268);
     Near(evaporators[1].X,424);Near(evaporators[1].Y,268);
     Near(compressors[0].X,820);Near(compressors[0].Y,358);
@@ -527,14 +532,26 @@ Test("Keskuskoneikon kaavion koordinaatit ovat samat kuin webissä",()=>{
     Near(valves[0].X,278);Near(valves[0].Y,464);
     Near(valves[1].X,534);Near(valves[1].Y,464);
     Assert(valves.All(v=>v.Orientation=="vertical"),"paisuntaventtiilit ovat pystyssä");
+    // Kuivain on yhteinen ja jokaisella höyrystimmellä on oma
+    // magneettiventtiili pystyssä nestelinjalla.
+    Assert(driers.Count==1,"kuivain on yhteinen");
+    Near(driers[0].X,1122);Near(driers[0].Y,620);
+    Assert(solenoids.Count==2,"jokaisella höyrystimmellä on magneettiventtiili");
+    Near(solenoids[0].X,264);Near(solenoids[0].Y,516);
+    Near(solenoids[1].X,520);Near(solenoids[1].Y,516);
+    Assert(solenoids.All(s=>s.Orientation=="vertical"),"magneettiventtiilit ovat pystyssä");
     // Imupuutaras nousee höyrystimen oikeasta reunasta yhteiselle rungolle.
     Near(layout.Paths[0].Points[0].X,304);Near(layout.Paths[0].Points[1].X,352);Near(layout.Paths[0].Points[2].Y,192);
     Near(layout.Paths[1].Points[0].X,560);Near(layout.Paths[1].Points[1].X,608);Near(layout.Paths[1].Points[2].Y,192);
-    // Yhteinen imurunko jatkuu kompressorikolonnille ja mittauspuraan.
-    Near(layout.Paths[2].Points[0].X,328);Near(layout.Paths[2].Points[1].X,680);Near(layout.Paths[2].Points[2].Y,542);
-    // Nestelinja kulkee koko piirin alapuolella ja nousee höyrystimen alle.
-    Near(layout.Paths[8].Points[0].X,1220);Near(layout.Paths[8].Points[1].Y,744);Near(layout.Paths[8].Points[2].X,304);
-    Near(layout.Paths[9].Points[1].Y,532);Near(layout.Paths[10].Points[0].Y,464);Near(layout.Paths[10].Points[1].Y,424);
+    // Yhteinen imurunko alkaa ensimmäisestä haarasta ja laskeutuu viimeisen
+    // kompressorin liitokseen, joten putki ei pääty mihinkään.
+    Near(layout.Paths[2].Points[0].X,352);Near(layout.Paths[2].Points[1].X,680);Near(layout.Paths[2].Points[2].Y,498);
+    // Nestelinja kulkee koko piirin alapuolella, kuivain katkaisee sen ja
+    // kunkin höyrystimen haarassa on oma magneettiventtiili.
+    Near(layout.Paths[8].Points[0].X,1220);Near(layout.Paths[8].Points[1].Y,640);Near(layout.Paths[8].Points[2].X,1196);
+    Near(layout.Paths[9].Points[0].X,1122);Near(layout.Paths[9].Points[1].X,304);
+    Near(layout.Paths[10].Points[1].Y,580);Near(layout.Paths[11].Points[0].Y,516);Near(layout.Paths[11].Points[1].Y,532);
+    Near(layout.Paths[12].Points[0].Y,464);Near(layout.Paths[12].Points[1].Y,424);
     SchematicInstrument Instrument(string key)=>layout.Instruments.First(i=>i.MetricKey==key);
     Near(Instrument("p_low_barg").X,236);Near(Instrument("p_low_barg").Y,112);
     Near(Instrument("p_high_barg").X,1220);Near(Instrument("p_high_barg").Y,112);
@@ -544,8 +561,12 @@ Test("Keskuskoneikon kaavion koordinaatit ovat samat kuin webissä",()=>{
     Near(Instrument("t_suction_2_c").X,608);Near(Instrument("t_suction_2_c").Y,240);Assert(Instrument("t_suction_2_c").Place=="below");
     Near(Instrument("t_discharge_c").X,932);Near(Instrument("t_discharge_c").Y,394);Assert(Instrument("t_discharge_c").Place=="above");
     Near(Instrument("t_discharge_2_c").X,932);Near(Instrument("t_discharge_2_c").Y,498);Assert(Instrument("t_discharge_2_c").Place=="above");
-    Near(Instrument("t_suction_header_c").X,680);Near(Instrument("t_suction_header_c").Y,542);Assert(Instrument("t_suction_header_c").Place=="below");
-    Near(Instrument("t_liquid_c").X,1102);Near(Instrument("t_liquid_c").Y,744);Assert(Instrument("t_liquid_c").Place=="above");
+    Near(Instrument("t_suction_header_c").X,480);Near(Instrument("t_suction_header_c").Y,192);Assert(Instrument("t_suction_header_c").Place=="above");
+    // Yhteisen imuputken laatikko on rungon yläpuolella, joten sen nimi ei
+    // painu höyrystimen symbolin päälle.
+    var evaporator=layout.Symbols.First(s=>s.Kind=="evaporator");
+    Assert(192-62+28<evaporator.Y,"laatikko jää höyrystimen yläpuolelle");
+    Near(Instrument("t_liquid_c").X,1062);Near(Instrument("t_liquid_c").Y,640);Assert(Instrument("t_liquid_c").Place=="above");
     var hydronic=layout.Hydronic;
     Assert(hydronic!=null,"hydroniikan kiinnityskohdat");
     Near(hydronic!.EvapOutX,134);Near(hydronic.EvapOutY,376);
@@ -554,7 +575,9 @@ Test("Keskuskoneikon kaavion koordinaatit ovat samat kuin webissä",()=>{
     Near(hydronic.CondOutX,1322);Near(hydronic.CondOutY,376);
     Near(hydronic.CondInX,1322);Near(hydronic.CondInY,320);
     Near(hydronic.CondFaceX,1288);
-    Near(hydronic.SupplyY,636);Near(hydronic.ReturnY,840);
+    // Lämmitys- ja kerupiiri ovat nestelinjan alla, joten nestelinja ei jää
+    // niiden taakse.
+    Near(hydronic.SupplyY,712);Near(hydronic.ReturnY,880);
     var electrical=layout.Electrical;
     Assert(electrical!=null,"sähköalue");
     Near(electrical!.X,602);Near(electrical.Y,40);Near(electrical.W,252);Near(electrical.H,92);
@@ -567,6 +590,9 @@ List<CircuitNode> RackNodes(int compressors,int evaporators) {
     for(var i=1;i<=evaporators;i++)nodes.Add(new($"evap-{i}","evaporator","evaporator",i));
     for(var i=1;i<=compressors;i++)nodes.Add(new($"comp-{i}","compressor","suction",50+i));
     nodes.Add(new("cond","condenser","condenser",0));
+    // Kuivain on yhteinen ja jokaisella höyrystimmellä on oma magneettiventtiili.
+    nodes.Add(new("drier","filter_drier","liquid",20));
+    for(var i=1;i<=evaporators;i++)nodes.Add(new($"solenoid-{i}","solenoid","liquid",30+i));
     for(var i=1;i<=evaporators;i++)nodes.Add(new($"valve-{i}","expansion_valve","liquid",40+i,"txv"));
     return nodes;
 }
@@ -621,7 +647,7 @@ Test("Putket eivät riste toisiinsa",()=>{
         }
     }
 });
-Test("Imupuussa on T-haara jokaisen höyrystimen kohdalla",()=>{
+Test("Imupuussa on haarukka jokaisen höyrystimen kohdalla",()=>{
     var layout=SetupLayout(3,2);
     var suction=layout.Paths.Where(p=>p.Tone=="low").ToList();
     // Yhteinen imurunko on vaakasuunnassa ja korkeimmallaan.
@@ -631,16 +657,22 @@ Test("Imupuussa on T-haara jokaisen höyrystimen kohdalla",()=>{
     var headerLeft=Math.Min(header.Points[0].X,header.Points[1].X);
     var headerRight=Math.Max(header.Points[0].X,header.Points[1].X);
     foreach(var evap in layout.Symbols.Where(s=>s.Kind=="evaporator")) {
-        // Kunkin höyrystimen haarassa on T-haara: haara nousee rungon sisäpuolelle.
+        // Kunkin höyrystimen haarassa on haarukka: haara nousee rungon sisäpuolelle.
         var branch=suction.FirstOrDefault(p=>{
             var first=p.Points[0];var last=p.Points[^1];var before=p.Points[^2];
             return first.X==evap.X+136&&last.Y==headerY&&last.X==before.X;});
         Assert(branch!=null,"höyrystimen imupuutaras puuttuu");
         var joint=branch!.Points[^1];
-        Assert(joint.X>headerLeft+0.5&&joint.X<headerRight-0.5,"T-haara ei ole rungon varrella");
+        Assert(joint.X>=headerLeft-0.5&&joint.X<=headerRight+0.5,"haarukka ei ole rungon varrella");
         // Haaralle ei saa jäädä toista höyrystintä väliin.
         Assert(joint.X>evap.X+136,"imupuutaras on höyrystimen vasemmalla puolella");
     }
+    // Runko alkaa ensimmäisestä haarasta, joten vasemmalla ei ole avointa päätä.
+    var firstBranch=suction.FirstOrDefault(p=>{
+        var first=p.Points[0];var last=p.Points[^1];
+        return first.X==layout.Symbols.Where(s=>s.Kind=="evaporator").First().X+136&&last.Y==headerY;});
+    Assert(firstBranch!=null,"ensimmäisen höyrystimen haarukka puuttuu");
+    Near(headerLeft,firstBranch!.Points[^1].X);
     // Runko jatkuu rungosta kompressorin imupuolelle.
     var trunkX=header.Points[^1].X;
     foreach(var compressor in layout.Symbols.Where(s=>s.Kind=="compressor"))Assert(trunkX<compressor.X,"imurunko ei jatku kompressorikolonnille");
