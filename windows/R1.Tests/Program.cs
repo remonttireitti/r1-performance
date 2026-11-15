@@ -1043,15 +1043,27 @@ Test("measurement_setup: yksipiirinen kokoonpano lukee paikat ja avaimet",()=>{
     Assert(setup.Slots[1].Key=="t_discharge_c","kuumakaasun avain");
 });
 Test("measurement_setup: rack-kokoonpano on monipisteinen ja avaimet instanssikohtaisia",()=>{
+    // Keskuskoneikossa on yksi yhteinen imuputki, joten vanha tallennus, jossa
+    // höyrystimillä oli omat imuputket, pudotetaan.
     using var json=JsonDocument.Parse("{\"version\":1,\"mode\":\"rack\",\"compressors\":2,\"evaporators\":2,\"slots\":[{\"id\":\"suction_line_2\",\"position\":\"suction_line\",\"index\":2,\"label\":\"Höyrystin 2 imu\"},{\"id\":\"discharge_line_2\",\"position\":\"discharge_line\",\"index\":2,\"label\":\"Kompressori 2 kuumakaasu\"},{\"id\":\"evap_outlet_1\",\"position\":\"evap_outlet\",\"index\":1,\"label\":\"Höyrystin 1 ulostulo\"}],\"units\":[{\"index\":1,\"kind\":\"compressor\",\"modelId\":\"m1\",\"isEstimate\":false,\"estimateNote\":null}]}");
     var setup=MeasurementSetup.Parse(json.RootElement);
     Assert(setup.IsMulti,"rack on monipisteinen");
     Assert(setup.Compressors==2&&setup.Evaporators==2,"määrät");
-    Assert(setup.Slots.Count==3,"paikat");
-    Assert(setup.Slots[0].Key=="t_suction_2_c","toinen imuputki");
-    Assert(setup.Slots[1].Key=="t_discharge_2_c","toinen kuumakaasu");
-    Assert(setup.Slots[2].Key=="evap_outlet_1_c","ulostuloputki");
+    Assert(setup.Slots.Count==2,"paikat");
+    Assert(setup.Slots.All(s=>s.Position!="suction_line"),"rack-kokoonpanossa ei ole höyrystimen omia imuputkia");
+    Assert(setup.Slots[0].Key=="t_discharge_2_c","toinen kuumakaasu");
+    Assert(setup.Slots[1].Key=="evap_outlet_1_c","ulostuloputki");
     Assert(setup.Units.Count==1&&setup.Units[0].ModelId=="m1","piirin laite");
+});
+Test("measurement_setup: rack-kokoonpanossa mitataan ulostuloputki ja yhteinen imuputki",()=>{
+    var slots=MeasurementSetup.SlotsFor("rack",2,2);
+    Assert(slots.All(s=>s.Position!="suction_line"),"rack-kokoonpanossa ei ole höyrystimen omia imuputkia");
+    Assert(slots.Count(s=>s.Position=="suction_header")==1,"yhteinen imuputki");
+    Assert(slots.Count(s=>s.Position=="evap_outlet")==2,"jokaisella höyrystimellä oma ulostuloputki");
+    Assert(slots.Count(s=>s.Position=="discharge_line")==2,"jokaisella kompressorilla oma kuumakaasu");
+    // Yksipiirissä imuputki mitataan edelleen.
+    var single=MeasurementSetup.SlotsFor("single",1,1);
+    Assert(single.Any(s=>s.Position=="suction_line"&&s.Key=="t_suction_c"),"yksipiirin imuputki");
 });
 Test("measurement_setup: puuttuva sarake ei kaada projektin lukea",()=>{
     using var json=JsonDocument.Parse("{\"id\":\"p\",\"refrigerant\":\"R32\"}");
@@ -1120,11 +1132,14 @@ Test("Monipisteessä anturin rooli on paikan mittausavain",()=>{
     Assert(Measurement.ProbeRoleReports(new[]{new Input(temp,"DischargeTemperature",true)}).Single().role=="t_discharge_c","ilman sidontaa klassinen rooli");
 });
 Test("Monipisteisessä kokoonpanossa vaatimukset laajenevat per instanssi",()=>{
-    using var json=JsonDocument.Parse("{\"measurement_setup\":{\"mode\":\"rack\",\"compressors\":2,\"evaporators\":2,\"slots\":[{\"position\":\"suction_line\",\"index\":2,\"label\":\"Höyrystin 2 imu\"},{\"position\":\"discharge_line\",\"index\":2,\"label\":\"Kompressori 2 kuumakaasu\"}]}}");
+    // Keskuskoneikossa on yksi yhteinen imuputki, joten ulostuloputki on
+    // höyrystimen oma mittauspiste.
+    using var json=JsonDocument.Parse("{\"measurement_setup\":{\"mode\":\"rack\",\"compressors\":2,\"evaporators\":2,\"slots\":[{\"position\":\"evap_outlet\",\"index\":2,\"label\":\"Höyrystin 2 ulostulo\"},{\"position\":\"discharge_line\",\"index\":2,\"label\":\"Kompressori 2 kuumakaasu\"}]}}");
     var project=ProjectConfiguration.Parse(json.RootElement);
     var keys=project.RequiredMeasurements.Select(r=>r.Key).ToList();
-    Assert(keys.Contains("t_suction_2_c"),"toinen imuputki");
+    Assert(keys.Contains("evap_outlet_2_c"),"toinen ulostuloputki");
     Assert(keys.Contains("t_discharge_2_c"),"toinen kuumakaasu");
+    Assert(!keys.Contains("t_suction_2_c"),"rack-kokoonpanossa ei ole höyrystimen omia imuputkia");
     Assert(keys.Count(k=>k=="p_low_barg")==1,"paine vain kerran");
 });
 Test("Siirrettävä kaavio luetaan piiridokumentista",()=>{

@@ -106,6 +106,9 @@ public sealed class MeasurementSetup {
             if(item.ValueKind!=JsonValueKind.Object)continue;
             var meta=Positions.FirstOrDefault(p=>p.Id==S(item,"position"));
             if(meta==null)continue;
+            // Keskuskoneikossa on yksi yhteinen imuputki. Vanhat tallennukset,
+            // joissa höyrystimillä oli omat imuputket, pudotetaan.
+            if(mode=="rack"&&meta.Id=="suction_line")continue;
             var index=Math.Clamp(Number(S(item,"index"),1),1,meta.Max);
             var id=meta.Id+"_"+index;
             if(slots.Any(s=>s.Id==id))continue;
@@ -144,8 +147,9 @@ public sealed class MeasurementSetup {
         Add("liquid_line",1,"Nestelinja");
         if(mode=="rack") {
             Add("suction_header",1,"Yhteinen imuputki (konehuone)");
+            // Keskuskoneikossa on yksi yhteinen imuputki, joten höyrystimillä
+            // ei ole omia imuputkia. Tulistus lasketaan ulostuloputkesta.
             for(var index=1;index<=evaps;index++) {
-                Add("suction_line",index,$"Höyrystin {index} imu");
                 Add("evap_outlet",index,$"Höyrystin {index} ulostulo");
                 Add("evap_coil",index,$"Höyrystin {index} kenno");
             }
