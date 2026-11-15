@@ -111,9 +111,12 @@ public static class SchematicLayoutEngine {
     /// Kylmäainepiirin ja lämmitys- ja kerupiirin väli.
     ///
     /// Vesipiirit piirtyvät kylmäainepiirin alle, joten nestelinja ei jää
-    /// piirien taakse piiloon.
+    /// piirien taakse piiloon. Väli on mitattava niiden mittarilaatikoiden ja
+    /// käyttäjän antamien nimien vuoksi: nestelinjan lämpötilalaatikko roikkuu
+    /// putken alapuolella ja sen nimi heti laatikon alla. Vesipiirin yläreunan on
+    /// jäätävä niiden alle, muuten lämmityspiirin otsikko osuu laatikon päälle.
     /// </summary>
-    private const double HydronicClearance=72;
+    private const double HydronicClearance=120;
     /// <summary>Nestelinjan etäisyys piirin alimmasta osasta.</summary>
     private const double LiquidGap=60;
     /// <summary>Kompressorikolonnin alkukorkeus.</summary>

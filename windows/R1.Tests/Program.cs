@@ -473,7 +473,7 @@ Test("Yhden laitteen kaavion koordinaatit ovat samat kuin webissä",()=>{
         new("cond","condenser","condenser",0),
         new("valve","expansion_valve","liquid",40,"txv")};
     var layout=SchematicLayoutEngine.Layout(nodes);
-    Near(layout.Width,1004);Near(layout.Height,828);
+    Near(layout.Width,1004);Near(layout.Height,876);
     Assert(layout.Paths.Count==4,"putkien määrä");
     var evaporator=layout.Symbols.First(s=>s.Kind=="evaporator");
     var compressor=layout.Symbols.First(s=>s.Kind=="compressor");
@@ -504,7 +504,12 @@ Test("Yhden laitteen kaavion koordinaatit ovat samat kuin webissä",()=>{
     Near(hydronic.CondOutX,870);Near(hydronic.CondOutY,348);
     Near(hydronic.CondInX,870);Near(hydronic.CondInY,292);
     Near(hydronic.CondFaceX,836);
-    Near(hydronic.SupplyY,620);Near(hydronic.ReturnY,788);
+    Near(hydronic.SupplyY,668);Near(hydronic.ReturnY,836);
+    // Lämmitys- ja kerupiiri jäävät niiden alle, jotka roikkuvat nestelinjan
+    // alapuolella: nestelinjan lämpötilalaatikko ja sen käyttäjän antama nimi.
+    // Muuten lämmityspiirin otsikko osuu laatikon päälle.
+    var liquidBox=Instrument("t_liquid_c");
+    Assert(hydronic.SupplyY-24-8>liquidBox.Y+50+18,"lämmityspiiri on liian lähellä nestelinjan laatikkoa");
     var electrical=layout.Electrical;
     Assert(electrical!=null,"sähköalue");
     Near(electrical!.X,376);Near(electrical.Y,40);Near(electrical.W,252);Near(electrical.H,92);
@@ -522,7 +527,7 @@ Test("Keskuskoneikon kaavion koordinaatit ovat samat kuin webissä",()=>{
         new("valve-1","expansion_valve","liquid",41,"txv"),
         new("valve-2","expansion_valve","liquid",42,"txv")};
     var layout=SchematicLayoutEngine.Layout(nodes);
-    Near(layout.Width,1456);Near(layout.Height,920);
+    Near(layout.Width,1456);Near(layout.Height,968);
     Assert(layout.Paths.Count==16,"putkien määrä");
     var evaporators=layout.Symbols.Where(s=>s.Kind=="evaporator").ToList();
     var compressors=layout.Symbols.Where(s=>s.Kind=="compressor").ToList();
@@ -582,7 +587,7 @@ Test("Keskuskoneikon kaavion koordinaatit ovat samat kuin webissä",()=>{
     Near(hydronic.CondFaceX,1288);
     // Lämmitys- ja kerupiiri ovat nestelinjan alla, joten nestelinja ei jää
     // niiden taakse.
-    Near(hydronic.SupplyY,712);Near(hydronic.ReturnY,880);
+    Near(hydronic.SupplyY,760);Near(hydronic.ReturnY,928);
     var electrical=layout.Electrical;
     Assert(electrical!=null,"sähköalue");
     Near(electrical!.X,602);Near(electrical.Y,40);Near(electrical.W,252);Near(electrical.H,92);
