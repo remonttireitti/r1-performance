@@ -200,6 +200,9 @@ fun parseMeasurementPlan(raw: JsonObject?): MeasurementPlan? {
         val item = row as? JsonObject ?: continue
         val position = (item["position"] as? JsonPrimitive)?.contentOrNull?.trim() ?: continue
         val meta = MeasurementPositions.meta(position) ?: continue
+        // Keskuskoneikossa on yksi yhteinen imuputki, joten höyrystimen omat
+        // imuputket pudotetaan. Sama sääntö kuin webissä ja Windowsilla.
+        if (mode == "rack" && meta.id == "suction_line") continue
         val index = ((item["index"] as? JsonPrimitive)?.intOrNull ?: 1)
             .coerceIn(1, meta.max)
         val id = "${meta.id}_$index"

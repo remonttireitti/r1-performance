@@ -205,25 +205,26 @@ class SensorMapperTest {
                   "version": 1,
                   "mode": "rack",
                   "slots": [
-                    {"id": "suction_line_1", "position": "suction_line", "index": 1},
-                    {"id": "suction_line_2", "position": "suction_line", "index": 2}
+                    {"id": "evap_outlet_1", "position": "evap_outlet", "index": 1},
+                    {"id": "evap_outlet_2", "position": "evap_outlet", "index": 2}
                   ]
                 }
                 """.trimIndent(),
             ).jsonObject,
         )
         val slots = mapOf(
-            TestoChannelKeys.key("3", "Temperature1") to "suction_line_1",
-            TestoChannelKeys.key("3", "Temperature2") to "suction_line_2",
+            TestoChannelKeys.key("3", "Temperature1") to "evap_outlet_1",
+            TestoChannelKeys.key("3", "Temperature2") to "evap_outlet_2",
         )
 
         val snapshot = SensorMapper.map(multiProbes, emptyMap(), slots = slots, plan = plan)
 
         // Jokainen paikka lähetetään omalla avaimellaan.
-        assertEquals(21.4, snapshot.slotValues["t_suction_c"]!!, 1e-9)
-        assertEquals(30.5, snapshot.slotValues["t_suction_2_c"]!!, 1e-9)
-        // Ensimmäinen instanssi täydentää myös vanhan avaimen.
-        assertEquals(21.4, snapshot.tSuctionC!!, 1e-9)
+        assertEquals(21.4, snapshot.slotValues["evap_outlet_1_c"]!!, 1e-9)
+        assertEquals(30.5, snapshot.slotValues["evap_outlet_2_c"]!!, 1e-9)
+        // Keskuskoneikossa on yksi yhteinen imuputki, joten perustason
+        // imukaasun arvoa ei täydennetä ulostuloputken arvosta.
+        assertNull(snapshot.tSuctionC)
     }
 
     @Test

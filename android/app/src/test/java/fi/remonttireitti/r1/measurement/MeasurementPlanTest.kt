@@ -32,6 +32,7 @@ class MeasurementPlanTest {
                   "slots": [
                     {"id": "suction_line_1", "position": "suction_line", "index": 1, "label": "Höyrystin 1 imu"},
                     {"id": "suction_line_2", "position": "suction_line", "index": 2, "label": "Höyrystin 2 imu"},
+                    {"id": "evap_outlet_2", "position": "evap_outlet", "index": 2, "label": "Höyrystin 2 ulostulo"},
                     {"id": "discharge_line_1", "position": "discharge_line", "index": 1, "label": "Kompressori 1 kuumakaasu"},
                     {"id": "pressure_low", "position": "pressure_low", "index": 1, "label": "Matalapaine"}
                   ]
@@ -45,10 +46,13 @@ class MeasurementPlanTest {
         assertEquals("rack", plan.mode)
         assertEquals(2, plan.compressors)
         assertEquals(2, plan.evaporators)
-        assertEquals(4, plan.slots.size)
-        assertEquals("Höyrystin 2 imu", plan.slots[1].label)
-        assertEquals("suction_line_2", plan.slots[1].id)
-        assertEquals(2, plan.slots[1].index)
+        // Keskuskoneikossa on yksi yhteinen imuputki, joten höyrystimen omat
+        // imuputket pudotetaan.
+        assertEquals(3, plan.slots.size)
+        assertEquals("Höyrystin 2 ulostulo", plan.slots[0].label)
+        assertEquals("evap_outlet_2", plan.slots[0].id)
+        assertEquals(2, plan.slots[0].index)
+        assertEquals(plan.slots.none { it.position == "suction_line" }, true)
     }
 
     @Test
@@ -114,18 +118,16 @@ class MeasurementPlanTest {
 
         assertNotNull(plan)
         val keys = plan!!.slots.map { it.key }
-        // Ensimmäinen instanssi käyttää vanhaa avainta, jotta yksipiiriset
-        // projektit jatkavat ennallaan.
-        assertEquals("t_suction_c", keys[0])
-        assertEquals("t_suction_2_c", keys[1])
-        assertEquals("t_suction_3_c", keys[2])
-        assertEquals("t_discharge_2_c", keys[3])
-        assertEquals("evap_coil_2_c", keys[4])
-        assertEquals("cond_coil_2_c", keys[5])
+        // Keskuskoneikon omat imuputket pudotetaan: koneikossa on yksi yhteinen
+        // imuputki ja tulistus mitataan ulostuloputkesta.
+        assertEquals(6, keys.size)
+        assertEquals("t_discharge_2_c", keys[0])
+        assertEquals("evap_coil_2_c", keys[1])
+        assertEquals("cond_coil_2_c", keys[2])
         // Ulostuloputki on aina oma avain, vaikka se olisi ensimmäinen.
-        assertEquals("evap_outlet_1_c", keys[6])
-        assertEquals("evap_outlet_2_c", keys[7])
-        assertEquals("t_suction_header_c", keys[8])
+        assertEquals("evap_outlet_1_c", keys[3])
+        assertEquals("evap_outlet_2_c", keys[4])
+        assertEquals("t_suction_header_c", keys[5])
     }
 
     @Test
@@ -137,9 +139,9 @@ class MeasurementPlanTest {
                   "version": 1,
                   "mode": "rack",
                   "slots": [
-                    {"id": "suction_line_9", "position": "suction_line", "index": 9},
+                    {"id": "evap_outlet_9", "position": "evap_outlet", "index": 9},
                     {"id": "pressure_low_4", "position": "pressure_low", "index": 4},
-                    {"id": "suction_line_0", "position": "suction_line", "index": 0}
+                    {"id": "evap_outlet_0", "position": "evap_outlet", "index": 0}
                   ]
                 }
                 """.trimIndent(),
