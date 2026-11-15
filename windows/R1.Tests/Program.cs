@@ -47,8 +47,8 @@ Test("Private LAN scan scope",()=>{Assert(TestoClient.ValidateHost("172.20.10.1"
 Test("EN12900 polynomial",()=>Near(Thermo.Polynomial(new double[]{1,2,3,4,5,6,7,8,9,10},2,3),698));
 Test("Compressor gate and approximate generic COP",()=>{
     var s=new Dictionary<string,double?> { ["LowPressure"]=7,["HighPressure"]=25,["SuctionTemperature"]=15,["DischargeTemperature"]=80,["LiquidTemperature"]=35};
-    var thermo=new Thermo();var r=thermo.Calculate("R410A",s,2,new(),out var reason);Assert(r["cop"]==null && reason.Contains("valmistaja"));
-    r=thermo.Calculate("R410A",s,2,new(){Manufacturer="Test fixture",DisplacementM3h=10},out reason);Assert(r["mass_flow_kg_s"] is >0 && r["cop"] is >0);Assert(reason.Contains("arvioita"));
+    var thermo=new Thermo();var r=thermo.Calculate("R410A",s,2,new(),out var reason);Assert(!r.ContainsKey("cop") && reason.Contains("valmistaja"));
+    r=thermo.Calculate("R410A",s,2,new(){Manufacturer="Test fixture",DisplacementM3h=10},out reason);Assert(r["mass_flow_kg_s"] is >0 && r["compressor_cop"] is >0);Assert(reason.Contains("arvioita"));
 });
 Test("Shared Android refrigerant table embedded",()=>Assert(new Thermo().Fluids.Contains("R410A")));
 Test("Serial + DeviceId + channel role survives restart",()=>{
@@ -143,7 +143,7 @@ Test("Null project circuit produces the same four-node default loop as web",()=>
 Test("Open projects provider uses saved user bearer and read-only RLS REST",()=>{using var cloud=new Cloud(new StubHandler(req=>{Assert(req.Method==HttpMethod.Get);Assert(req.RequestUri!.AbsolutePath=="/rest/v1/r1_projects");Assert(req.RequestUri.Query.Contains("status=eq.active"));Assert(req.Headers.Authorization?.Parameter=="saved-test-session");Assert(!req.Headers.Contains("x-device-key"));return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent("[{\"id\":\"p\",\"name\":\"Mittaus\",\"site_label\":\"Kohde\",\"equipment_type\":\"air_to_air_hp\",\"customers\":{\"name\":\"Asiakas\"}}]")});}));IOpenMeasurementProvider provider=new UserOpenMeasurementProvider(cloud,()=>Task.FromResult("saved-test-session"));var list=provider.ListAsync("PC-T").GetAwaiter().GetResult();Assert(list.Count==1&&list[0].Customer=="Asiakas");});
 Test("Equipment visibility: ILP hides water/brine, MLP hides air, VILP has no brine",()=>{Assert(EquipmentSides.Resolve("air_to_air_hp","brine","water")==("air","air"));Assert(EquipmentSides.Resolve("ground_source_hp","air","air")==("brine","water"));Assert(EquipmentSides.Resolve("air_to_water_hp","brine","brine")==("air","water"));Assert(EquipmentSides.Resolve("water_to_air_hp","air","water")==("air","water"));Assert(EquipmentSides.Resolve("water_to_air_hp","brine","brine")==("water","air"));});
 Test("Separate evaporator/condenser coil roles retain independent measured values",()=>{var inputs=new[]{new Input(new Channel("e","T115i","Temperature","1",Kind.Temperature,1,"°C"),"EvapCoilTemperature",true),new Input(new Channel("c","T115i","Temperature","40",Kind.Temperature,40,"°C"),"CondCoilTemperature",true)};var reading=engine.Build("PC-T",inputs,null,true,"R410A",new(),time,out _);Near(reading.payload["evap_coil_c"],1);Near(reading.payload["cond_coil_c"],40);Assert(reading.payload.Count<=64);});
-Test("PZEM energy contract is Wh and all per-phase values remain available",()=>{var p=PowerData.Parse("{\"tp\":1.2,\"e\":145230,\"u1\":231,\"i1\":2,\"pf1\":0.94}");Near(p.Values["e"]/1000,145.23);Near(p.Values["u1"],231);Near(p.Values["i1"],2);Near(p.Values["pf1"],.94);Assert(p.Values["u2"]==null);});Test("Partial circuit still calculates measurable saturation and superheat",()=>{var r=new Thermo().Calculate("R410A",new(){["LowPressure"]=4.4,["SuctionTemperature"]=18.4},null,new(),out _);Assert(r["evap_saturation_c"]!=null&&r["superheat_c"]>0&&r["cond_saturation_c"]==null&&r["cop"]==null);});// Independent CoolProp 8.0.0 / Tillner-Roth & Yokozeki EOS: 5.42325 bar(a) -> -12.0492694 °C.
+Test("PZEM energy contract is Wh and all per-phase values remain available",()=>{var p=PowerData.Parse("{\"tp\":1.2,\"e\":145230,\"u1\":231,\"i1\":2,\"pf1\":0.94}");Near(p.Values["e"]/1000,145.23);Near(p.Values["u1"],231);Near(p.Values["i1"],2);Near(p.Values["pf1"],.94);Assert(p.Values["u2"]==null);});Test("Partial circuit still calculates measurable saturation and superheat",()=>{var r=new Thermo().Calculate("R410A",new(){["LowPressure"]=4.4,["SuctionTemperature"]=18.4},null,new(),out _);Assert(r["evap_saturation_c"]!=null&&r["superheat_c"]>0&&r["cond_saturation_c"]==null&&!r.ContainsKey("cop"));});// Independent CoolProp 8.0.0 / Tillner-Roth & Yokozeki EOS: 5.42325 bar(a) -> -12.0492694 °C.
 Test("R32 4.41 barg adds atmosphere once and interpolates, not the 5 bara grid floor",()=>{var t=new Thermo();var r=t.Calculate("R32",new(){["LowPressure"]=4.41,["HighPressure"]=20,["SuctionTemperature"]=18.4,["DischargeTemperature"]=60,["LiquidTemperature"]=25},null,new(),out _);Near(r["evap_saturation_c"],-12.0492694,.05);Near(r["superheat_c"],30.4492694,.05);Assert(Math.Abs(r["evap_saturation_c"]!.Value-t.SaturationAtGauge("R410A",4.41,false)!.Value)>.4);Assert(Math.Abs(r["evap_saturation_c"]!.Value-(-14.3306))>2);});
 Test("Assessment ranges distinguish EEV and TXV without diagnosing a failed valve",()=>{var reading=new Reading("t","t",new(){["p_low_barg"]=7,["p_high_barg"]=25,["t_suction_c"]=20,["t_discharge_c"]=60,["t_liquid_c"]=30},new(){["superheat_c"]=10,["subcooling_c"]=5,["cop"]=3});var rules=new AssessmentEngine();Assert(rules.Evaluate(reading,"R32","eev",new(),Array.Empty<string>()).Single(a=>a.Title.StartsWith("Tulistus")).Level==AssessmentLevel.Warning);Assert(rules.Evaluate(reading,"R32","txv",new(),Array.Empty<string>()).Single(a=>a.Title.StartsWith("Tulistus")).Level==AssessmentLevel.Reference);Assert(rules.Evaluate(reading,"R32","txv",new(),new[]{"LowPressure"}).Any(a=>a.Explanation.Contains("käsinarvot",StringComparison.OrdinalIgnoreCase)));});
 Test("Missing measurements and stopped-compressor pressure ratio limit diagnosis",()=>{var reading=new Reading("t","t",new(){["p_low_barg"]=4.41,["p_high_barg"]=4.41},new());var rules=new AssessmentEngine().Evaluate(reading,"R32","txv",new(),Array.Empty<string>());Assert(rules.Any(a=>a.Title=="Arvio on osittainen"));Assert(rules.Any(a=>a.Title.StartsWith("Painesuhde")&&a.Level==AssessmentLevel.Warning));});
@@ -174,14 +174,19 @@ Test("High pressure choice: air heat pumps default to not measured, the project 
 Test("Without high pressure the COP comes from the measured heat output, not from the refrigerant",()=>{var inputs=new[]{new Input(new Channel("e","T115i","Temperature","1",Kind.Temperature,20,"°C"),"EvapAirInTemperature",true),new Input(new Channel("e2","T115i","Temperature","2",Kind.Temperature,10,"°C"),"EvapAirOutTemperature",true),new Input(new Channel("f","T405i","VolumeFlow","1",Kind.VolumeFlow,600,"m³/h"),"AirVolumeFlow",true),new Input(new Channel("p","PZEM","Power","1",Kind.Power,2000,"W"),"ElectricalPower",true)};var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,highPressureMeasured:false);Assert(reading.calculated["cop"]!=null,"COP mitataan lämpötehosta");Assert(reading.calculated["superheat_c"]==null,"kylmäaineen tilaa ei lasketa");});
 Test("Heating mode measures the heat output from the condenser side",()=>{var inputs=new[]{new Input(new Channel("c","T115i","Temperature","1",Kind.Temperature,20,"°C"),"CondAirInTemperature",true),new Input(new Channel("c2","T115i","Temperature","2",Kind.Temperature,30,"°C"),"CondAirOutTemperature",true),new Input(new Channel("f","T405i","VolumeFlow","1",Kind.VolumeFlow,600,"m³/h"),"CondAirVolumeFlow",true),new Input(new Channel("p","PZEM","Power","1",Kind.Power,2000,"W"),"ElectricalPower",true)};var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,highPressureMeasured:false,heatingMode:true);
 Test("Heat pump COP uses the useful output: heating power in heating mode",()=>{
+    // COP lasketaan liuospuolesta (säännöt 2 ja 7): lämmitystilassa hyödyllinen
+    // teho on lauhduttimen puolen lämpöteho.
+    var inputs=new[]{new Input(new Channel("c","T115i","Temperature","1",Kind.Temperature,20,"°C"),"CondInTemperature",true),new Input(new Channel("c2","T115i","Temperature","2",Kind.Temperature,30,"°C"),"CondOutTemperature",true),new Input(new Channel("f","T405i","VolumeFlow","1",Kind.VolumeFlow,20,"l/min"),"CondWaterFlow",true),new Input(new Channel("p","PZEM","Power","1",Kind.Power,2000,"W"),"ElectricalPower",true)};
+    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,highPressureMeasured:false,heatingMode:true,condMedium:"water");
+    Assert(reading.calculated["cop"]!=null,"lämmityksen COP");
+    // 20 l/min vettä ja 10 K: 20/60·0,998·4,186·10 = 13,92 kW → COP = 6,96
+    Near(reading.calculated["cop"]!.Value,6.9627133,.0001);
+    // Kylmäainepuolen laskenta säilyy erillisenä ristiintarkistuksena.
     var s=new Dictionary<string,double?> { ["LowPressure"]=7,["HighPressure"]=25,["SuctionTemperature"]=15,["DischargeTemperature"]=80,["LiquidTemperature"]=35};
     var compressor=new Compressor{Manufacturer="Test fixture",DisplacementM3h=10};
-    var thermo=new Thermo();
-    var cooling=thermo.Calculate("R410A",s,2,compressor,out _);
-    var heating=thermo.Calculate("R410A",s,2,compressor,out var reason,heatingCapacityKw:6);
-    Near(heating["cop"]!.Value,3);
-    Assert(Math.Abs(cooling["cop"]!.Value-heating["cop"]!.Value)>.01,"COP ei saa olla sama");
-    Assert(reason.Contains("l"),"peruste kerrotaan");
+    var refrigerant=new Thermo().Calculate("R410A",s,2,compressor,out _);
+    Assert(refrigerant["compressor_cop"] is >0,"kylmäainepuolen hyötysuhde lasketaan");
+    Assert(!refrigerant.ContainsKey("cop"),"kylmäainepuolesta ei lasketa COP:ia");
 });Assert(reading.calculated["cop"]!=null,"lämmityksen COP");Assert(reading.calculated["cop"]!.Value>0,"lämmityksen COP on positiivinen");});
 Test("Projektin käsin tallennetut arvot täydentävät puuttuvan mittarin",()=>{using var json=JsonDocument.Parse("{\"id\":\"p1\",\"name\":\"MLP\",\"equipment_type\":\"ground_source_hp\",\"manual_points\":{\"electrical_power_w\":5000,\"p_low_barg\":3.2}}");var project=ProjectConfiguration.Parse(json.RootElement);Assert(project.ManualPoints.Count==2,"projektin käsinarvot");Assert(project.ManualPoints["electrical_power_w"]==5000,"sähköteho");var manual=new Input(new Channel("PROJEKTI-ElectricalPower","Projekti","ElectricalPower","1",Kind.Power,5000,"W"),"ElectricalPower",true);var inputs=new[]{new Input(new Channel("e","T115i","Temperature","1",Kind.Temperature,20,"°C"),"EvapAirInTemperature",true),new Input(new Channel("e2","T115i","Temperature","2",Kind.Temperature,10,"°C"),"EvapAirOutTemperature",true),new Input(new Channel("f","T405i","VolumeFlow","1",Kind.VolumeFlow,600,"m³/h"),"AirVolumeFlow",true),manual};var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,highPressureMeasured:false);Assert(reading.calculated["cop"]!=null,"COP projektin sähkötehosta");Assert(Measurement.RoleForField("electrical_power_w")=="ElectricalPower","avain rooliksi");});
 Test("Käsisyötetty sähköteho laskee COP:n, vaikka mittaria ei ole",()=>{var manual=new Input(new Channel("MANUAL-ElectricalPower","Käsin","ElectricalPower","1",Kind.Power,5000,"W"),"ElectricalPower",true);var inputs=new[]{new Input(new Channel("e","T115i","Temperature","1",Kind.Temperature,20,"°C"),"EvapAirInTemperature",true),new Input(new Channel("e2","T115i","Temperature","2",Kind.Temperature,10,"°C"),"EvapAirOutTemperature",true),new Input(new Channel("f","T405i","VolumeFlow","1",Kind.VolumeFlow,600,"m³/h"),"AirVolumeFlow",true),manual};var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,highPressureMeasured:false);Assert(reading.calculated["cop"]!=null,"COP käsisyötetyllä sähköteholla");Near(reading.payload["electrical_power_w"],5000);});
@@ -1361,6 +1366,245 @@ Test("Uudelleenkäynnistys estetään, jos kaatuminen toistui heti",()=>{
     Assert(RestartGuard.ShouldRestart(null,now),"ensimmäinen kaatuminen käynnistää uudelleen");
     Assert(!RestartGuard.ShouldRestart(now.AddSeconds(-20),now),"ketju pysäytetään");
     Assert(RestartGuard.ShouldRestart(now.AddMinutes(-5),now),"vanha kaatuminen ei estä uudelleenkäynnistystä");
+});
+// R1 COP- ja teholaskennan sopimus (15.11.2026): samat tapaukset kuin
+// verkkosovelluksessa. Sama syöte, sama luku.
+Input[] LiquidSide(string side,double flow,double inC,double outC)=>new[]{
+    new Input(new Channel(side+"f","T405i","VolumeFlow","1",Kind.VolumeFlow,flow,"l/min"),side=="evap"?"WaterFlow":"CondWaterFlow",true),
+    new Input(new Channel(side+"i","T115i","Temperature","1",Kind.Temperature,inC,"°C"),side=="evap"?"EvapInTemperature":"CondInTemperature",true),
+    new Input(new Channel(side+"o","T115i","Temperature","2",Kind.Temperature,outC,"°C"),side=="evap"?"EvapOutTemperature":"CondOutTemperature",true)};
+Input MeasuredPower(double watts)=>new Input(new Channel("p","PZEM","Power","1",Kind.Power,watts,"W"),"ElectricalPower",true);
+Test("Sääntö 1: alle 0,5 K lämpötilaero on kohinaa, COP:ta ei lasketa",()=>{
+    var inputs=LiquidSide("evap",25,5.0,4.6).Concat(new[]{MeasuredPower(2000)}).ToArray();
+    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water");
+    Assert(reading.calculated["cop"]==null,"COP:ta ei lasketa alle 0,5 K lämpötilaerolla");
+    Assert(reading.payload["evap_air_capacity_kw"]==null,"lämpötehoa ei lasketa eikä lähetetä");
+    Assert(reading.Assessments.Any(a=>a.Explanation.Contains("0,5 K")),"havainto kertoo kohinarajasta");
+    Assert(reading.Assessments.Any(a=>a.Level==AssessmentLevel.Limitation),"kohina on Limitation-taso");
+});
+// Sääntö 3 (uusi): energiatasapaino sähkötehon avulla. Lämpöpumpussa
+// lauhduttimenpuolen teho on aina höyrystinpuolen tehoa sähkötehon verran
+// suurempi, joten tehoja ei verrata toisiinsa vaan niiden erotusta mitattuun
+// sähkötehoon. Samat luvut kuin verkkosovelluksen testissä.
+var brineProps=MediumTable.For("brine");
+var waterProps=MediumTable.For("water");
+double DeltaFor(MediumProperties props,double flow,double targetKw)=>targetKw/((flow/60)*(props.Density/1000)*props.Cp);
+Test("Sääntö 3: terve lämpöpumppu lämmitystilassa antaa COP:n",()=>{
+    // Keruupuoli (brine) 8 l/min ja 15,5 K → 7,5398 kW; lämmitysvesi 25 l/min
+    // ja 6,738 K → 11,7287 kW; sähköteho 4190 W. Tehojen erotus on 4,19 kW
+    // eli sähkötehon suuruinen, joten energiatasapaino täsmää.
+    var condDelta=DeltaFor(waterProps,25,11.7287);
+    var inputs=LiquidSide("evap",8,7.0,-8.5).Concat(LiquidSide("cond",25,30.0,30.0+condDelta)).Concat(new[]{MeasuredPower(4190)}).ToArray();
+    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water");
+    Near(reading.payload["evap_air_capacity_kw"]!.Value,7.5398,.001);
+    Near(reading.payload["cond_air_capacity_kw"]!.Value,-11.7287,.001);
+    Near(reading.calculated["cop"]!.Value,2.7992,.001);
+    Assert(reading.Assessments.Any(a=>a.Title=="Puolten energiatasapaino täsmää"),"energiatasapainosta on kerrottava");
+    Assert(reading.CopBlockReason==null,"tasapaino ei estä COP:ta");
+});
+Test("Sääntö 3: energiatasapainon virhe estää COP:n",()=>{
+    // Keruupuoli 25 l/min ja 15,5 K: 23,5620 kW; lämmitysvesi 20 l/min ja 1 K:
+    // 1,3924 kW; sähköteho 4190 W. Tehojen erotus on 22,17 kW, vaikka sen
+    // pitäisi olla sähkötehon suuruinen. Virhe löytyy fysiikan perusteella:
+    // käsinsyötetty keruuvirtaama on väärä.
+    var inputs=LiquidSide("evap",25,7.0,-8.5).Concat(LiquidSide("cond",20,49.0,50.0)).Concat(new[]{MeasuredPower(4190)}).ToArray();
+    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water");
+    Assert(reading.calculated["cop"]==null,"energiatasapainon virheessä COP:ta ei lasketa");
+    Near(reading.payload["evap_air_capacity_kw"]!.Value,23.5620,.001);
+    Near(reading.payload["cond_air_capacity_kw"]!.Value,-1.3924,.001);
+    var warning=reading.Assessments.Single(a=>a.Title=="Puolten energiatasapaino ei täsmää");
+    Assert(warning.Level==AssessmentLevel.Warning,"energiatasapainon virhe on varoitustaso");
+    Assert(warning.Explanation.Contains("17,98"),"virhe kerrotaan kW:na: "+warning.Explanation);
+    Assert(warning.Explanation.Contains("3,95"),"sallinta kerrotaan kW:na: "+warning.Explanation);
+    Assert(warning.Explanation.Contains("4,19"),"sähköteho kerrotaan: "+warning.Explanation);
+    Assert(!warning.Explanation.Contains("puolten lämpötehot eivät täsmää"),"vanha väärä viesti ei saa näkyä");
+    Assert(reading.CopBlockReason!=null,"COP:n esto kerrotaan myös lukijalle");
+});
+Test("Sääntö 3: ilman sähkötehoa energiatasapainoa ei tarkisteta",()=>{
+    var condDelta=DeltaFor(waterProps,25,11.7287);
+    var inputs=LiquidSide("evap",8,7.0,-8.5).Concat(LiquidSide("cond",25,30.0,30.0+condDelta)).ToArray();
+    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water");
+    Assert(reading.calculated["cop"]==null,"ilman sähkötehoa COP:ta ei lasketa");
+    Assert(reading.Assessments.All(a=>a.Title!="Puolten energiatasapaino ei täsmää"),"energiatasapainoa ei tarkisteta");
+    Assert(reading.CopBlockReason==null,"energiatasapaino ei estä COP:ta");
+});
+Test("Sääntö 3: jäähdytystilassa hyödyllinen teho on imupuoli",()=>{
+    // Vain imapuoli mitataan: 15 l/min ja 9,5719 K → 10 kW; sähköteho 2000 W.
+    // Hyödyllinen teho on jäähdytystilassa imapuolen teho, joten COP = 5.
+    Test("Sääntö 3: vain kuuma puoli mitattavissa: lämpöteho ei voi olla pienempi kuin sähköteho",()=>{
+    // Keruupuolen lämpötilaero on 0,4 K (alle kohinarajan), joten vain
+    // lauhdutuspuolen lämpöteho 1,39 kW syntyy. Sähköteho on kuitenkin
+    // 4018 W. Fysiikan mukaan kuuma puoli ei voi tuottaa vähemmän lämpöä
+    // kuin kuluttaa sähköä (Q = W + Q_kylmä), joten mitattu lämpöteho on
+    // väärin eikä COP:ta saa näyttää. Sama tilanne kuin oikean projektin
+    // viimeisimmässä lukemassa.
+    var condDelta=DeltaFor(waterProps,20,1.393);
+    var inputs=LiquidSide("evap",25,7.2,6.8).Concat(LiquidSide("cond",20,30.0,30.0+condDelta)).Concat(new[]{MeasuredPower(4018)}).ToArray();
+    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water");
+    Assert(reading.payload["evap_air_capacity_kw"]==null,"kohinainen keruupuoli ei lasketa");
+    Near(reading.payload["cond_air_capacity_kw"]!.Value,-1.393,.001);
+    Assert(reading.calculated["cop"]==null,"fyysisesti mahdotonta COP:ta ei saa näyttää");
+    var warning=reading.Assessments.Single(a=>a.Title=="Lämmön tuotanto ei vastaa sähkötehoa");
+    Assert(warning.Level==AssessmentLevel.Warning,"epäselvästä mittauksesta on kerrottava varoituksena");
+    Assert(warning.Explanation.Contains("1,39"),"mitattu lämpöteho kerrotaan: "+warning.Explanation);
+    Assert(warning.Explanation.Contains("4,02"),"sähköteho kerrotaan: "+warning.Explanation);
+    Assert(warning.Explanation.Contains("sallinta"),"sallinta kerrotaan: "+warning.Explanation);
+    Assert(reading.CopBlockReason!=null,"COP:n esto kerrotaan myös lukijalle");
+});
+Test("Sääntö 3: vain kuuma puoli mitattavissa: vastaava lämpöteho ei estä COP:ta",()=>{
+    // Vain lauhdutuspuoli mitataan: 20 l/min ja 6 kW; sähköteho 4018 W.
+    // Kuuma puoli tuottaa enemmän lämpöä kuin sähköä kuluttaa, joten
+    // energiatasapaino täsmää eikä COP:ta estetä.
+    var condDelta=DeltaFor(waterProps,20,6);
+    var inputs=LiquidSide("evap",25,7.2,6.8).Concat(LiquidSide("cond",20,30.0,30.0+condDelta)).Concat(new[]{MeasuredPower(4018)}).ToArray();
+    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water");
+    Near(reading.calculated["cop"]!.Value,6000.0/4018.0,.001);
+    Assert(reading.Assessments.Any(a=>a.Title=="Lämmön tuotanto vastaa sähkötehoa"),"tasapainosta on kerrottava");
+    Assert(reading.CopBlockReason==null,"tasapaino ei estä COP:ta");
+});
+var delta=DeltaFor(waterProps,15,10);
+    var inputs=LiquidSide("evap",15,20.0,20.0-delta).Concat(new[]{MeasuredPower(2000)}).ToArray();    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"water",condMedium:"water");
+    Near(reading.payload["evap_air_capacity_kw"]!.Value,10,.001);
+    Near(reading.calculated["cop"]!.Value,5,.001);
+});
+Test("Sääntö 3: väärä mittarin kerroin löytyy energiatasapainosta",()=>{
+    // Kun molemmat puolet on mitattu, kaksinkertainen sähköteho ei vastaa
+    // tehojen erotusta, joten COP estetään eikä väärää lukua näytetä.
+    var condDelta=DeltaFor(waterProps,25,11.7287);
+    var inputs=LiquidSide("evap",8,7.0,-8.5).Concat(LiquidSide("cond",25,30.0,30.0+condDelta)).Concat(new[]{MeasuredPower(4190)}).ToArray();
+    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water",electricalMeterFactor:2);
+    Assert(reading.calculated["cop"]==null,"väärällä kertoimella COP:ta ei näytetä");
+    Assert(reading.Assessments.Any(a=>a.Title=="Puolten energiatasapaino ei täsmää"),"väärä kerroin kerrotaan varoituksena");
+});
+Test("Sääntö 5: sähkömittarin kerroin skaalaa laskennan, ei lähetettävää dataa",()=>{
+    // Vain hyödyllinen puoli mitataan, joten energiatasapainon tarkistusta ei
+    // voi tehdä eikä se estä COP:ta.
+    var condDelta=DeltaFor(waterProps,25,11.7287);
+    var inputs=LiquidSide("cond",25,30.0,30.0+condDelta).Concat(new[]{MeasuredPower(4190)}).ToArray();
+    var plain=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water");
+    var scaled=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water",electricalMeterFactor:2);
+    // Lähetettävä ja tallennettava mittausdata on raakaa mittaridataa:
+    // kerroin sovelletaan laskennassa ja näytössä, ei datassa.
+    Near(plain.payload["electrical_power_w"]!.Value,4190);
+    Near(scaled.payload["electrical_power_w"]!.Value,4190);
+    // PC:n oma laskenta käyttää skaalattua sähkötehoa, joten COP puolittuu.
+    Near(scaled.calculated["cop"]!.Value,plain.calculated["cop"]!.Value/2,.0001);
+    Assert(scaled.CopIsEstimate,"skaalattu sähköteho tekee COP:sta arvion");
+    Assert(scaled.Assessments.Any(a=>a.Title.Contains("skaalattu kertoimella")),"kerroin kerrotaan havainnossa");
+});
+Test("Sääntö 5: kerroin 1 ei muuta mitään",()=>{
+    var condDelta=DeltaFor(waterProps,25,11.7287);
+    var inputs=LiquidSide("cond",25,30.0,30.0+condDelta).Concat(new[]{MeasuredPower(4190)}).ToArray();
+    var plain=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water");
+    var one=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water",electricalMeterFactor:1);
+    Near(one.payload["electrical_power_w"]!.Value,plain.payload["electrical_power_w"]!.Value);
+    Near(one.calculated["cop"]!.Value,plain.calculated["cop"]!.Value,.0001);
+    Assert(!one.CopIsEstimate,"kerroin 1 ei tee COP:sta arviota");
+});
+Test("Sääntö 5: käsinsyötetty sähköteho ei skaalaudu",()=>{
+    var manual=new Input(new Channel("MANUAL-ElectricalPower","Käsin","ElectricalPower","1",Kind.Power,5000,"W"),"ElectricalPower",true);
+    var inputs=LiquidSide("evap",10,20.0,10.0).Concat(new[]{manual}).ToArray();
+    var plain=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"water",condMedium:"water");
+    var scaled=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"water",condMedium:"water",electricalMeterFactor:2);
+    // Käsinsyötetty arvo on käyttäjän antama oikea luku, joten sitä ei kerrota.
+    Near(plain.payload["electrical_power_w"]!.Value,5000);
+    Near(scaled.payload["electrical_power_w"]!.Value,5000);
+    Near(scaled.calculated["cop"]!.Value,plain.calculated["cop"]!.Value,.0001);
+});
+Test("Sääntö 5: vaihekohtaiset sähkölukemat lähetetään raakoina",()=>{
+    // Shelly Pro 3EM -tyyppinen mittari: kokonaisvirta on i_total.
+    var meter=new PowerData(new Dictionary<string,double?> {["tp"]=3,["p1"]=1,["p2"]=1,["p3"]=1,["i1"]=5,["i2"]=5,["i3"]=5,["u1"]=230,["i_total"]=15});
+    var reading=engine.Build("PC-T",new Input[0],meter,true,"R410A",new(),time,out _,electricalMeter:"esp32",electricalMeterFactor:2);
+    Near(reading.payload["electrical_power_w"]!.Value,3000);
+    Near(reading.payload["electrical_l1_current_a"]!.Value,5);
+    Near(reading.payload["electrical_l1_power_w"]!.Value,1000);
+    Near(reading.payload["electrical_total_current_a"]!.Value,15);
+});
+Test("Sääntö 5: näyttö näyttää laskennan mukaisen skaalattun arvon",()=>{
+    var inputs=LiquidSide("evap",10,20.0,10.0).Concat(LiquidSide("cond",10,30.0,40.0)).Concat(new[]{MeasuredPower(2000)}).ToArray();
+    var plain=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"water",condMedium:"water");
+    var scaled=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"water",condMedium:"water",electricalMeterFactor:2);
+    // Kojelauta ja kaavio näyttävät saman luvun, jota laskenta käyttää.
+    Near(Measurement.DisplayElectricalPowerW(plain,2)!.Value,4000);
+    Near(Measurement.DisplayElectricalPowerW(scaled,2)!.Value,4000);
+    Near(Measurement.DisplayElectricalPowerW(plain,1)!.Value,2000);
+    var manual=new Input(new Channel("MANUAL-ElectricalPower","Käsin","ElectricalPower","1",Kind.Power,5000,"W"),"ElectricalPower",true);
+    var manualReading=engine.Build("PC-T",LiquidSide("evap",10,20.0,10.0).Concat(new[]{manual}).ToArray(),null,false,"R410A",new(),time,out _,evapMedium:"water",condMedium:"water",electricalMeterFactor:2);
+    Near(Measurement.DisplayElectricalPowerW(manualReading,2)!.Value,5000);
+});
+Test("Sääntö 6: väliaine vaikuttaa lämpötehoon",()=>{
+    var inputs=LiquidSide("evap",25,15.0,5.0).ToArray();
+    var brine=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water");
+    var water=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"water",condMedium:"water");
+    var glycol=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"glycol",condMedium:"water");
+    var brineKw=brine.payload["evap_air_capacity_kw"]!.Value;
+    var waterKw=water.payload["evap_air_capacity_kw"]!.Value;
+    // Keruuliuos 28 %: cp 3,794 ja ρ 961,6 → 15,20 kW; vesi: 17,41 kW
+    Near(brineKw,15.2013,.001);
+    Near(waterKw,17.40678,.001);
+    // Vanha PC:n veden vakio (cp 4,18 ja ρ 1,0 kg/l) yliarvioi keruuliuesta noin 15 %
+    // ja glykolista noin 8 %.
+    var old=25.0/60*4.18*10;
+    Near((old-brineKw)/brineKw*100,14.57,.05);
+    Near((old-glycol.payload["evap_air_capacity_kw"]!.Value)/glycol.payload["evap_air_capacity_kw"]!.Value*100,8.24,.05);
+    // Verkkosovelluksen väliainetaulukko on sama:
+    Near(MediumTable.For("brine").Cp,3.794,.0001);
+    Near(MediumTable.For("brine").Density,961.6,.0001);
+    Near(MediumTable.For("glycol").Cp,3.706,.0001);
+    Near(MediumTable.For("glycol").Density,1042.0,.0001);
+    Near(MediumTable.For("water").Cp,4.186,.0001);
+    Near(MediumTable.For("water").Density,998.0,.0001);
+    Near(MediumTable.For("air").Cp,1.006,.0001);
+    Near(MediumTable.For("air").Density,1.2,.0001);
+});
+Test("Sääntö 7: COP täsmää verkkosovelluksen laskentaan",()=>{
+    var flow=12.5;var inC=19.0;var outC=8.0;var watts=2750;
+    var inputs=LiquidSide("evap",flow,inC,outC).Concat(new[]{MeasuredPower(watts)}).ToArray();
+    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"water",condMedium:"water");
+    // Verkkosovelluksen lasku: m = (l/min / 60) · (ρ / 1000), Q = m · cp · |ΔT|,
+    // COP = Q · 1000 / sähköteho.
+    var props=MediumTable.For("water");
+    var mass=(flow/60)*(props.Density/1000);
+    var expected=mass*props.Cp*Math.Abs(inC-outC)*1000/watts;
+    Near(reading.calculated["cop"]!.Value,expected,1e-9);
+    Near(reading.calculated["cop"]!.Value,3.48135667,.0001);
+});
+Test("Sääntö 4: peruste näkyy, käsinsyötetty virtaama tekee COP:sta arvion",()=>{
+    var manual=new Input(new Channel("MANUAL-WaterFlow","Käsin","VolumeFlow","1",Kind.VolumeFlow,25,"l/min"),"WaterFlow",true);
+    var inputs=new[]{manual,new Input(new Channel("i","T115i","Temperature","1",Kind.Temperature,20,"°C"),"EvapInTemperature",true),new Input(new Channel("o","T115i","Temperature","2",Kind.Temperature,10,"°C"),"EvapOutTemperature",true),MeasuredPower(2000)};
+    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"water",condMedium:"water");
+    Assert(reading.CopIsEstimate,"käsinsyötetty virtaama tekee COP:sta arvion");
+    Assert(reading.Assessments.Any(a=>a.Title=="Laskennan peruste"&&a.Explanation.Contains("käsinsyötetty")),"peruste kerrotaan havainnossa");
+    Assert(reading.Assessments.Any(a=>a.Title=="Laskennan peruste"&&a.Explanation.Contains("arvio")),"COP on arvio");
+});
+Test("Sääntö 3: toleranssi on sama kuin verkkosovelluksessa",()=>{
+    Near(CopCalculation.Tolerance("water",false,1.0),33.0,.0001);
+    Near(CopCalculation.Tolerance("brine",false,15.5),13.94,.01);
+    Near(CopCalculation.Tolerance("water",true,10.0),8.0,.0001);
+    Near(CopCalculation.Tolerance("brine",true,0.05),15.0,.0001);
+    Near(CopCalculation.Tolerance("water",false,null),13.0,.0001);
+});
+Test("Projektin sähkömittarin kerroin ja väliaineen korjausarvot luetaan",()=>{
+    using var json=JsonDocument.Parse("{\"id\":\"p1\",\"equipment_type\":\"ground_source_hp\",\"electrical_meter_factor\":2.5,\"medium_overrides\":{\"evap\":{\"glycol_pct\":35,\"cp\":3.6},\"cond\":{\"density\":990}}}");
+    var project=ProjectConfiguration.Parse(json.RootElement);
+    Near(project.ElectricalMeterFactor,2.5,.0001);
+    Near(project.MediumOverrides.For("evap")!.GlycolPct!.Value,35,.0001);
+    Near(project.MediumOverrides.For("evap")!.Cp!.Value,3.6,.0001);
+    Near(project.MediumOverrides.For("cond")!.Density!.Value,990,.0001);
+    // Puuttuva sarake ei kaata lukua: kerroin on 1 ja korjaukset ovat tyhjät.
+    using var missing=JsonDocument.Parse("{\"id\":\"p2\",\"equipment_type\":\"ground_source_hp\"}");
+    var plain=ProjectConfiguration.Parse(missing.RootElement);
+    Near(plain.ElectricalMeterFactor,1.0,.0001);
+    Assert(plain.MediumOverrides.For("evap")==null,"ilman korjausta ei ole ylitystä");
+    // Korjausarvot ylittävät väliaineen oletusarvot.
+    Near(MediumTable.For("brine",project.MediumOverrides.For("evap")).Cp,3.6,.0001);
+});
+Test("Väliaineen korjausarvot ylittävät oletusarvot laskennassa",()=>{
+    var inputs=LiquidSide("evap",25,15.0,5.0).ToArray();
+    var overrides=new MediumOverrides(Evap:new MediumOverride(Cp:3.0));
+    var corrected=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water",mediumOverrides:overrides);
+    // cp 3,0 ja ρ 961,6: 0,40067 kg/s · 3,0 · 10 K = 12,02 kW
+    Near(corrected.payload["evap_air_capacity_kw"]!.Value,12.0200,.001);
 });
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {

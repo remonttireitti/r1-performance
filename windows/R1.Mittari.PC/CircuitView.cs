@@ -542,10 +542,22 @@ public sealed class CircuitView : FrameworkElement {
     private ElectricalContent ReadElectrical() {
         var threePhase=SupplyPhase==3;
         var estimate=V("_status_electrical_phase_estimate")!=null;
-        var measured=V("electrical_power_w");
-        if(measured==null&&Reading==null&&Power!=null&&Project?.ElectricalMeter!="testo")measured=Power.EffectiveKw(threePhase)*1000;
+        // Payload on raakaa mittaridataa: kerroin sovelletaan näytössä, jotta
+        // kaavio näyttää saman luvun kuin laskenta ja web. Käsinsyötettyä
+        // arvoa ei kerrota, koska se on jo käyttäjän antama oikea luku.
+        var factor=Measurement.MeterFactor(Project?.ElectricalMeterFactor);
+        var manualCurrent=ManualRoles?.Contains("ElectricalCurrent")==true;
+        var measured=Measurement.DisplayElectricalPowerW(Reading,factor);
+        if(measured==null&&Reading==null&&Power!=null&&Project?.ElectricalMeter!="testo")measured=Power.EffectiveKw(threePhase)*1000*factor;
         // Yksi lähde: teho ja virta näytetään samasta mittarista.
-        var source=R1ElectricalSource.Resolve(Project?.ElectricalMeter,measured,estimate,V("electrical_current_a"),Power,threePhase,(int?)V("_status_electrical_source"));
+        // Pihtimittarin virta on raakana payloadiista, joten se skaalataan
+        // ennen lähteen ratkaisua.
+        var clampCurrent=Measurement.DisplayElectricalCurrentA(Reading,"electrical_current_a",factor,manualCurrent);
+        var source=R1ElectricalSource.Resolve(Project?.ElectricalMeter,measured,estimate,clampCurrent,Power,threePhase,(int?)V("_status_electrical_source"));
+        // ESP32- ja Shelly-virrat tulevat suoraan mittarista, joten ne ovat
+        // raakoja: ne skaalataan näytössä. Pihtimittarin virta on jo
+        // skaalattu yllä.
+        var currentA=source.CurrentA is {} c ? (source.Meter is "esp32" or "shelly_pro_3em" ? c*factor : c) : (double?)null;
         var kw=source.PowerKw;
         var sourceText=source.Meter switch {
             "esp32"=>threePhase?"ESP32-mittari (3 vaihetta)":"ESP32-mittari (1 vaihe)",
@@ -560,6 +572,8 @@ public sealed class CircuitView : FrameworkElement {
         if(source.CurrentA is {} current)lines.Add(("I "+F(current,1)+" A",12,Ink,true,true));
         if(Power!=null)for(var i=1;i<=(threePhase?3:1);i++) {
             var voltage=Power.Values.GetValueOrDefault("u"+i);var amps=Power.Values.GetValueOrDefault("i"+i);var pf=Power.Values.GetValueOrDefault("pf"+i);
+            // Vaihevirta on raaka mittaridataa, joten se skaalataan näytössä.
+            amps=amps is {} ampsValue ? ampsValue*factor : null;
             var line=voltage==null&&amps==null&&pf==null?"ei mitattu":F(voltage)+" V   "+F(amps,2)+" A   PF "+F(pf,2);
             lines.Add(("L"+i+"   "+line,11,voltage==null&&amps==null?Muted:Ink,true,true));
         }
@@ -567,13 +581,14 @@ public sealed class CircuitView : FrameworkElement {
         // kahta eri mittarin lukua ikään kuin ne olisivat samasta.
         if(source.OtherCurrentA is {} other)lines.Add(("I "+F(other,1)+" A (Testo)",12,Faint,true,true));
         if(source.Estimated)lines.Add(("1 vaihe / 3-vaihe: tehoa ei kerrottu, tasapaino-oletus on epätarkka",10,Muted,false,false));
-        var energy=Power?.Values.GetValueOrDefault("e")/1000;
+        // Energiamittari on mitattu arvo, joten se skaalataan samoin kuin teho.
+        var energy=Power?.Values.GetValueOrDefault("e") is {} energyWh ? energyWh/1000*factor : (double?)null;
         if(energy!=null&&energy>0)lines.Add((F(energy,2)+" kWh",11,Muted,true,false));
         if(source.Warning!=null)lines.Add((source.Warning,9.5,High,false,false));
         var note=Project?.ElectricalEnabled==false?"ei kuulu kokoonpanoon · syötä käsin":kw==null?"ei mitattu · syötä käsin":"";
         if(note!="")lines.Add((note,9.5,Muted,false,false));
         var height=14+lines.Sum(l=>l.Size+3.5)+10;
-        return new(kw,source.CurrentA,sourceText,lines,height);
+        return new(kw,currentA,sourceText,lines,height);
     }
     /// <summary>
     /// Sähkön yhteenveto. Arvot avautuvat kaavion päälle.

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace R1.Core;
 public sealed class Compressor {
@@ -86,18 +87,14 @@ public sealed class Thermo {
         }
         if(value>max)max=Nice(value.Value*1.12);if(value<min)min=Math.Floor(value.Value)-1;var rough=Math.Max(max-min,1)/8;var mag=Math.Pow(10,Math.Floor(Math.Log10(rough)));var norm=rough/mag;return(min,max,(norm<=1?1:norm<=2?2:norm<=5?5:10)*mag);
     }    public string[] Fluids => tables.RootElement.GetProperty("fluids").EnumerateObject().Select(x=>x.Name).ToArray();
-    public Dictionary<string,double?> Calculate(string fluid, Dictionary<string,double?> s, double? powerKw, Compressor compressor, out string reason, bool highPressureMeasured=true, double? directCapacityKw=null, double? heatingCapacityKw=null) {
+    public Dictionary<string,double?> Calculate(string fluid, Dictionary<string,double?> s, double? powerKw, Compressor compressor, out string reason, bool highPressureMeasured=true) {
         var result=new Dictionary<string,double?>();
-        foreach(var k in new[]{"cooling_capacity_kw","cop","mass_flow_kg_s","superheat_c","subcooling_c","evap_saturation_c","cond_saturation_c"}) result[k]=null;
+        foreach(var k in new[]{"cooling_capacity_kw","compressor_cop","mass_flow_kg_s","superheat_c","subcooling_c","evap_saturation_c","cond_saturation_c"}) result[k]=null;
         reason="";
-        // Korkeapainetta ei mitata: lämpöteho mitataan suoraan puolelta
-        // (lämpötilojen ja virtauksen avulla), jolloin COP lasketaan siitä.
-        // Kylmäaineen tilaa (tulistus, alijäähdytys) ei voi laskea ilman
-        // korkeapainetta, joten se jätetään pois.
-        if(!highPressureMeasured && directCapacityKw is {} direct) {
-            result["cooling_capacity_kw"]=direct;
-            result["cop"]=powerKw is >0 ? direct/powerKw : null;
-            if(powerKw is not >0) reason+="COP puuttuu: sähköteho puuttuu tai on nolla. ";
+        // Korkeapainetta ei mitata: kylmäaineen tilaa (tulistus, alijäähdytys)
+        // ei voi laskea. COP lasketaan liuospuolesta (Measurement.Build), joten
+        // sitä ei tarvita tässä laskennassa.
+        if(!highPressureMeasured) {
             reason+="Korkeapainetta ei mitata, joten kylmäaineen tilaa ei laskettu. ";
             return result;
         }
@@ -111,11 +108,11 @@ public sealed class Thermo {
         var te=teValue??double.NaN;var tc=tcValue??double.NaN;
         var shPartial=s.GetValueOrDefault("SuctionTemperature")-teValue;var scPartial=tcValue-s.GetValueOrDefault("LiquidTemperature");
         result["superheat_c"]=shPartial;result["subcooling_c"]=scPartial;result["evap_saturation_c"]=teValue;result["cond_saturation_c"]=tcValue;
-        if(new[]{"LowPressure","HighPressure","SuctionTemperature","DischargeTemperature","LiquidTemperature"}.Any(k=>s.GetValueOrDefault(k)==null)){reason+="COP puuttuu: kylmäpiirin 2 painetta ja 3 lämpötilaa eivät ole kaikki käytettävissä.";return result;}
+        if(new[]{"LowPressure","HighPressure","SuctionTemperature","DischargeTemperature","LiquidTemperature"}.Any(k=>s.GetValueOrDefault(k)==null)){reason+="Kylmäainepuolen laskenta puuttuu: kylmäpiirin 2 painetta ja 3 lämpötilaa eivät ole kaikki käytettävissä.";return result;}
         if(teValue==null||tcValue==null){reason+="Paine on kylmäainetaulukon ulkopuolella. Laskentaa ei ekstrapoloida.";return result;}
         var sh=shPartial!.Value;var sc=scPartial!.Value;
         if(sh<0) reason+="Imukaasu ei ole ylikuuma. "; if(sc<0) reason+="Nestelinjassa ei ole alijäähdytystä. ";
-        if(string.IsNullOrWhiteSpace(compressor.Manufacturer)) {reason+="Kompressorin valmistaja ja suoritusarvot puuttuvat; massavirtaa/COP:ia ei arvata.";return result;}
+        if(string.IsNullOrWhiteSpace(compressor.Manufacturer)) {reason+="Kompressorin valmistaja ja suoritusarvot puuttuvat; massavirtaa ei arvata.";return result;}
         if(compressor.Refrigerant!=fluid) {reason+="Kompressorin kylmäaine ei vastaa mittausta; massavirtaa ei lasketa.";return result;}
         var heats=t.GetProperty("superheatC").EnumerateArray().Select(x=>x.GetDouble()).ToArray();
         int si=heats.Length-1;
@@ -133,19 +130,29 @@ public sealed class Thermo {
         if(mass==null) {reason+="Kompressorin pyyhkäisytilavuus tai EN12900-kertoimet puuttuvat.";return result;}
         var h1=Table("hSuperKjKg","hVapKjKg"); var h4=t.GetProperty("hLiqKjKg")[pi].GetDouble();
         var cooling=mass*(h1-h4);result["mass_flow_kg_s"]=mass;result["cooling_capacity_kw"]=cooling;
-        // Lämpöpumpussa COP lasketaan hyödyllisestä tehosta: lämmitystilassa
-        // lämpötehosta (lauhduttimen puolelta mitattuna) ja jäähdytystilassa
-        // jäähdytystehosta. Sama sääntö kuin verkkokäyttöliittymässä.
-        var useful=heatingCapacityKw is >0 ? heatingCapacityKw.Value : cooling;
-        result["cop"]=powerKw is >0 ? useful/powerKw : null;
-        if(heatingCapacityKw is >0) reason+="COP on laskettu lämpötehosta (lämmitystoiminto). ";
-        if(powerKw is not >0) reason+="COP puuttuu: sähköteho puuttuu tai on nolla.";
+        // Kylmäainepuolen hyötysuhde on ristiintarkistus: COP lasketaan
+        // liuospuolesta (Measurement.Build), joten tätä ei käytetä COP:n
+        // lähteenä. Kylmäaineen tila (tulistus, alijäähdytys) säilyy.
+        result["compressor_cop"]=powerKw is >0 ? cooling/powerKw : null;
+        if(powerKw is not >0) reason+="Kylmäainepuolen hyötysuhde puuttuu: sähköteho puuttuu tai on nolla.";
         return result;
     }
     public static double Polynomial(double[] c,double te,double tc) => c[0]+c[1]*te+c[2]*tc+c[3]*te*te+c[4]*te*tc+c[5]*tc*tc+c[6]*te*te*te+c[7]*tc*te*te+c[8]*te*tc*tc+c[9]*tc*tc*tc;
 }
 public record Input(Channel Channel, string Role, bool Fresh, double? DuctAreaM2=null);
-public record Reading(string sample_id, string recorded_at, Dictionary<string,double?> payload, Dictionary<string,double?> calculated);
+public record Reading(string sample_id, string recorded_at, Dictionary<string,double?> payload, Dictionary<string,double?> calculated) {
+    /// <summary>
+    /// Mittausaseman oma laskennan havainnot (säännöt 1–4).
+    ///
+    /// Havainnot eivät lähde pilveen: pilven analyysi lasketaan verkkosovelluksen
+    /// koodilla. Siksi kenttä jätetään JSON-serialisoinnista pois.
+    /// </summary>
+    [JsonIgnore] public IReadOnlyList<Assessment> Assessments {get;init;}=Array.Empty<Assessment>();
+    /// <summary>Onko COP arvio (käsinsyötetty virtaama tai arvioitu/skaalattu sähköteho).</summary>
+    [JsonIgnore] public bool CopIsEstimate {get;init;}
+    /// <summary>Miksi COP:ta ei laskettu, kun laskennan ehto ei täytynyt.</summary>
+    [JsonIgnore] public string? CopBlockReason {get;init;}
+}
 /// Lähetysjonossa oleva näyte: näyte ja sen projekti tallennushetkellä.
 public record PendingSample(string? ProjectId, Reading Reading);
 /// Anturin rooli pilvessä: mittausavain, johon anturin arvo tallentuu.
@@ -159,7 +166,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.46";
+    public const string AppVersion="1.0.47";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -276,14 +283,62 @@ public sealed class Measurement {
         foreach(var key in payload.Keys.Where(k=>k.StartsWith("electrical_",StringComparison.Ordinal)||k is "_status_electrical_phase_estimate" or "_status_electrical_source").ToList()) payload.Remove(key);
     }
     /// <summary>
+    /// Sähkömittarin kerroin (1 = ei skaalausta). Virheellinen arvo ohitetaan.
+    /// </summary>
+    public static double MeterFactor(double? factor)=>factor is {} f&&double.IsFinite(f)&&f>0?f:1.0;
+    /// <summary>
+    /// Onko näytteen sähköteho käsinsyötetty (_status_electrical_source = 3).
+    ///
+    /// Käsinsyötetty arvo on käyttäjän antama oikea luku, ei mittarin
+    /// virheellisestä CT-asetuksesta johdettu lukema, joten kerrointa ei
+    /// siihen sovelleta.
+    /// </summary>
+    public static bool IsManualElectricalPower(Reading? reading)=>reading?.payload.GetValueOrDefault("_status_electrical_source")==3;
+    /// <summary>
+    /// Näytettävä sähköteho (W) mittausnäytteen raakasta payload-arvosta.
+    ///
+    /// Lähetettävä payload sisältää raakan mittaridataa: kerroin sovelletaan
+    /// laskennassa ja näytössä, ei tallennettavassa datassa. Näyttö näyttää
+    /// saman arvon, jota laskenta käyttää, joten kojelauta, kaavio ja web
+    /// täsmäävät toisiinsa.
+    /// </summary>
+    /// <param name="reading">mittausnäyte (null, kun näytettävää lukemaa ei ole)</param>
+    /// <param name="meterFactor">projektin sähkömittarin kerroin</param>
+    public static double? DisplayElectricalPowerW(Reading? reading,double? meterFactor) {
+        var raw=reading?.payload.GetValueOrDefault("electrical_power_w");
+        if(raw==null)return null;
+        return IsManualElectricalPower(reading)?raw:raw*MeterFactor(meterFactor);
+    }
+    /// <summary>
+    /// Näytettävä sähkövirta (A) mittausnäytteen raakasta payload-arvosta.
+    ///
+    /// Sama sääntö kuin teholla: mitattu virta kerrotaan kertoimella,
+    /// käsinsyötettyä virtaa ei kerrota.
+    /// </summary>
+    /// <param name="reading">mittausnäyte (null, kun näytettävää lukemaa ei ole)</param>
+    /// <param name="key">payload-avain, esim. electrical_current_a</param>
+    /// <param name="meterFactor">projektin sähkömittarin kerroin</param>
+    /// <param name="manual">onko arvo käsinsyötetty</param>
+    public static double? DisplayElectricalCurrentA(Reading? reading,string key,double? meterFactor,bool manual) {
+        var raw=reading?.payload.GetValueOrDefault(key);
+        if(raw==null)return null;
+        return manual?raw:raw*MeterFactor(meterFactor);
+    }
+    /// <summary>
     /// Rakentaa mittauspaketin.
     ///
     /// Monipisteisen kokoonpanon paikkojen arvot lisätään omalla
     /// mittausavaimellaan (esim. t_suction_2_c), jotta web osaa sitoa ne
     /// omaan paikkaan. Paikan arvo on aina klassisen rooliarvon päällä,
     /// koska kokoonpano on webin totuus.
+    ///
+    /// evapMedium ja condMedium ovat puolten väliaineet projektista (null =
+    /// väliainetta ei tiedetä). mediumOverrides ovat projektin korjausarvot
+    /// ja electricalMeterFactor on sähkömittarin kerroin. Toimintatila
+    /// päätellään lämpötilaeroista (sääntö 2), joten heatingMode ei vaikuta
+    /// COP-arvoon.
     /// </summary>
-    public Reading Build(string hardwareId, IEnumerable<Input> input, PowerData? power, bool threePhase, string fluid, Compressor compressor, DateTimeOffset now, out string hint, bool highPressureMeasured=true, bool heatingMode=false, string? electricalMeter=null, IEnumerable<(SetupSlot Slot,double Value)>? slotValues=null) {
+    public Reading Build(string hardwareId, IEnumerable<Input> input, PowerData? power, bool threePhase, string fluid, Compressor compressor, DateTimeOffset now, out string hint, bool highPressureMeasured=true, bool heatingMode=false, string? electricalMeter=null, IEnumerable<(SetupSlot Slot,double Value)>? slotValues=null, string? evapMedium=null, string? condMedium=null, MediumOverrides? mediumOverrides=null, double electricalMeterFactor=1.0) {
         var list=input.ToList();var values=new Dictionary<string,double?>();
         foreach(var i in list.Where(x=>x.Fresh && x.Role!="None" && x.Channel.Value!=null)) values[i.Role]=i.Channel.Value;
         foreach(var i in list.Where(x=>x.Fresh && x.DuctAreaM2 is >0 && x.Channel.Value!=null)) {
@@ -301,6 +356,12 @@ public sealed class Measurement {
         // Käsisyötetty sähköteho on jo kokonaisteho: sitä ei kerrota kolmella.
         // Käsinarvo tulee joko käyttäjältä sovelluksesta tai projektista.
         var manualPower=list.Where(x=>x.Fresh&&x.Role=="ElectricalPower"&&(x.Channel.Serial.StartsWith("MANUAL-",StringComparison.Ordinal)||x.Channel.Serial.StartsWith("PROJEKTI-",StringComparison.Ordinal))).Select(x=>x.Channel.Value).FirstOrDefault();
+        // Käsinsyötetyt roolit: niiden arvo on arvio, ei mittaus.
+        var manualRoles=list.Where(x=>x.Fresh&&(x.Channel.Serial.StartsWith("MANUAL-",StringComparison.Ordinal)||x.Channel.Serial.StartsWith("PROJEKTI-",StringComparison.Ordinal))).Select(x=>x.Role).ToHashSet();
+        // Sähkömittarin kerroin (sääntö 5): mitatut sähköt kerrotaan ennen
+        // laskentaa. Jännitteitä ei kerrota. Oletus on 1, joten projekti ilman
+        // kerrointa toimii entisesti.
+        var meterFactor=electricalMeterFactor>0&&double.IsFinite(electricalMeterFactor)?electricalMeterFactor:1.0;
         // Sähkömittari tulee projektista ja PC kirjoittaa sen. ESP32 ja Shelly
         // mittaavat vaiheet erikseen. Testo mittaa yhden vaiheen: 3-vaiheessa
         // lähetetään vaiheen watit sellaisenaan, web olettaa tasapainon.
@@ -327,13 +388,36 @@ public sealed class Measurement {
         // Mittarin nollalukema ei estä paikallista käsinarvoa analyysissä.
         // Lähetettävä näyte ei sisällä käsinarvoa, joten mittarin 0 jää payloadiin
         // ja lukitsee käsinsyötön webissä. Puuttuva teho ei lukitse.
+        // Payload on raakaa mittaridataa: kerrointa ei sovelleta siihen.
         var kw=meterReading is >0 ? meterReading : manualKw??meterReading;
         var usedManual=manualKw!=null && meterReading is not >0;
         payload["electrical_power_w"]=kw*1000;
+        // Sähkömittarin kerroin (sääntö 5) sovelletaan täsmälleen kerran:
+        // laskennassa ja näytössä. Lähetettävä ja tallennettava mittausdata
+        // on raakaa mittaridataa. Perustelut:
+        //  1. Kerroin on projektin tulkintaparametri, ei mittauksen ominaisuus.
+        //     Kun kerroin myöhemmin korjataan, vanhat luvut lasketaan uudelleen
+        //     oikein, mutta vain jos raakadata on tallessa raakana.
+        //  2. Android-tabletti lähettää sähkölukemia raakoina eikä tiedä
+        //     kerrointa. Jos PC skaalaa ja tabletti ei, sama projekti näyttää
+        //     eri lukuja eri laitteilla.
+        //  3. Kaikki laskennat (web, PC ja edge-funktio) käyttävät samaa
+        //     sääntöä: kerroin kerran laskennassa ja näytössä.
+        // Kerroin koskee vain mitattuja arvoja: käsinsyötetty teho on jo
+        // käyttäjän antama oikea luku, joten sitä ei kerrota.
+        var scaledReading=meterReading is {} mr ? mr*meterFactor : (double?)null;
+        var calcKw=scaledReading is >0 ? scaledReading : manualKw??scaledReading;
         // Sähkön lähde: 1 = ESP32, 2 = Testo, 3 = käsinsyötetty, 4 = Shelly.
         payload["_status_electrical_source"]=kw==null?0:meterKw!=null&&!usedManual?(shellyMeter?4:1):usedManual?3:testoKw!=null?2:0;
+        // Sähkötehon peruste (sääntö 4): mitattu, arvioitu ampeereista vai
+        // käsinsyötetty. Kerroin on jo huomioitu mitatuissa arvoissa.
+        var electricalSource=usedManual?ElectricalSource.Manual
+            :meterKw!=null?ElectricalSource.Measured
+            :testoKw!=null?(testoValues.GetValueOrDefault("ElectricalPower") is {} tp&&tp>0?ElectricalSource.Measured:ElectricalSource.FromCurrent)
+            :ElectricalSource.None;
         // Vaihekohtaiset sähkölukemat. Shelly: a→L1, b→L2, c→L3.
         // Yhdestä vaiheesta ei lähetetä kokonaisvirtaa.
+        // Payload on raakaa mittaridataa: kerrointa ei sovelleta näihin.
         if(publishPhases && power!=null) {
             for(var phase=1;phase<=3;phase++) {
                 var voltage=power.Values.GetValueOrDefault("u"+phase);
@@ -355,43 +439,61 @@ public sealed class Measurement {
         }
         var singleClamp=threePhase && !usedManual && (singlePhase!=null || (testoMeter && (testoKw!=null || values.ContainsKey("ElectricalCurrent") || values.ContainsKey("ElectricalPower"))));
         if(singleClamp) payload["_status_electrical_phase_estimate"]=1;
-        double? Capacity(string prefix) {
-            var water=values.GetValueOrDefault(prefix=="Evap" ? "WaterFlow" : "CondWaterFlow");
-            var tin=values.GetValueOrDefault(prefix+"InTemperature");var tout=values.GetValueOrDefault(prefix+"OutTemperature");
+        // Puolen lämpöteho väliaineen mukaan. Taulukko on sama kuin
+        // verkkosovelluksessa: vesi 4,186 kJ/(kg·K) ja 998 kg/m³, glykoli ja
+        // keruuliuos pitoisuuden mukaan, ilma 1,006 kJ/(kg·K) ja 1,2 kg/m³.
+        SideSample? Side(string prefix,string? medium,MediumOverride? o) {
+            var evap=prefix=="Evap";
+            var side=evap?"evap":"cond";
+            var waterFlow=values.GetValueOrDefault(evap?"WaterFlow":"CondWaterFlow");
+            var waterIn=values.GetValueOrDefault(prefix+"InTemperature");
+            var waterOut=values.GetValueOrDefault(prefix+"OutTemperature");
+            var airFlow=values.GetValueOrDefault(evap?"AirVolumeFlow":"CondAirVolumeFlow");
+            var airIn=values.GetValueOrDefault(prefix+"AirInTemperature");
+            var airOut=values.GetValueOrDefault(prefix+"AirOutTemperature");
+            var waterReady=waterFlow!=null&&waterIn!=null&&waterOut!=null;
+            var airReady=airFlow!=null&&airIn!=null&&airOut!=null;
+            // Ilman väliainetta valitaan ensin neste ja sitten ilma: paikallinen
+            // mittaus ilman projektia ei tiedä väliainetta.
+            var useAir=medium is null?!waterReady&&airReady:MediumTable.IsAir(medium);
+            var mediumName=medium??(useAir?"air":"water");
+            var props=MediumTable.For(mediumName,o);
+            if(useAir) {
+                if(!airReady) return new SideSample(side,mediumName,props,null,FlowSource.None,null,o?.Known??false);
+                var delta=airIn!.Value-airOut!.Value;
+                double? power=null;
+                var rhi=values.GetValueOrDefault(prefix+"AirInHumidity");var rho=values.GetValueOrDefault(prefix+"AirOutHumidity");
+                if(rhi!=null && rho!=null && airIn.Value>-273.15) {
+                    // Psykrometria on yhteinen Mollier-kaavion kanssa, joten
+                    // ilmapuolen lämpöteho ja kaavion tehot ovat samasta pohjasta.
+                    var w1=Psychrometrics.HumidityRatio(airIn.Value,rhi.Value);
+                    var w2=Psychrometrics.HumidityRatio(airOut.Value,rho.Value);
+                    var h1=w1==null?null:Psychrometrics.AirEnthalpy(airIn.Value,w1.Value);
+                    var h2=w2==null?null:Psychrometrics.AirEnthalpy(airOut.Value,w2.Value);
+                    var mass=w1==null?null:Psychrometrics.AirMassFlow(airFlow!.Value,airIn.Value,w1.Value);
+                    if(h1!=null&&h2!=null&&mass!=null) power=mass.Value*(h1.Value-h2.Value);
+                }
+                // Ilman kosteutta teho arvioidaan lämpötilaerosta: massa
+                // 1,2 kg/m³ ja kuivan ilman lämpökapasiteetti 1,006 kJ/(kg·K).
+                if(power==null) power=props.Density*(airFlow!.Value/3600)*props.Cp*delta;
+                var source=manualRoles.Contains(evap?"AirVolumeFlow":"CondAirVolumeFlow")?FlowSource.Manual:FlowSource.Measured;
+                return new SideSample(side,mediumName,props,airFlow,source,delta,o?.Known??false,power);
+            }
+            if(!waterReady) return new SideSample(side,mediumName,props,null,FlowSource.None,null,o?.Known??false);
             // Nestevirtaus on l/min (samoin kuin verkkokäyttöliittymässä ja
             // Android-sovelluksessa): massa on l/min jaettuna 60:lla (kg/s) ja
-            // lämpöteho on massa * 4,18 kJ/kgK * lämpötilaero.
-            if(water!=null && tin!=null && tout!=null) return water/60*4.18*(tin-tout);
-            var flow=values.GetValueOrDefault(prefix=="Evap" ? "AirVolumeFlow" : "CondAirVolumeFlow");
-            tin=values.GetValueOrDefault(prefix+"AirInTemperature"); tout=values.GetValueOrDefault(prefix+"AirOutTemperature");
-            if(flow==null || tin==null || tout==null) return null;
-            var rhi=values.GetValueOrDefault(prefix+"AirInHumidity");var rho=values.GetValueOrDefault(prefix+"AirOutHumidity");
-            if(rhi!=null && rho!=null && tin>-273.15) {
-                // Psykrometria on yhteinen Mollier-kaavion kanssa, joten
-                // ilmapuolen lämpöteho ja kaavion tehot ovat samasta pohjasta.
-                var w1=Psychrometrics.HumidityRatio(tin.Value,rhi.Value);
-                var w2=Psychrometrics.HumidityRatio(tout.Value,rho.Value);
-                var h1=w1==null?null:Psychrometrics.AirEnthalpy(tin.Value,w1.Value);
-                var h2=w2==null?null:Psychrometrics.AirEnthalpy(tout.Value,w2.Value);
-                var mass=w1==null?null:Psychrometrics.AirMassFlow(flow.Value,tin.Value,w1.Value);
-                if(h1!=null&&h2!=null&&mass!=null) return mass.Value*(h1.Value-h2.Value);
-            }
-            // Ilman kosteutta teho arvioidaan lämpötilaerosta: massa 1,2 kg/m³
-            // ja kuivan ilman lämpökapasiteetti 1,005 kJ/(kg·K).
-            return flow/3600*1.2*1.005*(tin-tout);
+            // lämpöteho on massa · cp · lämpötilaero.
+            var waterDelta=waterIn!.Value-waterOut!.Value;
+            var waterMass=(waterFlow!.Value/60.0)*(props.Density/1000.0);
+            var source2=manualRoles.Contains(evap?"WaterFlow":"CondWaterFlow")?FlowSource.Manual:FlowSource.Measured;
+            return new SideSample(side,mediumName,props,waterFlow,source2,waterDelta,o?.Known??false,waterMass*props.Cp*waterDelta);
         }
-        payload["evap_air_capacity_kw"]=Capacity("Evap");payload["cond_air_capacity_kw"]=Capacity("Cond");
-        // Lämpöteho mitataan suoraan valitun toiminnon puolelta: lämmityksessä
-        // lauhduttimen puolelta (kuuma kaasu luovuttaa lämpöä lämmityspiiriin),
-        // jäähdytyksessä höyrystimen puolelta.
-        // Lauhdutuspuolen lämpöteho on itseisarvolta negatiivinen (ilma lämpiää),
-        // joten se otetaan itseisarvona.
-        var directCapacity=heatingMode?Math.Abs(payload["cond_air_capacity_kw"]??0):Math.Abs(payload["evap_air_capacity_kw"]??0);
-        double? measuredCapacity=directCapacity==0?null:directCapacity;
-        // Lämmitystilassa hyödyllinen teho on lauhduttimen puolen lämpöteho.
-        // Se välitetään laskentaan, jotta COP lasketaan lämmitystehosta eikä
-        // höyrystimen puolesta (sama sääntö kuin verkkokäyttöliittymässä).
-        double? heatingCapacity=heatingMode&&measuredCapacity is >0?measuredCapacity:null;
+        var evapSide=Side("Evap",evapMedium,mediumOverrides?.For("evap"));
+        var condSide=Side("Cond",condMedium,mediumOverrides?.For("cond"));
+        // Alle 0,5 K lämpötilaero on kohinaa: lämpötehoa ei lasketa eikä
+        // lähetetä. Sama sääntö kuin verkkosovelluksessa.
+        double? Capacity(SideSample? side)=>side is {} s&&s.DeltaK is {} d&&Math.Abs(d)>=CopCalculation.MinDeltaK?s.PowerKw:null;
+        payload["evap_air_capacity_kw"]=Capacity(evapSide);payload["cond_air_capacity_kw"]=Capacity(condSide);
         foreach(var k in new[]{"refrigerant_kg","scale_kg","refrigerant_added_kg","refrigerant_recovered_kg"}) payload[k]=null;
         var groups=new Dictionary<string,string[]> {
             ["pressure"]=new[]{"LowPressure","HighPressure"},["refrigerant_temp"]=new[]{"SuctionTemperature","DischargeTemperature","LiquidTemperature","CoilTemperature"},
@@ -403,12 +505,22 @@ public sealed class Measurement {
         // mutta mittari on silti yhdistetty.
         var electricalConnected=power!=null || list.Any(i => i.Fresh && i.Channel.Value!=null && !i.Channel.Serial.StartsWith("MANUAL-",StringComparison.Ordinal) && (i.Role=="ElectricalPower"||i.Role=="ElectricalCurrent"||i.Role=="ElectricalVoltage"||i.Role=="ElectricalPowerFactor"));
         payload["_status_electrical_enabled"]=1;payload["_status_electrical_connected"]=electricalConnected ? 1 : 0;
-        var calculated=thermo.Calculate(fluid,values,kw,compressor,out var reason,highPressureMeasured,measuredCapacity,heatingCapacity);
+        var calculated=thermo.Calculate(fluid,values,calcKw,compressor,out var reason,highPressureMeasured);
+        // COP lasketaan liuospuolesta (sääntö 7): sama luku kuin
+        // verkkosovelluksessa. Kylmäainepuolen laskenta jää
+        // ristiintarkistukseksi (compressor_cop).
+        // Sähköteho on laskennassa skaalattu kertoimella, joten COP on arvio.
+        var copResult=CopCalculation.Evaluate(new CopInputs(evapSide,condSide,calcKw*1000,electricalSource,meterFactor,singlePhase!=null));
+        calculated["cop"]=copResult.Cop;
         var missing=new[]{"LowPressure","HighPressure","SuctionTemperature","DischargeTemperature","LiquidTemperature"}.Where(k=>values.GetValueOrDefault(k)==null).Select(k=>Roles.Find(k).Label).ToArray();
-        hint=(missing.Length>0 ? "Osittainen näyte tallennetaan. Puuttuu: "+string.Join(", ",missing)+". " : "Kylmäpiirin anturit käytettävissä. ")+reason;
+        hint=(missing.Length>0 ? "Osittainen näyte tallennetaan. Puuttuu: "+string.Join(", ",missing)+". " : "Kylmäpiirin anturit käytettävissä. ")+reason+(copResult.BlockReason!=null?" "+copResult.BlockReason:"");
         Sanitize(payload);Sanitize(calculated);
         var timestamp=now.ToUniversalTime().ToString("O");
-        return new(hardwareId+"-"+now.ToUnixTimeMilliseconds()+"-"+Guid.NewGuid().ToString("N")[..6],timestamp,payload,calculated);
+        return new(hardwareId+"-"+now.ToUnixTimeMilliseconds()+"-"+Guid.NewGuid().ToString("N")[..6],timestamp,payload,calculated) {
+            Assessments=copResult.Observations,
+            CopIsEstimate=copResult.IsEstimate,
+            CopBlockReason=copResult.BlockReason
+        };
     }
     /// <summary>
     /// Suurin sallittu kenttämäärä yhdessä mittauspaketissa.

@@ -75,6 +75,21 @@ public sealed class ProjectConfiguration {
     /// mittausasema ei voi lukea Shellyn lukemia.
     /// </summary>
     public string? ElectricalMeterHost {get;init;}
+    /// <summary>
+    /// Sähkömittarin kerroin (sääntö 5).
+    ///
+    /// Kerroin kertoo, minkä verralla mitatut sähköt suurennetaan. Mitatut
+    /// tehot ja virrat kerrotaan ennen laskentaa; jännitteitä ei kerrota.
+    /// Oletus on 1. Puuttuva sarake ei kaata projektin lukea.
+    /// </summary>
+    public double ElectricalMeterFactor {get;init;}=1;
+    /// <summary>
+    /// Väliaineen korjausarvot projektista (medium_overrides).
+    ///
+    /// Korjausarvot ylittävät väliaineen oletusarvot: cp, tiheys ja
+    /// glykoliseoksen pitoisuus. Puuttuva sarake ei kaata projektin lukea.
+    /// </summary>
+    public MediumOverrides MediumOverrides {get;init;}=MediumOverrides.Default;
     /// <summary>PC:n mittarivalinnat. null = ei mittaria.</summary>
     public static readonly (string? Code,string Label)[] ElectricalMeterChoices=new (string?,string)[]{(null,"Ei mittaria"),("esp32","ESP32-mittasalkku"),("testo","Testo (1 vaihe)"),("shelly_pro_3em","Shelly EM3 / Pro 3EM")};
     public static string? ElectricalMeterCode(string? label){foreach(var choice in ElectricalMeterChoices)if(choice.Label==label)return choice.Code;return null;}
@@ -232,6 +247,12 @@ public sealed class ProjectConfiguration {
         // Mittarin osoite lähiverkossa (Shelly Pro 3EM). Tyhjä arvo on sama
         // kuin ei osoitetta: silloin mittaria ei voi lukea.
         var meterHost=S("electrical_meter_host");
+        // Sähkömittarin kerroin (sääntö 5). Puuttuva sarake (migraatio ei ole
+        // ajettu) ei saa kaata projektin lukea: silloin kerroin on 1.
+        var meterFactor=row.TryGetProperty("electrical_meter_factor",out var factorRow)&&factorRow.ValueKind==JsonValueKind.Number&&factorRow.TryGetDouble(out var factor)&&double.IsFinite(factor)&&factor>0?factor:1.0;
+        // Väliaineen korjausarvot (medium_overrides). Puuttuva sarake ei saa
+        // kaata projektin lukea, joten korjaukset ovat tyhjät.
+        var mediumOverrides=MediumOverrides.Parse(row.TryGetProperty("medium_overrides",out var mediumRow)?mediumRow:null);
         bool? highPressure=row.TryGetProperty("high_pressure_measured",out var high)&&high.ValueKind==JsonValueKind.True?true:high.ValueKind==JsonValueKind.False?false:null;
         // Mollier-kaavion asetukset luetaan projektista. Puuttuva sarake
         // (migraatio ei ole ajettu) ei saa kaata projektin lukea, joten
@@ -256,7 +277,7 @@ public sealed class ProjectConfiguration {
         var setup=MeasurementSetup.Parse(row.TryGetProperty("measurement_setup",out var setupRow)?setupRow:null);
         var circuit=row.TryGetProperty("circuit",out var circuitRow)?circuitRow:default;
         var layout=PortableLayout.Parse(circuit);
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,HighPressureMeasured=highPressure,MollierEnabled=mollierEnabled,MollierHumidityMeasured=mollierHumidity,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout};
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,ElectricalMeterFactor=meterFactor,MediumOverrides=mediumOverrides,HighPressureMeasured=highPressure,MollierEnabled=mollierEnabled,MollierHumidityMeasured=mollierHumidity,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {

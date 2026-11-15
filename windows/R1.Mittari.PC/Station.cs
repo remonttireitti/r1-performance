@@ -378,8 +378,14 @@ public sealed class Station : Notify, IDisposable {
             // ääneen, jotta tulosta ei luettaisi täydellisenä analysinä.
             var analysis=serverAssessments.Count>0
                 ? serverAssessments
-                : assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements,SelectedProjectConfiguration?.EvapSide??"",SelectedProjectConfiguration?.CondSide??"",SelectedProjectConfiguration?.IsHeatPump??false);
+                : assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements,SelectedProjectConfiguration?.EvapSide??"",SelectedProjectConfiguration?.CondSide??"",SelectedProjectConfiguration?.IsHeatPump??false,SelectedProjectConfiguration?.ElectricalMeterFactor??1);
             var items=new List<Assessment>(analysis);
+            // Mittausaseman oma laskennan havainnot (säännöt 1–4) näytetään
+            // aina: ne kertovat, miksi COP on puuttuu tai on arvio. Sama
+            // otsikko ei lisätä kahteen kertaan, jos palvelimen analyysi on
+            // jo sanonut saman asian.
+            foreach(var local in DisplayReading?.Assessments??Array.Empty<Assessment>())
+                if(!items.Any(a=>a.Title==local.Title))items.Add(local);
             if(serverAssessments.Count==0)items.Insert(0,new(AssessmentLevel.Limitation,"Analyysi ei ole palvelimelta",(assessmentError!=""?assessmentError:"Palvelinta ei ole tavoitettu")+". Alla on mittausaseman oma pikakartoitus, ei täydellinen analyysi."));
             items.AddRange(DataQualityAssessments);
             return items.OrderByDescending(a=>a.Level).ToArray();
@@ -645,7 +651,9 @@ public sealed class Station : Notify, IDisposable {
     private bool MeterFresh=>UseShelly?ShellyFresh:UseEsp32&&PowerFresh;
     public string PowerStatus=>MeterFresh ? (MeterHasElectricalReading ? "Yhdistetty · "+(!HasSupplyPhase ? "syöttövaihetta ei ole asetettu" : IsThreePhase ? "3 vaihetta" : "L1") : "Yhdistetty · mittari lukee 0 A") : "Ei tuoretta mittausta";
     private string powerError="";
-    public string PowerDetail=>(UseShelly&&shellyError!="" ? shellyError! : !UseShelly&&powerError!="" ? powerError : MeterFresh ? (MeterHasElectricalReading ? $"Lähde {(UseShelly?(ShellyHost??"ei osoitetta"):(powerRemote??"ei lähdettä"))} · {Format(EffectivePower?.EffectiveKw(EffectiveThreePhase&&!ElectricalPhaseEstimate))} kW" : "Mittari lukee 0 A: laite on todennäköisesti pois päältä tai mittari ei ole asennettu mittaamaan. Syötä sähköteho käsin.") : UseShelly?"Odotetaan Shelly Pro 3EM:n HTTP-vastausta":EffectiveElectricalMeter=="testo"?"Odotetaan Teston pihtiamperimittaria":"Odotetaan ESP32:n broadcast-lähetystä")+(ElectricalPhaseEstimate?" · "+Measurement.PhaseEstimateNote:"");
+    // Mittarin lukema on raakaa mittaridataa, joten kojelauta näyttää sen
+    // kertoimella skaalattuna: sama luku, jota laskenta käyttää.
+    public string PowerDetail=>(UseShelly&&shellyError!="" ? shellyError! : !UseShelly&&powerError!="" ? powerError : MeterFresh ? (MeterHasElectricalReading ? $"Lähde {(UseShelly?(ShellyHost??"ei osoitetta"):(powerRemote??"ei lähdettä"))} · {Format(EffectivePower?.EffectiveKw(EffectiveThreePhase&&!ElectricalPhaseEstimate) is {} meterKw ? meterKw*Measurement.MeterFactor(SelectedProjectConfiguration?.ElectricalMeterFactor) : null)} kW" : "Mittari lukee 0 A: laite on todennäköisesti pois päältä tai mittari ei ole asennettu mittaamaan. Syötä sähköteho käsin.") : UseShelly?"Odotetaan Shelly Pro 3EM:n HTTP-vastausta":EffectiveElectricalMeter=="testo"?"Odotetaan Teston pihtiamperimittaria":"Odotetaan ESP32:n broadcast-lähetystä")+(ElectricalPhaseEstimate?" · "+Measurement.PhaseEstimateNote:"");
     private string cloudStatus="Paritus puuttuu";public string CloudStatus {get=>cloudStatus;private set=>Set(ref cloudStatus,value);}
     private string cloudDetail="Kirjaudu tai syötä PC:n oma laiteavain";public string CloudDetail {get=>cloudDetail;private set=>Set(ref cloudDetail,value);}
     private string message="Valitse lämpötila-antureiden roolit ennen tulosten tulkintaa.";public string Message {get=>message;set=>Set(ref message,value);}
@@ -655,8 +663,19 @@ public sealed class Station : Notify, IDisposable {
     public bool NotAuthenticating=>!authenticating;
     public string Clock=>TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow,"FLE Standard Time").ToString("dd.MM.yyyy HH:mm:ss")+" Kyiv";
     public string Low=>Value("p_low_barg");public string High=>Value("p_high_barg");public string Suction=>Value("t_suction_c");public string Liquid=>Value("t_liquid_c");
-    public string Watts=>Format(DisplayReading?.payload.GetValueOrDefault("electrical_power_w")/1000);
-    public string Cop=>Format(DisplayReading?.calculated.GetValueOrDefault("cop"));
+    // Payload sisältää raakan mittaridataa, joten kojelauta näyttää
+    // skaalattu arvon: sama luku, jota laskenta käyttää (kerroin kerran
+    // laskennassa ja näytössä, ei lähetettävässä datassa).
+    public string Watts=>Format(Measurement.DisplayElectricalPowerW(DisplayReading,SelectedProjectConfiguration?.ElectricalMeterFactor)/1000);
+    public string Cop{
+        get {
+            var value=DisplayReading?.calculated.GetValueOrDefault("cop");
+            if(value==null) return Format(null);
+            // Arviosta kerrotaan näkyvästi: käsinsyötetty virtaama tai
+            // arvioitu/skaalattu sähköteho tekee COP:sta arvion.
+            return Format(value)+(DisplayReading?.CopIsEstimate==true?" (arvio)":"");
+        }
+    }
     public Dictionary<string,double?> LiveRoles=>Rows.Where(r=>r.Role!="None" && IsRoleRelevant(r.Role) && r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>new KeyValuePair<string,double?>(r.Role,r.Channel.Value)).Concat(projectInputs.Select(i=>new KeyValuePair<string,double?>(i.Role,i.Channel.Value))).Concat(ActiveManualInputs.Select(m=>new KeyValuePair<string,double?>(m.Role.Id,m.Value))).GroupBy(r=>r.Key).ToDictionary(g=>g.Key,g=>g.Last().Value);
     public PowerData? LivePower=>MeterFresh?EffectivePower:null;
     public int? SupplyPhase=>EffectiveSupplyPhase;
@@ -871,15 +890,21 @@ public sealed class Station : Notify, IDisposable {
     private async Task TickCore() {
         var now=DateTimeOffset.UtcNow;
         if(!diagnostics && !refreshingSession && HasUser && (lastSessionCheck==null || now-lastSessionCheck>TimeSpan.FromMinutes(1)))_ = RestoreSession();
+        // Laskennan väliaineet, korjausarvot ja sähkömittarin kerroin tulevat
+        // projektista, joten COP on sama luku kuin verkkosovelluksessa.
+        var evapMedium=SelectedProjectConfiguration?.EvapSide;
+        var condMedium=SelectedProjectConfiguration?.CondSide;
+        var mediumOverrides=SelectedProjectConfiguration?.MediumOverrides??MediumOverrides.Default;
+        var meterFactor=SelectedProjectConfiguration?.ElectricalMeterFactor??1;
         foreach(var r in Rows){r.Link.Expire(now);r.Refresh();}
-        Current=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)),ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now));analysisReading=Current;
+        Current=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)),ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor);analysisReading=Current;
         var manual=ActiveManualInputs.ToArray();var manualCalculated=ActiveManualCalculated.ToArray();
         // Käsinarvot koskevat vain analyysiä. Lähetettava näyte (Current) pidetään
         // puhtaana, jotta käsinarvo ei päätyisi anturimittauksena pilveen.
         // Projektin käsin tallennetut arvot täydentävät antureita: ne tulevat
         // ensin, joten käyttäjän sovellukseen syöttämä arvo voittaa ne.
         var projectManual=ProjectManualInputs(now);projectInputs=projectManual;
-        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)).Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&MeterFresh&&(!HasProject||SupplyPhase!=null)?EffectivePower:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now));
+        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)).Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&MeterFresh&&(!HasProject||SupplyPhase!=null)?EffectivePower:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor);
         if(manualCalculated.Length>0)ManualCalculated.Apply(analysisReading,manualCalculated.ToDictionary(m=>m.Key,m=>m.Value));
         if(HasProject&&string.IsNullOrEmpty(EffectiveElectricalMeter))Measurement.HideElectricalCard(Current.payload);
         else Current.payload["_status_electrical_enabled"]=ElectricalEnabled?1:0;
