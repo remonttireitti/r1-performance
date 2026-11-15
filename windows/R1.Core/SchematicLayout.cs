@@ -147,6 +147,23 @@ public static class SchematicLayoutEngine {
     private const double DischargeRun=156;
     /// <summary>Paisuntaventtiilin ja höyrystimen tuloaukon väli yhden laitteen kaaviossa.</summary>
     private const double ValveClearanceSingle=54;
+    /// <summary>
+    /// Mittarilaatikon puolileveys.
+    ///
+    /// Laatikko on 80 px leveä, mutta käsinarvon kanssa 108 px. Molemmat
+    /// muodot mahtuvat näkyviin, kun mittari pysyy tämän verran kaukana
+    /// putken mutkasta ja muista osista.
+    /// </summary>
+    private const double ProbeBoxHalf=54;
+    /// <summary>
+    /// Nestelinjan mittarille varattu tila.
+    ///
+    /// Mittari ei saa istua nestelinjan mutkassa: siellä mittarin johto
+    /// jatkaisi pystysuuntaista putkea alaspäin ja mutka näyttäisi silti
+    /// rikkinäiseltä. Siksi mutkan ja linjan ensimmäisen venttiilin väliin
+    /// varataan oma tila mittarilaatikolle.
+    /// </summary>
+    private const double LiquidProbeSlot=ProbeBoxHalf*2+16;
     /// <summary>Sähkölaatikon leveys.</summary>
     private const double ElectricalW=252;
     /// <summary>Sähkölaatikon korkeus.</summary>
@@ -251,7 +268,7 @@ public static class SchematicLayoutEngine {
         var compX=evapRight+suctionRun;
         var dischargeStart=compX+compBox.W;
         var condX=dischargeStart+DischargeRun;
-        var liquidNeed=Math.Max(300,Slot(liquidInline)+48);
+        var liquidNeed=Math.Max(300,Slot(liquidInline)+48+LiquidProbeSlot);
         double Span()=>(condX+condBox.OutX)-(evapX+evapBox.InX);
         if(Span()<liquidNeed){
             var extra=liquidNeed-Span();
@@ -285,9 +302,10 @@ public static class SchematicLayoutEngine {
             }
         }
         PlaceInline(suctionInline,evapRight+16,compX-16,PipeY);
-        var liquidLeft=evapX+evapBox.InX+84;
+        var liquidLeft=evapX+evapBox.InX+84+LiquidProbeSlot;
         var liquidRight=condX+condBox.OutX-28;
-        PlaceInline(liquidInline.AsEnumerable().Reverse().ToList(),liquidLeft,liquidRight,BottomY);
+        var liquidParts=liquidInline.AsEnumerable().Reverse().ToList();
+        PlaceInline(liquidParts,liquidLeft,liquidRight,BottomY);
 
         var evapOutX=evapX+evapBox.OutX;
         var compInX=compX+compBox.InX;
@@ -295,6 +313,24 @@ public static class SchematicLayoutEngine {
         var condInX=condX+condBox.InX;
         var condOutX=condX+condBox.OutX;var condOutY=condY+condBox.OutY;
         var evapInX=evapX+evapBox.InX;var evapInY=evapY+evapBox.InY;
+
+        // Nestelinjan mittari ei saa istua mutkassa. Siellä mittarin johto
+        // jatkaisi pystysuuntaista putkea alaspäin, jolloin mutka näyttäisi
+        // silti rikkinäiseltä: putki jatkuisi alaspäin mittarilaatikkoon saakka.
+        // Mittari sijoitetaan vaakasuuntaiselle nestelinjalle mutkan ja linjan
+        // ensimmäisen venttiilin väliin, jossa se mittaa nestelinjaa juuri
+        // ennen paisuntaventtiiliä.
+        var liquidStep=(liquidRight-liquidLeft)/Math.Max(1,liquidParts.Count);
+        var firstPartLeft=liquidParts.Count>0
+            ?liquidLeft+liquidStep*.5-Boxes[liquidParts[0].Kind].W/2
+            :liquidRight;
+        var probeMinX=evapInX+ProbeBoxHalf+8;
+        var probeMaxX=firstPartLeft-ProbeBoxHalf-8;
+        // Jos vapaata tilaa ei ole, mittari siirtyy mutkan vasemmalle puolelle.
+        // Silti se ei osu putkeen eikä linjan venttiiliin.
+        var liquidProbeX=probeMaxX>probeMinX
+            ?(int)Math.Round((probeMinX+probeMaxX)/2,MidpointRounding.AwayFromZero)
+            :(int)Math.Round(evapInX-ProbeBoxHalf-8,MidpointRounding.AwayFromZero);
 
         // Paisuntaventtiili istuu pystyssä heti höyrystimen tuloaukon alapuolella.
         var valveTop=evapInY+ValveClearanceSingle;
@@ -326,8 +362,10 @@ public static class SchematicLayoutEngine {
         instruments.Add(new("t-suction","temperature","t_suction_c",suctionProbeX,PipeY,"low","below"));
         instruments.Add(new("t-discharge","temperature","t_discharge_c",(compOutX+condInX)/2,PipeY,"high","above"));
 
-        // Nestelinjan lämpötila mitataan höyrystimen nousuputken vierestä.
-        instruments.Add(new("t-liquid","temperature","t_liquid_c",evapInX,BottomY,"liquid","below"));
+        // Nestelinjan lämpötila mitataan vaakasuuntaiselta linjalta heti ennen
+        // paisuntaventtiiliä. Laatikko piirtyy linjan alapuolelle, jolloin
+        // mittarin johto ei jatka pystysuuntaista putkea alaspäin.
+        instruments.Add(new("t-liquid","temperature","t_liquid_c",liquidProbeX,BottomY,"liquid","below"));
 
         // Paisuntaventtiilin jälkeinen lämpötila mitataan venttiilin ja
         // höyrystimen väliseltä putkelta.

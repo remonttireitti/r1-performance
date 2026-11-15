@@ -494,7 +494,13 @@ Test("Yhden laitteen kaavion koordinaatit ovat samat kuin webissä",()=>{
     Near(Instrument("p_high_barg").X,768);Near(Instrument("p_high_barg").Y,112);
     Near(Instrument("t_suction_c").X,362);Near(Instrument("t_suction_c").Y,318);Assert(Instrument("t_suction_c").Place=="below");
     Near(Instrument("t_discharge_c").X,622);Near(Instrument("t_discharge_c").Y,318);Assert(Instrument("t_discharge_c").Place=="above");
-    Near(Instrument("t_liquid_c").X,304);Near(Instrument("t_liquid_c").Y,548);Assert(Instrument("t_liquid_c").Place=="below");
+    Near(Instrument("t_liquid_c").X,522);Near(Instrument("t_liquid_c").Y,548);Assert(Instrument("t_liquid_c").Place=="below");
+    // Nestelinjan mittari ei saa istua mutkassa: siellä mittarin johto jatkaisi
+    // pystysuuntaista putkea alaspäin ja mutka näyttäisi silti rikkinäiseltä.
+    var elbow=layout.Paths[2].Points[2];
+    Near(elbow.X,304);Near(elbow.Y,548);
+    Assert(Instrument("t_liquid_c").X>elbow.X+60,"nestelinjan mittari on liian lähellä mutkaa");
+    Assert(Instrument("t_liquid_c").Y==elbow.Y,"mittari on nestelinjan korkeudella");
     Near(Instrument("t_expansion_out_c").X,304);Near(Instrument("t_expansion_out_c").Y,396);Assert(Instrument("t_expansion_out_c").Place=="below");
     var hydronic=layout.Hydronic;
     Assert(hydronic!=null,"hydroniikan kiinnityskohdat");
