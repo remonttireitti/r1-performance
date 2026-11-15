@@ -125,6 +125,50 @@ public sealed class Station : Notify, IDisposable {
             :"Ennen tallennuksen aloittamista mittaus näkyy vain livenä eikä lukemia tallenneta.";
     /// Voiko tallennuksen aloittaa.
     public bool CanStartRecording=>HasProject&&HasUser&&!recordingActive;
+    /// <summary>Mittauksen jatkuvuudesta kertova viesti.</summary>
+    /// <remarks>
+    /// Viesti näytetään, kun asema on käynnistynyt uudelleen sähkökatkon tai
+    /// kaatumisen jälkeen ja mittausjakso on jatkunut keskeytyneestä kohdasta.
+    /// </remarks>
+    private string continuityMessage="";
+    /// <summary>Mittauksen jatkuvuuden tila käyttöliittymää varten.</summary>
+    public string ContinuityStatus=>continuityMessage;
+    /// <summary>Onko jatkuvuusviestiä näytettävä.</summary>
+    public bool HasContinuityStatus=>continuityMessage!="";
+    /// <summary>Edellisen käynnistyksen virhe käyttöliittymää varten.</summary>
+    public string CrashNotice{get;private set;}="";
+    /// <summary>Onko edellisen käynnistyksen virhe näytettävä.</summary>
+    public bool HasCrashNotice=>CrashNotice!="";
+    /// <summary>Onko mittausaseman automaattinen käynnistys käytössä.</summary>
+    public bool AutoStartEnabled{get=>AutoStart.Read().Enabled;set{
+        if(value)AutoStart.Enable(AutoStart.ExecutablePath());else AutoStart.Disable();
+        Refresh();
+    }}
+    /// <summary>Automaattisen käynnistyksen tila käyttöliittymää varten.</summary>
+    public string AutoStartHint{
+        get {
+            var status=AutoStart.Read();
+            if(!status.Enabled)return "Ei käytössä: mittausasema ei käynnisty itsestään sähkökatkon jälkeen.";
+            if(!status.PathMatches)return "Käytössä, mutta tallennettu polku ei vastaa tätä asennusta ("+status.InstalledPath+"). Ota käyttöön uudelleen.";
+            return "Käytössä: mittausasema käynnistyy uudelleen kirjautuessa ja jatkaa mittausjaksoa keskeytyneestä kohdasta.";
+        }
+    }
+    /// <summary>
+    /// Varmistaa, että mittausasema käynnistyy uudelleen kirjautuessa.
+    ///
+    /// Sähkökatkon jälkeen aseman pitää käynnistyä itsestään, muuten mittausjakso
+    /// katkeaa. Asetus tallennetaan nykyisen käyttäjän Run-avainten, joten sitä
+    /// ei tarvita järjestelmänvalvojan oikeuksia. Käyttäjä voi poistaa asetuksen
+    /// asetusvälilehden ruudusta.
+    /// </summary>
+    private void EnsureAutoStart() {
+        try {
+            var status=AutoStart.Read();
+            if(status.Enabled&&status.PathMatches)return;
+            if(AutoStart.Enable(AutoStart.ExecutablePath()))
+                continuityMessage="Automaattinen käynnistys on käytössä: mittausasema käynnistyy uudelleen kirjautuessa.";
+        } catch { }
+    }
     /// Aloittaa tallennusjakson ja lähettää sen pilveen.
     ///
     /// Pilvessä jo oleva auki oleva jakso jatketaan, joten uutta jaksoa ei
@@ -136,10 +180,21 @@ public sealed class Station : Notify, IDisposable {
         if(recordingActive)return;
         try {
             var token=await AccessToken();
-            if(await OpenSessionId(project.Id,token)==null)
-                await cloud.Request(HttpMethod.Post,"/rest/v1/r1_recording_sessions",new {project_id=project.Id,device_id=secrets.DeviceId,started_at=DateTimeOffset.UtcNow.ToString("O")},token,ct:life.Token);
-            recordingSessionId=await OpenSessionId(project.Id,token);
+            // Auki oleva jakso otetaan käyttöön, uutta ei avata turhaan.
+            var sessionId=await OpenSessionId(project.Id,token);
+            if(sessionId==null) {
+                try {
+                    await cloud.Request(HttpMethod.Post,"/rest/v1/r1_recording_sessions",new {project_id=project.Id,device_id=secrets.DeviceId,started_at=DateTimeOffset.UtcNow.ToString("O")},token,ct:life.Token);
+                } catch(Exception) {
+                    // Jakso on voinut avautua toisella laitteella: käytetään sitä.
+                }
+                sessionId=await OpenSessionId(project.Id,token);
+            }
+            if(sessionId==null)throw new InvalidOperationException("Tallennusjaksoa ei voitu avata pilveen.");
+            recordingSessionId=sessionId;
             RecordingActive=true;cloudSessionOpen=true;
+            // Merkki levylle: sähkökatkon jälkeen asema tietää jatkavansa samaa mittausta.
+            Store.SaveRecordingMarker(new RecordingMarker(project.Id,recordingSessionId,DateTimeOffset.UtcNow));
             Message="Tallennus aloitettu. Lukemat tallentuvat, kunnes lopetat tallennuksen.";
         } catch(Exception e){RecordingActive=false;Message="Tallennuksen aloitus epäonnistui: "+e.Message;}
         Refresh();
@@ -147,12 +202,24 @@ public sealed class Station : Notify, IDisposable {
     /// Lopettaa käynnissä olevan tallennusjakson.
     public async Task StopRecording() {
         var sessionId=recordingSessionId;
+        string error="";
         try {
             var token=await AccessToken();
             if(!string.IsNullOrEmpty(sessionId))await cloud.Request(HttpMethod.Patch,$"/rest/v1/r1_recording_sessions?id=eq.{sessionId}",new {ended_at=DateTimeOffset.UtcNow.ToString("O")},token,ct:life.Token);
-            RecordingActive=false;recordingSessionId=null;cloudSessionOpen=false;
+        } catch(Exception e){error=e.Message;}
+        // Tallennus loppuu paikallisesti joka tapauksessa: muuten asema jäisi
+        // tallentamaan, vaikka käyttäjä pyysi lopettamista.
+        RecordingActive=false;
+        Store.ClearRecordingMarker();
+        if(error=="") {
+            recordingSessionId=null;cloudSessionOpen=false;
             Message="Tallennus lopetettu. Lukemia ei tallenneta enempää.";
-        } catch(Exception e){Message="Tallennuksen lopetus epäonnistui: "+e.Message;}
+        } else {
+            // Pilvessä jakso on yhä auki. Tunnus säilytetään, jotta jakso
+            // sulkeutuu myöhemmin eikä uutta jaksoa avata turhaan.
+            cloudSessionOpen=true;
+            Message="Tallennus lopetettu paikallisesti, mutta jaksoa ei voitu sulkea pilveen: "+error+" Jakso on yhä auki ja sulkeutuu seuraavalla lopetuskerralla.";
+        }
         Refresh();
     }
     /// Käynnissä olevan jakson tunnus (tyhjä, jos jakkoa ei ole).
@@ -174,6 +241,53 @@ public sealed class Station : Notify, IDisposable {
             cloudSessionOpen=recordingSessionId!=null;
             if(recordingActive&&recordingSessionId==null){RecordingActive=false;Message="Tallennusjakso sulkeutui pilvessä. Tallennus lopetettu.";}
         } catch(Exception e){sessionError=e.Message;}
+        Refresh();
+    }
+    /// <summary>
+    /// Jatkaa mittausjaksoa käynnistyksen jälkeen.
+    ///
+    /// Sähkökatkon tai kaatumisen jälkeen asema käynnistyy uudelleen ja
+    /// mittaus pitää jatkua keskeytyneestä kohdasta. Päätös tehdään yhteisellä
+    /// säännöllä (R1.Core.RecordingContinuity): pilvessä oleva auki oleva jakso
+    /// otetaan käyttöön, eikä uutta jaksoa avata turhaan.
+    /// </summary>
+    public async Task ResumeRecordingAfterRestart() {
+        if(diagnostics||!HasUser)return;
+        var marker=Store.LoadRecordingMarker();
+        if(marker==null){await RefreshRecordingState();return;}
+        // Mittaus oli käynnissä juuri ennen katkoa: sama projekti palautetaan.
+        var project=ChosenMeasurement;
+        if(project==null||project.Id!=marker.ProjectId) {
+            var match=OpenMeasurements.FirstOrDefault(p=>p.Id==marker.ProjectId);
+            if(match==null) {
+                // Projektilista ei ole vielä synkattu: odotetaan hetki ja
+                // haetaan se uudelleen.
+                await Task.Delay(TimeSpan.FromSeconds(3));
+                await RefreshOpenMeasurements();
+                match=OpenMeasurements.FirstOrDefault(p=>p.Id==marker.ProjectId);
+            }
+            if(match==null)return;
+            chosenMeasurement=match;
+            await LoadProjectConfiguration(match.Id);
+            project=match;
+        }
+        string? openId=null;
+        try { openId=await OpenSessionId(project.Id,await AccessToken()); }
+        catch(Exception e){sessionError="Tallennusjakson tarkistus: "+e.Message;}
+        var decision=RecordingContinuity.Decide(new(true,ChosenMeasurement!=null,true,openId,recordingSessionId));
+        if(!decision.ResumeMeasurement)return;
+        recordingSessionId=decision.RecordingSessionId??openId;
+        if(recordingSessionId==null) {
+            // Pilvi ei ollut käytettävissä: jakso avataan heti yhteyden palaessa.
+            try {
+                var token=await AccessToken();
+                await cloud.Request(HttpMethod.Post,"/rest/v1/r1_recording_sessions",new {project_id=project.Id,device_id=secrets.DeviceId,started_at=DateTimeOffset.UtcNow.ToString("O")},token,ct:life.Token);
+                recordingSessionId=await OpenSessionId(project.Id,token);
+            } catch(Exception e){sessionError="Tallennusjakson avaus: "+e.Message;}
+        }
+        RecordingActive=true;cloudSessionOpen=recordingSessionId!=null;
+        continuityMessage=decision.Reason+(marker.StartedAt==default?"":" Jakso aloitettu "+marker.StartedAt.ToLocalTime().ToString("d.M.yyyy HH:mm")+".");
+        Message=continuityMessage;
         Refresh();
     }
     private readonly TestoClient testo=new();private readonly Cloud cloud=new();private readonly Measurement engine=new();private readonly ShellyClient shellyClient=new();private readonly AppUpdateClient updateClient=new();
@@ -209,6 +323,12 @@ public sealed class Station : Notify, IDisposable {
     private PowerData? power;private string? powerRemote;private string? testoVersion;private string? testoError;
     private ShellyData? shelly;private DateTimeOffset? lastShelly;private string? shellyError;
     private bool started,editing,sending,authenticating;
+    /// <summary>Jonoista hylättyjen lukemien määrä.</summary>
+    private int droppedSamples;
+    /// <summary>Hylättyjen lukemien ilmoitus käyttöliittymää varten.</summary>
+    public string DroppedSampleNotice=>droppedSamples==0?"":"Lähetysjono oli täynnä: "+droppedSamples+" vanhinta lukemaa hylättiin, koska pilvi ei ollut tavoitettavissa.";
+    /// <summary>Onko hylättyjen lukemien ilmoitus näytettävä.</summary>
+    public bool HasDroppedSampleNotice=>droppedSamples>0;
     private readonly List<PendingSample> pending;
     public Reading? Current {get;private set;}
     private Reading? analysisReading;public Reading? DisplayReading=>analysisReading??Current;private readonly AssessmentEngine assessmentEngine=new();
@@ -562,7 +682,7 @@ public sealed class Station : Notify, IDisposable {
     private static string Format(double? v,string pattern="0.00")=>v?.ToString(pattern,System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))??"—";
     public Station(bool readOnlyDiagnostics=false) {
         diagnostics=readOnlyDiagnostics;
-        Settings=Store.LoadSettings();Settings.SampleIntervalSeconds=Math.Clamp(Settings.SampleIntervalSeconds,.5,60);secrets=Store.LoadSecrets();pairedKeyAtStartup=secrets.DeviceKey;if(secrets.DeviceOwnerUserId=="" && secrets.UserId!="")secrets.DeviceOwnerUserId=secrets.UserId;intervalInput=new IntervalInput(Settings.SampleIntervalSeconds);measurementProvider=new UserOpenMeasurementProvider(cloud,()=>AccessToken());pending=Store.LoadQueue();HardwareId=Store.HardwareId;
+        Settings=Store.LoadSettings();Settings.SampleIntervalSeconds=Math.Clamp(Settings.SampleIntervalSeconds,.5,60);secrets=Store.LoadSecrets();pairedKeyAtStartup=secrets.DeviceKey;if(secrets.DeviceOwnerUserId=="" && secrets.UserId!="")secrets.DeviceOwnerUserId=secrets.UserId;intervalInput=new IntervalInput(Settings.SampleIntervalSeconds);measurementProvider=new UserOpenMeasurementProvider(cloud,()=>AccessToken());pending=Store.LoadQueue();HardwareId=Store.HardwareId;var crash=CrashRecovery.Read(Store.Root);if(crash.HasValue){CrashNotice="Edellinen käynnistys päättyi virheeseen"+(crash.Value.At is {} crashAt?" ("+crashAt.ToLocalTime().ToString("d.M.yyyy HH:mm")+")":"")+"."+(crash.Value.Message is {} crashMessage&&crashMessage!=""?" "+crashMessage:"")+" Mittaus jatkettiin automaattisesti.";CrashRecovery.Clear(Store.Root);}
         foreach(var role in Roles.All.Where(r=>r.Id!="None"))ManualInputs.Add(new ManualInput(role,Refresh));
         foreach(var value in ManualCalculated.All)ManualCalculatedInputs.Add(new ManualCalculatedInput(value,Refresh));
         activeHost=Settings.Host; roleStore=new LocalProbeRoleStore(Path.Combine(Store.Root,"probe-roles.json"));slotStore=new SlotStore(Path.Combine(Store.Root,"probe-slots.json"));measurementSelection=new LocalMeasurementSelectionStore(Path.Combine(Store.Root,"measurement-selection.json"));
@@ -573,7 +693,17 @@ public sealed class Station : Notify, IDisposable {
         projectTimer.Tick+=async(_,_)=>await RefreshProject();
         assessmentTimer.Tick+=async(_,_)=>await RefreshServerAssessment();
     }
-    public void Start() {if(started)return;started=true;timer.Start();projectTimer.Start();assessmentTimer.Start();_ = PollTesto();_ = ListenPower();_ = PollShelly();_ = CheckUpdateSilentlyAsync();if(HasUser&&!diagnostics)_ = RestoreSession();else _ = RefreshOpenMeasurements();}
+    public void Start() {if(started)return;started=true;timer.Start();projectTimer.Start();assessmentTimer.Start();_ = PollTesto();_ = ListenPower();_ = PollShelly();_ = CheckUpdateSilentlyAsync();_ = StartSessionAsync();}
+    /// <summary>
+    /// Käynnistyksen jälkeinen ketju: istunto, mittauslista ja mittausjakson jatko.
+    /// </summary>
+    private async Task StartSessionAsync() {
+        if(diagnostics)return;
+        try {
+            if(HasUser)await RestoreSession();else await RefreshOpenMeasurements();
+            await ResumeRecordingAfterRestart();
+        } catch(Exception e){sessionError="Käynnistys: "+e.Message;Refresh();}
+    }
     private void Save() {try{Store.SaveSettings(Settings);}catch(Exception e){Message="Asetusten tallennus epäonnistui: "+e.Message;}}
     public void ApplyHost() {activeHost=TestoClient.ValidateHost(Host);lastTesto=null;Save();Message="Testo-osoite vaihdettu: "+activeHost;}
     private async Task PollTesto() {
@@ -756,7 +886,14 @@ public sealed class Station : Notify, IDisposable {
         Hint=partial;Refresh();
         if(RecordingActive&&LiveMeasurementPolicy.CanCapture(suspended,diagnostics,HasFreshSource && ProjectReady) && sampleCadence.IsDue(sampleClock.Elapsed)) {
             try {
-                if(pending.Count>=50000)throw new IOException("Lähetysjonossa on 50 000 näytettä. Synkronoi ennen jatkamista.");
+                // Jono täyttyy vain, jos pilvi ei ole tavoitettavissa. Mittaus
+                // jatkuu silti: vanhimmat odottavat lukemat hylätään, jotta
+                // prosessin tappio ei katkaise mittausjaksoa.
+                if(pending.Count>=50000) {
+                    var excess=pending.Count-49000;
+                    pending.RemoveRange(0,excess);
+                    droppedSamples+=excess;
+                }
                 Store.Archive(Current);pending.Add(new PendingSample(ChosenMeasurement?.Id,Current));Store.SaveQueue(pending);lastCapture=now;sampleCadence.MarkCaptured(sampleClock.Elapsed,Settings.SampleIntervalSeconds);capturedSamples++;recentSamples.Enqueue(Current.recorded_at);while(recentSamples.Count>6)recentSamples.Dequeue();SampleCaptured?.Invoke(Current);
                 Message=$"Mittaus tallennettu · jonossa {pending.Count} näytettä · "+(IsPaired ? "automaattinen lähetys" : "parita PC pilvilähetystä varten");
             } catch(Exception e){Message="Mittaus keskeytyi: "+e.Message;Refresh();return;}
@@ -882,7 +1019,7 @@ public sealed class Station : Notify, IDisposable {
                 secrets.DeviceKey=key;secrets.DeviceId=reg.GetProperty("device_id").GetString()!;
             }
             secrets.UserId=user;secrets.DeviceOwnerUserId=user;secrets.Email=email.Trim();secrets.UserRemoved=false;secrets.AccessToken=token;secrets.RefreshToken=auth.GetProperty("refresh_token").GetString()!;secrets.ExpiresAt=DateTimeOffset.UtcNow.AddSeconds(auth.GetProperty("expires_in").GetInt32()-60);
-            Store.SaveSecrets(secrets);CloudStatus="PC paritettu · automaattinen lähetys";CloudDetail="Mittaus ja lähetys käynnistyvät anturidatasta automaattisesti.";lastUpload=null;
+            Store.SaveSecrets(secrets);CloudStatus="PC paritettu · automaattinen lähetys";CloudDetail="Mittaus ja lähetys käynnistyvät anturidatasta automaattisesti.";lastUpload=null;EnsureAutoStart();
             await RefreshProjects();await RefreshOpenMeasurements();Message="Kirjautuminen ja PC:n paritus onnistuivat. Tabletin laiteidentiteettiä ei muutettu.";
         } finally{authenticating=false;Refresh();}
     }

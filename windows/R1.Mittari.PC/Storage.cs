@@ -55,6 +55,13 @@ public sealed class Storage {
     /// olevaa mittausta menetettäisi päivityksen yhteydessä.
     public List<PendingSample> LoadQueue()=>PendingQueueFile.Load(Path.Combine(Root,"pending.json"));
     public void WriteIngestDiagnostics(object report)=>Atomic("latest-ingest.json",Encoding.UTF8.GetBytes(JsonSerializer.Serialize(report,Json)));
+    /// Tallennusmerkki: kertoo, että tallennus oli käynnissä.
+    ///
+    /// Merkki säilyy kaatumisen ja sähkökatkon yli, jotta mittausasema
+    /// tietää käynnistyessään, että mittaus oli käynnissä.
+    public RecordingMarker? LoadRecordingMarker()=>RecordingMarkerFile.Load(Path.Combine(Root,"recording-state.json"));
+    public void SaveRecordingMarker(RecordingMarker marker)=>Atomic("recording-state.json",Encoding.UTF8.GetBytes(JsonSerializer.Serialize(marker,Json)));
+    public void ClearRecordingMarker()=>RecordingMarkerFile.Clear(Path.Combine(Root,"recording-state.json"));
     public void SaveQueue(List<PendingSample> q)=>Atomic("pending.json",Encoding.UTF8.GetBytes(JsonSerializer.Serialize(q,Json)));    public void Archive(Reading r)=>File.AppendAllText(Path.Combine(Root,"measurements-"+DateTime.Now.ToString("yyyy-MM-dd")+".jsonl"),JsonSerializer.Serialize(r)+Environment.NewLine,Encoding.UTF8);
     private void Atomic(string name,byte[] bytes) {var path=Path.Combine(Root,name);File.WriteAllBytes(path+".tmp",bytes);File.Move(path+".tmp",path,true);}
 }

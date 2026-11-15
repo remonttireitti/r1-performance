@@ -15,6 +15,11 @@ public partial class App : Application {
         var window=new MainWindow();
         this.MainWindow=window;
         if(window.SmokeMode) { ShutdownMode=ShutdownMode.OnLastWindowClose; window.Show(); return; }
+        // Kaatumisen jälkeen asema käynnistetään uudelleen, jotta mittausjakso
+        // jatkuu keskeytyneestä kohdasta. Smoke-tila jätetään tarkoituksella
+        // ilman automaattia.
+        DispatcherUnhandledException+=OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException+=OnDomainUnhandledException;
         _ = StartWithLoginAsync(window);
     }
     /// <summary>
@@ -32,6 +37,33 @@ public partial class App : Application {
         }
         ShutdownMode=ShutdownMode.OnLastWindowClose;
         window.Show();
+    }
+    /// <summary>
+    /// Kaatumisen käsittely käyttöliittymässä.
+    /// </summary>
+    private void OnDispatcherUnhandledException(object sender,System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e) {
+        HandleCrash(e.Exception);
+        e.Handled=true;
+        Shutdown();
+    }
+    /// <summary>
+    /// Kaatumisen käsittely taustasäikeellä.
+    /// </summary>
+    private void OnDomainUnhandledException(object sender,UnhandledExceptionEventArgs e)=>HandleCrash(e.ExceptionObject as Exception);
+    /// <summary>
+    /// Kirjaa virheen ja käynnistää sovelluksen uudelleen.
+    /// </summary>
+    /// Uudelleenkäynnistys estetään, jos edellinen kaatuminen tapahtui alle
+    /// minuutin päässä: muuten käynnistysketju jatkuisi loputtomiin.
+    /// </summary>
+    private void HandleCrash(Exception? error) {
+        try {
+            var root=new Storage().Root;
+            var previous=CrashRecovery.Read(root);
+            CrashRecovery.Record(root,error?.Message??"Tuntematon virhe");
+            if(!CrashRecovery.ShouldRestart(previous?.At,DateTimeOffset.UtcNow))return;
+            CrashRecovery.ScheduleRestart(AutoStart.ExecutablePath());
+        } catch { }
     }
     protected override void OnExit(ExitEventArgs e){if(ownsMutex)mutex?.ReleaseMutex();mutex?.Dispose();base.OnExit(e);}
 }

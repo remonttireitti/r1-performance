@@ -375,6 +375,12 @@ class SupabaseClient(
         deviceId: String? = null,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
+            // Avoin jakso otetaan käyttöön, uutta ei avata. Näin vanhentunut
+            // jakso ei lukitse uutta tallennusta, ja sähkökatkon jälkeen
+            // mittaus jatkuu samaan jaksoon.
+            val existing = findOpenRecordingSessionId(accessToken, projectId)
+            if (!existing.isNullOrBlank()) return@runCatching existing
+
             val body = buildJsonObject {
                 put("project_id", projectId)
                 if (!deviceId.isNullOrBlank()) put("device_id", deviceId)
@@ -387,20 +393,33 @@ class SupabaseClient(
                 body = body,
             )
             if (inserted.code !in 200..299) {
+                // Jakso on voinut avautua samalla hetkellä toisella laitteella:
+                // silloin käytetään sitä eikä mitään ei jää lukkiutumaan.
+                val concurrent = findOpenRecordingSessionId(accessToken, projectId)
+                if (!concurrent.isNullOrBlank()) return@runCatching concurrent
                 throw SupabaseException("Tallennusjakson aloitus epäonnistui (${inserted.code}).")
             }
-            val open = request(
-                method = "GET",
-                path = "/rest/v1/r1_recording_sessions?project_id=eq.$projectId&ended_at=is.null&select=id",
-                headers = authHeaders(accessToken),
-            )
-            if (open.code !in 200..299) {
-                throw SupabaseException("Tallennusjakson tarkistus epäonnistui (${open.code}).")
-            }
-            val id = Regex("\"id\"\\s*:\\s*\"([^\"]+)\"").find(open.body)?.groupValues?.get(1)
+            val id = findOpenRecordingSessionId(accessToken, projectId)
             if (id.isNullOrBlank()) throw SupabaseException("Tallennusjaksoa ei löytynyt.")
             id
         }
+    }
+
+    /**
+     * Etsii projektin avoimen tallennusjakson tunnuksen.
+     *
+     * @param accessToken käyttäjän access token
+     * @param projectId projekti, jonka jakso haetaan
+     * @return avoimen jakson tunnus tai null, jos jaksoa ei ole auki
+     */
+    private suspend fun findOpenRecordingSessionId(accessToken: String, projectId: String): String? {
+        val open = request(
+            method = "GET",
+            path = "/rest/v1/r1_recording_sessions?project_id=eq.$projectId&ended_at=is.null&select=id",
+            headers = authHeaders(accessToken),
+        )
+        if (open.code !in 200..299) return null
+        return Regex("\"id\"\\s*:\\s*\"([^\"]+)\"").find(open.body)?.groupValues?.get(1)
     }
 
     /**

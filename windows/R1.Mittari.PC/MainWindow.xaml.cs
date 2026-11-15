@@ -51,6 +51,12 @@ public partial class MainWindow : Window {
                         MainTabs.SelectedIndex=0;UpdateLayout();
                     }
                     Capture(folder,"r1pc-window.png");
+                    // Mittauksen jatkuvuus: automaattinen käynnistys ja
+                    // jatkuvuusviesti näkyvät asetusvälilehdellä.
+                    MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=2;UpdateLayout();
+                    await Task.Delay(700);
+                    Capture(folder,"r1pc-continuity.png");
+                    MainTabs.SelectedIndex=0;UpdateLayout();
                     OpenSchematicFullscreen();
                     await Task.Delay(1200);
                     if(schematicWindow is {} full && full.Content is FrameworkElement fullContent)CaptureVisual(fullContent,folder,"r1pc-schematic-fullscreen.png");

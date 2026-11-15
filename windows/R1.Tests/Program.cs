@@ -1275,6 +1275,61 @@ Test("Projektin Mollier-asetukset luetaan ja puuttuva sarake ei kaada",()=>{
     Assert(unset.MollierEnabled==null&&unset.MollierHumidityMeasured==null,"puuttuva sarake jää nulliksi");
     Assert(!unset.MeasuresMollier,"kaavio ei ole käytössä ilman asetuksia");
 });
+Test("Sähkökatron jälkeen pilvessä oleva jakso otetaan käyttöön",()=>{
+    var decision=RecordingContinuity.Decide(new(true,true,true,"jakso-1",null));
+    Assert(decision.ResumeMeasurement,"mittaus jatkuu");
+    Assert(decision.RecordingSessionId=="jakso-1","sama jakso jatkuu");
+    Assert(!decision.NeedsManualStart,"ei manuaalista aloitusta");
+});
+Test("Kirjautuminen puuttuu: käyttäjä aloittaa käsin",()=>{
+    var decision=RecordingContinuity.Decide(new(false,true,true,"jakso-1",null));
+    Assert(!decision.ResumeMeasurement,"ilman kirjautumista ei aloiteta");
+    Assert(decision.NeedsManualStart,"käyttäjä aloittaa");
+    Assert(decision.RecordingSessionId==null,"jaksoa ei oteta käyttöön");
+});
+Test("Ei jaksoa mutta mittaus oli käynnissä: mittaus jatkuu",()=>{
+    var decision=RecordingContinuity.Decide(new(true,true,true,null,null));
+    Assert(decision.ResumeMeasurement,"mittaus jatkuu");
+    Assert(decision.RecordingSessionId==null,"jaksoa ei ole");
+    Assert(!decision.NeedsManualStart,"ei manuaalista aloitusta");
+});
+Test("Ei mitään käynnissä: käyttäjä aloittaa käsin",()=>{
+    var decision=RecordingContinuity.Decide(new(true,true,false,null,null));
+    Assert(!decision.ResumeMeasurement,"mittaus ei käynnisty itsestään");
+    Assert(decision.NeedsManualStart,"käyttäjä aloittaa");
+});
+Test("Jo käytössä oleva jakso tunnistetaan",()=>{
+    var decision=RecordingContinuity.Decide(new(true,true,true,"jakso-1","jakso-1"));
+    Assert(decision.ResumeMeasurement,"mittaus jatkuu");
+    Assert(decision.Reason.Contains("jo käynnissä"),decision.Reason);
+});
+Test("Tallennusmerkki säilyy levyllä ja luetaan takaisin",()=>{
+    var path=Path.Combine(Path.GetTempPath(),"r1-marker-"+Guid.NewGuid().ToString("N")+".json");
+    try {
+        var started=new DateTimeOffset(2026,11,15,10,30,0,TimeSpan.Zero);
+        RecordingMarkerFile.Save(path,new RecordingMarker("projekti-1","jakso-1",started));
+        var marker=RecordingMarkerFile.Load(path);
+        Assert(marker!=null,"merkki luetaan");
+        Assert(marker!.ProjectId=="projekti-1","projekti säilyy");
+        Assert(marker.SessionId=="jakso-1","jakso säilyy");
+        Assert(marker.StartedAt==started,"aloitusaika säilyy");
+        RecordingMarkerFile.Clear(path);
+        Assert(RecordingMarkerFile.Load(path)==null,"merkki poistuu lopetettaessa");
+    } finally { if(File.Exists(path))File.Delete(path); }
+});
+Test("Vioittunut merkki ei kaada käynnistystä",()=>{
+    var path=Path.Combine(Path.GetTempPath(),"r1-marker-broken-"+Guid.NewGuid().ToString("N")+".json");
+    try {
+        File.WriteAllText(path,"{ this is not json");
+        Assert(RecordingMarkerFile.Load(path)==null,"vioittunut merkki jätetään väliin");
+    } finally { if(File.Exists(path))File.Delete(path); }
+});
+Test("Uudelleenkäynnistys estetään, jos kaatuminen toistui heti",()=>{
+    var now=new DateTimeOffset(2026,11,15,10,30,0,TimeSpan.Zero);
+    Assert(RestartGuard.ShouldRestart(null,now),"ensimmäinen kaatuminen käynnistää uudelleen");
+    Assert(!RestartGuard.ShouldRestart(now.AddSeconds(-20),now),"ketju pysäytetään");
+    Assert(RestartGuard.ShouldRestart(now.AddMinutes(-5),now),"vanha kaatuminen ei estä uudelleenkäynnistystä");
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);
