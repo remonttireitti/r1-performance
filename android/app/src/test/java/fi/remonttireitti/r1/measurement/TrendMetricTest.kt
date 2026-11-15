@@ -36,6 +36,8 @@ class TrendMetricTest {
         Triple("cond_out_c", "Lauhdutuspuolen neste ulos", "°C"),
         Triple("cond_air_in_c", "Lauhdutuspuolen ilma sisään", "°C"),
         Triple("cond_air_out_c", "Lauhdutuspuolen ilma ulos", "°C"),
+        Triple("cond_air_humidity_in_pct", "Lauhdutuspuolen ilma sisään (kosteus)", "%"),
+        Triple("cond_air_humidity_out_pct", "Lauhdutuspuolen ilma ulos (kosteus)", "%"),
         Triple("cond_coil_c", "Lauhdutuspuolen kennon lämpötila", "°C"),
         Triple("electrical_power_w", "Sähköteho", "W"),
         Triple("electrical_current_a", "Sähkövirta (AC)", "A"),

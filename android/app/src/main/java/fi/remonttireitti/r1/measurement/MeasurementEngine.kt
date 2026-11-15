@@ -772,6 +772,8 @@ class MeasurementEngine(
             condOutC = sensors.condOutC,
             condAirInC = sensors.condAirInC,
             condAirOutC = sensors.condAirOutC,
+            condAirHumidityInPct = sensors.condAirInHumidityPct,
+            condAirHumidityOutPct = sensors.condAirOutHumidityPct,
         )
 
         val previous = history.latest

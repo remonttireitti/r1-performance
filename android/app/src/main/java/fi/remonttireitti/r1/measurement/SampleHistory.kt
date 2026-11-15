@@ -73,6 +73,10 @@ data class HistoryPoint(
     val condOutC: Double? = null,
     val condAirInC: Double? = null,
     val condAirOutC: Double? = null,
+    /** Lauhdutuspuolen ilman sisään tulo kosteus (%). */
+    val condAirHumidityInPct: Double? = null,
+    /** Lauhdutuspuolen ilman ulos tulo kosteus (%). */
+    val condAirHumidityOutPct: Double? = null,
 ) {
     /**
      * Onko pisteen arvot samat kuin toisessa pisteessä.
@@ -107,7 +111,9 @@ data class HistoryPoint(
             condInC == other.condInC &&
             condOutC == other.condOutC &&
             condAirInC == other.condAirInC &&
-            condAirOutC == other.condAirOutC
+            condAirOutC == other.condAirOutC &&
+            condAirHumidityInPct == other.condAirHumidityInPct &&
+            condAirHumidityOutPct == other.condAirHumidityOutPct
 }
 
 /**
@@ -223,6 +229,12 @@ enum class TrendMetric(
     /** Lauhdutuspuolen ilma ulos. */
     CondAirOutC("cond_air_out_c", "Lauhdutuspuolen ilma ulos", "°C", TrendSection.COND),
 
+    /** Lauhdutuspuolen ilman sisään tulo kosteus. */
+    CondAirHumidityInPct("cond_air_humidity_in_pct", "Lauhdutuspuolen ilma sisään (kosteus)", "%", TrendSection.COND),
+
+    /** Lauhdutuspuolen ilman ulos tulo kosteus. */
+    CondAirHumidityOutPct("cond_air_humidity_out_pct", "Lauhdutuspuolen ilma ulos (kosteus)", "%", TrendSection.COND),
+
     /** Lauhdutuspuolen kennon lämpötila. */
     CondCoilC("cond_coil_c", "Lauhdutuspuolen kennon lämpötila", "°C", TrendSection.COND),
 
@@ -272,6 +284,8 @@ enum class TrendMetric(
         CondOutC -> point.condOutC
         CondAirInC -> point.condAirInC
         CondAirOutC -> point.condAirOutC
+        CondAirHumidityInPct -> point.condAirHumidityInPct
+        CondAirHumidityOutPct -> point.condAirHumidityOutPct
         CondCoilC -> point.condCoilC
         ElectricalPowerW -> point.electricalW
         ElectricalCurrentA -> point.electricalCurrentA
