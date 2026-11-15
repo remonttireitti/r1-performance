@@ -64,6 +64,30 @@ public sealed class ProjectConfiguration {
     /// Mitataanko kylmäaineen korkeapaine. null = ei asetettu.
     public bool? HighPressureMeasured {get;init;}
     /// <summary>
+    /// Onko Mollier-kaavio lisätty projektiin. null = ei asetettu.
+    ///
+    /// Valinta tehdään verkkokäyttöliittymässä projektin asetuksista, koska
+    /// kaavion käyttöönotto on projektin päätös eikä mittausaseman asetus.
+    /// Puuttuva sarake ei kaata projektin lukea, joten arvo jää nulliksi.
+    /// </summary>
+    public bool? MollierEnabled {get;init;}
+    /// <summary>
+    /// Mitataanko ilman kosteutta Mollier-kaaviota varten. null = ei asetettu.
+    ///
+    /// Kaavio tarvitsee tulo- ja puhallusilman suhteellisen kosteuden, joten
+    /// ilman kosteusmittausta kaaviota ei voi piirtää.
+    /// </summary>
+    public bool? MollierHumidityMeasured {get;init;}
+    /// <summary>
+    /// Voiko Mollier-kaavion piirtää tässä projektissa.
+    ///
+    /// Kaavio vaatii sekä käyttöönoton projektissa että ilman kosteuden
+    /// mittauksen.
+    /// </summary>
+    public bool MeasuresMollier=>MollierEnabled==true&&MollierHumidityMeasured==true;
+    /// <summary>Onko jokin lämmönsiirtimen puolista ilmaa.</summary>
+    public bool HasAirSide=>EquipmentSides.IsAir(EvapSide)||EquipmentSides.IsAir(CondSide);
+    /// <summary>
     /// Mittausprofiili, joka on valittu verkkokäyttöliittymässä.
     ///
     /// Mittausasema seuraa valintaa eikä voi muuttaa sitä. Tyhjä arvo
@@ -184,6 +208,11 @@ public sealed class ProjectConfiguration {
         // kuin ei osoitetta: silloin mittaria ei voi lukea.
         var meterHost=S("electrical_meter_host");
         bool? highPressure=row.TryGetProperty("high_pressure_measured",out var high)&&high.ValueKind==JsonValueKind.True?true:high.ValueKind==JsonValueKind.False?false:null;
+        // Mollier-kaavion asetukset luetaan projektista. Puuttuva sarake
+        // (migraatio ei ole ajettu) ei saa kaata projektin lukea, joten
+        // arvot jäävät nulliksi ja kaaviota ei piirretä.
+        bool? mollierEnabled=row.TryGetProperty("mollier_enabled",out var mollier)&&mollier.ValueKind==JsonValueKind.True?true:mollier.ValueKind==JsonValueKind.False?false:null;
+        bool? mollierHumidity=row.TryGetProperty("mollier_humidity_measured",out var humidity)&&humidity.ValueKind==JsonValueKind.True?true:humidity.ValueKind==JsonValueKind.False?false:null;
         // Mittausprofiili luetaan projektista. Puuttuva sarake (migraatio ei
         // ole ajettu) ei saa kaata projektin lukea, joten arvo jätetään
         // tyhjäksi ja laite määrää profiilin itse.
@@ -202,7 +231,7 @@ public sealed class ProjectConfiguration {
         var setup=MeasurementSetup.Parse(row.TryGetProperty("measurement_setup",out var setupRow)?setupRow:null);
         var circuit=row.TryGetProperty("circuit",out var circuitRow)?circuitRow:default;
         var layout=PortableLayout.Parse(circuit);
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,HighPressureMeasured=highPressure,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout};
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,HighPressureMeasured=highPressure,MollierEnabled=mollierEnabled,MollierHumidityMeasured=mollierHumidity,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {

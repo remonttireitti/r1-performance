@@ -62,6 +62,13 @@ public partial class MainWindow : Window {
                         if(schematicWindow is {} open && open.Content is FrameworkElement openContent)CaptureVisual(openContent,folder,"r1pc-schematic-electrical-open.png");
                     }
                     schematicWindow?.Close();
+                    // Mollier-kaavio erillisenä ikkunana. Kuvatestissä piirretään
+                    // esimerkkilukemat, koska testilaitteella ei ole ilma-antureita.
+                    var mollier=new MollierWindow {DataContext=station,ExampleMode=true};
+                    mollier.Owner=this;mollier.Show();
+                    await Task.Delay(900);
+                    if(mollier.Content is FrameworkElement mollierContent)CaptureVisual(mollierContent,folder,"r1pc-mollier.png");
+                    mollier.Close();
                     var report=new {hardware_id=station.HardwareId,station.TestoStatus,station.TestoDetail,station.PowerStatus,station.PowerDetail,station.CloudStatus,upload_attempted=false,saved_user_restored=station.HasUser,paired_key_unchanged=station.PairingUnchanged,open_projects=station.OpenMeasurements.Count,station.OpenMeasurementStatus,interval_seconds=station.Settings.SampleIntervalSeconds,refrigerant=station.EffectiveFluid,assessment=station.Assessments.Select(a=>new{a.Severity,a.Title,a.Explanation}),channels=station.Rows.Select(r=>new {r.Channel.Serial,r.Channel.Model,r.Channel.Name,r.Channel.Value,r.Channel.Unit,r.Role,r.Stability}),station.Hint,verification,schematic=new{view_width=SchematicView.ActualWidth,view_height=SchematicView.ActualHeight,view_height_set=double.IsNaN(SchematicView.Height)?-1:SchematicView.Height,scroll_extent=SchematicScroll.ScrollableHeight,scroll_offset=SchematicScroll.VerticalOffset,viewport=SchematicScroll.ViewportWidth,panel=SchematicScroll.ActualWidth}};
                     File.WriteAllText(Path.Combine(folder,"live-window-check.json"),JsonSerializer.Serialize(report,new JsonSerializerOptions {WriteIndented=true}));                }catch(Exception e){File.WriteAllText(Path.Combine(folder,"window-error.txt"),e.ToString());}
                 Close();
@@ -327,6 +334,23 @@ public partial class MainWindow : Window {
         window.Owner=this;
         window.Closed+=(_,_)=>resultsWindow=null;
         resultsWindow=window;
+        window.Show();
+    }
+
+    /// <summary>
+    /// Mollier-kaavio avataan erillisenä ikkunana.
+    ///
+    /// Kaavio näyttää ILP:n höyrystimen puolen ja tarvittaessa lauhduttimen
+    /// puolen. Sama painike sulkee ikkunan. Kaavion käyttöönotto on projektin
+    /// päätös, joten ikkuna kertoo, jos kaavio ei ole käytössä.
+    /// </summary>
+    private MollierWindow? mollierWindow;
+    private void OpenMollierClick(object sender,RoutedEventArgs e) {
+        if(mollierWindow is {}) {mollierWindow.Close();mollierWindow=null;return;}
+        var window=new MollierWindow {DataContext=station};
+        window.Owner=this;
+        window.Closed+=(_,_)=>mollierWindow=null;
+        mollierWindow=window;
         window.Show();
     }
 

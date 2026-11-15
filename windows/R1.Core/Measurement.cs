@@ -159,7 +159,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.43";
+    public const string AppVersion="1.0.44";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -367,12 +367,17 @@ public sealed class Measurement {
             if(flow==null || tin==null || tout==null) return null;
             var rhi=values.GetValueOrDefault(prefix+"AirInHumidity");var rho=values.GetValueOrDefault(prefix+"AirOutHumidity");
             if(rhi!=null && rho!=null && tin>-273.15) {
-                double Ps(double temp)=>temp< -45 ? 0 : 6.112*Math.Exp(17.62*temp/(243.12+temp));
-                double W(double temp,double rh) {var p=Math.Clamp(rh/100,0,1)*Ps(temp);return p>=1013.25 ? 0 : .62198*p/(1013.25-p);}
-                double H(double temp,double rh)=>1.005*temp+W(temp,rh)*(2501+1.86*temp);
-                var pd=101325-Math.Clamp(rhi.Value/100,0,1)*Ps(tin.Value)*100;
-                if(pd>0) return pd*flow/3600/(287.05*(tin+273.15))*(H(tin.Value,rhi.Value)-H(tout.Value,rho.Value));
+                // Psykrometria on yhteinen Mollier-kaavion kanssa, joten
+                // ilmapuolen lämpöteho ja kaavion tehot ovat samasta pohjasta.
+                var w1=Psychrometrics.HumidityRatio(tin.Value,rhi.Value);
+                var w2=Psychrometrics.HumidityRatio(tout.Value,rho.Value);
+                var h1=w1==null?null:Psychrometrics.AirEnthalpy(tin.Value,w1.Value);
+                var h2=w2==null?null:Psychrometrics.AirEnthalpy(tout.Value,w2.Value);
+                var mass=w1==null?null:Psychrometrics.AirMassFlow(flow.Value,tin.Value,w1.Value);
+                if(h1!=null&&h2!=null&&mass!=null) return mass.Value*(h1.Value-h2.Value);
             }
+            // Ilman kosteutta teho arvioidaan lämpötilaerosta: massa 1,2 kg/m³
+            // ja kuivan ilman lämpökapasiteetti 1,005 kJ/(kg·K).
             return flow/3600*1.2*1.005*(tin-tout);
         }
         payload["evap_air_capacity_kw"]=Capacity("Evap");payload["cond_air_capacity_kw"]=Capacity("Cond");

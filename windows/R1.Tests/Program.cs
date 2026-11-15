@@ -1160,6 +1160,121 @@ Test("Mittarilaatikon otsikot ovat samat kuin webissä",()=>{
     Assert(SchematicTexts.BoxWidth("t_suction_c",new HashSet<string>{"t_suction_c"})==108);
     Assert(SchematicTexts.BoxWidth("t_suction_c",null)==80);
 });
+// Mollier-kaavio: psykrometria ja teholaskenta ovat samat kuin
+// verkkosovelluksessa (bc-smartapp: scripts/test-r1-mollier.mjs), joten
+// molemmat alustat antavat samat luvut.
+Test("Mollier: kylläisen vesi höyryn paine 20 °C ja jääpisteen alapuolella",()=>{
+    Near(Psychrometrics.SaturationPressureKpa(20),2.338,.005);
+    Near(Psychrometrics.SaturationPressureKpa(-10),0.2599,.002);
+});
+Test("Mollier: kosteusluku, entalpia, kastepiste ja ominaistilavuus",()=>{
+    var w20=Psychrometrics.HumidityRatio(20,50);Assert(w20!=null,"kosteusluku 20 °C");
+    Near(Psychrometrics.HumidityRatioGkg(w20!.Value),7.26,.02);
+    var w25=Psychrometrics.HumidityRatio(25,50);Assert(w25!=null,"kosteusluku 25 °C");
+    Near(Psychrometrics.AirEnthalpy(25,w25!.Value),50.3,.2);
+    Near(Psychrometrics.DewPoint(w20.Value),9.3,.2);
+    Near(Psychrometrics.AirSpecificVolume(20,w20.Value),0.840,.002);
+});
+Test("Mollier: kastepiste alle 0 °C",()=>{
+    var w=Psychrometrics.HumidityRatio(-12,85);Assert(w!=null);
+    Near(Psychrometrics.DewPoint(w!.Value),-14.1,.4);
+});
+// Tyypillinen ILP-mittaus: tuloilma 27 °C / 50 %, puhallusilma 14 °C / 90 %, 600 m³/h.
+var coolingValues=new Dictionary<string,double?> {
+    ["evap_air_in_c"]=27,["evap_air_out_c"]=14,["evap_air_humidity_in_pct"]=50,["evap_air_humidity_out_pct"]=90,["evap_airflow_m3h"]=600,
+};
+Test("Mollier: jäähdytyksen pisteet ovat oikein",()=>{
+    var result=Mollier.Diagram(Mollier.InputFromValues(MollierSide.Evap,coolingValues));
+    Assert(result.Available,result.Reason??"");
+    Assert(result.Direction==MollierDirection.Cooling,"jäähdytys");
+    Assert(result.Points.Count==2,"kaksi pistettä");
+    Near(result.Points[0].HumidityRatioGkg,11.12,.05);
+    Near(result.Points[1].HumidityRatioGkg,8.94,.05);
+    Near(result.Points[0].EnthalpyKJkg,55.53,.05);
+    Near(result.Points[1].EnthalpyKJkg,36.68,.05);
+    Assert(result.Points[1].HumidityRatioGkg<result.Points[0].HumidityRatioGkg,"puhallusilma on kuivempi");
+    Assert(result.Points[1].EnthalpyKJkg<result.Points[0].EnthalpyKJkg,"puhallusilman entalpia on pienempi");
+});
+Test("Mollier: jäähdytyksen tehot, kondenssivesi ja SHF",()=>{
+    var result=Mollier.Diagram(Mollier.InputFromValues(MollierSide.Evap,coolingValues));
+    Assert(result.Available,result.Reason??"");
+    Near(result.TotalKw,3.63,.03);
+    Near(result.LatentKw,1.03,.03);
+    Near(result.SensibleKw,2.60,.03);
+    Near(result.CondensateLh,1.51,.05);
+    Near(result.SensibleHeatFactor,0.717,.02);
+    Assert(result.MassFlowKgS!=null&&result.MassFlowKgS>0,"massavirta");
+});
+Test("Mollier: lämmityksessä koko teho on tuntuvaa eikä synny kondenssivettä",()=>{
+    // Lämmin kenno ei lisää ilmaan kosteutta, joten kosteusluku pysyy samana:
+    // 14 °C ja 90 % vastaa noin 27 °C ja 40 %:aa.
+    var result=Mollier.Diagram(Mollier.InputFromValues(MollierSide.Cond,new Dictionary<string,double?> {
+        ["cond_air_in_c"]=14,["cond_air_out_c"]=27,["cond_air_humidity_in_pct"]=90,["cond_air_humidity_out_pct"]=40,["cond_airflow_m3h"]=600,
+    }));
+    Assert(result.Available,result.Reason??"");
+    Assert(result.Direction==MollierDirection.Heating,"lämmitys");
+    Near(result.TotalKw,2.65,.03);
+    Near(result.SensibleKw,result.TotalKw!.Value,.001);
+    Near(result.LatentKw,0,.001);
+    Near(result.CondensateLh,0,.001);
+    Near(result.SensibleHeatFactor,1,.001);
+});
+Test("Mollier: ristiriitainen kosteuslukema huomautetaan",()=>{
+    var result=Mollier.Diagram(Mollier.InputFromValues(MollierSide.Cond,new Dictionary<string,double?> {
+        ["cond_air_in_c"]=14,["cond_air_out_c"]=27,["cond_air_humidity_in_pct"]=90,["cond_air_humidity_out_pct"]=50,["cond_airflow_m3h"]=600,
+    }));
+    Assert(result.Available,result.Reason??"");
+    Assert(result.Notes.Count==1,"ristiriita kosteusluvuista pitää huomauttaa");
+    Assert(result.Notes[0].Contains("mittausepävarmuus"),"huomautus kertoo mittausepävarmuudesta");
+});
+Test("Mollier: puuttuvat arvot kertovat mitä puuttuu",()=>{
+    var result=Mollier.Diagram(Mollier.InputFromValues(MollierSide.Evap,new Dictionary<string,double?> {
+        ["evap_air_in_c"]=27,["evap_air_out_c"]=14,["evap_airflow_m3h"]=600,
+    }));
+    Assert(!result.Available,"kaaviota ei piirretä");
+    Assert(result.Reason!=null&&result.Reason.Contains("kosteus"),"syy kertoo kosteudesta");
+});
+Test("Mollier: käyrät ovat järkevän kokoisia ja RH:n mukaan järjestyksessä",()=>{
+    var result=Mollier.Diagram(Mollier.InputFromValues(MollierSide.Evap,coolingValues));
+    Assert(result.Available,result.Reason??"");
+    Assert(result.Saturation.Count>10,"kylläinen käyrä on liian lyhyt");
+    Assert(result.RhCurves.Count==4,"suhteellisen kosteuden käyriä pitää olla 4");
+    foreach(var curve in result.RhCurves)Assert(curve.Points.Count>10,"käyrä "+curve.RhPct+" % on liian lyhyt");
+    var dry=result.RhCurves.First(curve=>curve.RhPct==20).Points[12];
+    var wet=result.RhCurves.First(curve=>curve.RhPct==80).Points[12];
+    Assert(wet.X>dry.X,"80 % RH on kosteampi kuin 20 % RH");
+    Assert(wet.Y>dry.Y,"80 % RH on suurempi entalpia");
+});
+Test("Mollier: lauhdutuspuolen avaimet luetaan omilla avaimillaan",()=>{
+    var input=Mollier.InputFromValues(MollierSide.Cond,new Dictionary<string,double?> {
+        ["cond_air_in_c"]=10,["cond_air_out_c"]=25,["cond_air_humidity_in_pct"]=80,["cond_air_humidity_out_pct"]=45,["cond_airflow_m3h"]=900,
+    });
+    Near(input.InTempC,10);Near(input.OutTempC,25);Near(input.InRhPct,80);Near(input.OutRhPct,45);Near(input.AirflowM3h,900);
+});
+Test("Ilmapuolen lämpöteho käyttää samaa psykrometriaa kuin Mollier-kaavio",()=>{
+    var inputs=new[]{
+        new Input(new Channel("e","T115i","Temperature","1",Kind.Temperature,27,"°C"),"EvapAirInTemperature",true),
+        new Input(new Channel("e2","T115i","Temperature","2",Kind.Temperature,14,"°C"),"EvapAirOutTemperature",true),
+        new Input(new Channel("h1","T115i","Humidity","1",Kind.Humidity,50,"%"),"EvapAirInHumidity",true),
+        new Input(new Channel("h2","T115i","Humidity","2",Kind.Humidity,90,"%"),"EvapAirOutHumidity",true),
+        new Input(new Channel("f","T405i","VolumeFlow","1",Kind.VolumeFlow,600,"m³/h"),"AirVolumeFlow",true),
+    };
+    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _);
+    var result=Mollier.Diagram(Mollier.InputFromValues(MollierSide.Evap,reading.payload));
+    Assert(result.Available,result.Reason??"");
+    Near(reading.payload["evap_air_capacity_kw"],result.TotalKw!.Value,.001);
+});
+Test("Projektin Mollier-asetukset luetaan ja puuttuva sarake ei kaada",()=>{
+    using var json=JsonDocument.Parse("{\"id\":\"p\",\"equipment_type\":\"air_to_air_hp\",\"mollier_enabled\":true,\"mollier_humidity_measured\":true}");
+    var project=ProjectConfiguration.Parse(json.RootElement);
+    Assert(project.MollierEnabled==true&&project.MollierHumidityMeasured==true,"asetukset projektista");
+    Assert(project.MeasuresMollier,"kaavio on käytössä");
+    Assert(project.HasAirSide,"ILP:lla on ilmapuoli");
+    using var missing=JsonDocument.Parse("{\"id\":\"p\",\"equipment_type\":\"air_to_air_hp\"}");
+    var unset=ProjectConfiguration.Parse(missing.RootElement);
+    Assert(unset.MollierEnabled==null&&unset.MollierHumidityMeasured==null,"puuttuva sarake jää nulliksi");
+    Assert(!unset.MeasuresMollier,"kaavio ei ole käytössä ilman asetuksia");
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);
