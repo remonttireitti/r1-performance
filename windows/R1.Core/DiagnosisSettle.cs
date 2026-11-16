@@ -3,25 +3,33 @@ namespace R1.Core;
 /// <summary>
 /// Diagnoosin vakautuminen käynnistyksen jälkeen.
 ///
-/// Laskenta ja mittarit näkyvät heti. Toiminnallisia vikoja sekä
-/// tulistuksen, alijäähdytyksen ja lämpötilaeron huomautuksia ei näytetä,
-/// ennen kuin käynti on kestänyt vähintään kymmenen minuuttia ja paineet
-/// sekä imu- ja nestelinjan lämpötilat ovat pysyneet kynnyksen sisällä
-/// viimeiset kolme minuuttia. Jos ohjelma avataan koneen jo käydessä,
-/// kymmenen minuutin käyntiaikaa ei vaadita, koska käynnistystä ei nähty.
+/// Vakaus on trendi, ei vaihteluväli. Kahden minuutin ikkuna jaetaan
+/// minuutin puolikkaisiin. Puolikkaiden keskiarvojen ero saa olla paineessa
+/// enintään 0,3 bar tai 3 % painetasosta, kumpi on suurempi, ja lämpötiloissa
+/// 1 K. Heilunta keskiarvon ympärillä, kuten ulkolauhduttimen puhallin,
+/// ei estä diagnoosia. Käynnistyksen jälkeen odotetaan vähintään 3 min.
+/// Viiden minuutin jälkeen diagnoosi näytetään aina. Jos trendi ei ole
+/// vakaa, mukana on huomautus. Jos käynnistystä ei nähty, kolmen minuutin
+/// vähimmäiskäyntiä ei vaadita.
 /// </summary>
 public static class DiagnosisSettle {
-    /// <summary>Paineen sallittu vaihtelu vakausikkunassa (bar).</summary>
-    public const double PressureBandBar=0.2;
-    /// <summary>Lämpötilan sallittu vaihtelu vakausikkunassa (K).</summary>
-    public const double TemperatureBandK=1.0;
+    /// <summary>Paineen trendiraja (bar), kun se on suurempi kuin 3 %.</summary>
+    public const double PressureTrendBar=0.3;
+    /// <summary>Paineen trendiraja osuutena painetasosta.</summary>
+    public const double PressureTrendFraction=0.03;
+    /// <summary>Lämpötilan trendiraja (K).</summary>
+    public const double TemperatureTrendK=1.0;
     /// <summary>Vähimmäiskäynti, kun seisonta-käynti-siirtymä nähtiin.</summary>
-    public static readonly TimeSpan MinimumRun=TimeSpan.FromMinutes(10);
-    /// <summary>Jakso, jolta arvojen on oltava vakaita.</summary>
-    public static readonly TimeSpan StableWindow=TimeSpan.FromMinutes(3);
+    public static readonly TimeSpan MinimumRun=TimeSpan.FromMinutes(3);
+    /// <summary>Tämän jälkeen diagnoosi näytetään, vaikka trendi liikkuisi.</summary>
+    public static readonly TimeSpan MaxWait=TimeSpan.FromMinutes(5);
+    /// <summary>Trendi-ikkuna. Puolikkaat ovat minuutin mittaisia.</summary>
+    public static readonly TimeSpan StableWindow=TimeSpan.FromMinutes(2);
+    public const string IndicativeText="arvot heiluvat – diagnoosi suuntaa antava";
     public readonly record struct Point(DateTimeOffset At,double? LowBar,double? HighBar,double? SuctionC,double? LiquidC);
-    public readonly record struct Verdict(bool Ready,int MinutesLeft) {
+    public readonly record struct Verdict(bool Ready,int MinutesLeft,bool Indicative) {
         public string? Note=>Ready||MinutesLeft<=0?null:$"Kone käynnistyi – arvot vakautuvat, diagnoosi alkaa noin {MinutesLeft} min kuluttua";
+        public string? IndicativeNote=>Ready&&Indicative?IndicativeText:null;
     }
     /// <summary>Onko huomautus diagnoosi, joka odottaa vakautumista.</summary>
     public static bool IsHeldBack(Assessment item) {
@@ -40,6 +48,8 @@ public static class DiagnosisSettle {
             ||title.Contains("virtaama tai lämpötilaero",StringComparison.OrdinalIgnoreCase)
             ||(item.Explanation??"").Contains("virtaama tai lämpötilaero",StringComparison.OrdinalIgnoreCase);
     }
+    /// <summary>Paineen sallittu keskiarvoero: 0,3 bar tai 3 % painetasosta.</summary>
+    public static double PressureLimit(double level)=>Math.Max(PressureTrendBar,Math.Abs(level)*PressureTrendFraction);
     /// <summary>
     /// Ratkaisee, saako diagnoosit näyttää.
     /// </summary>
@@ -49,39 +59,54 @@ public static class DiagnosisSettle {
     /// <param name="requireMinimumRun">nähtiinkö siirtymä seisonta-käynti</param>
     /// <param name="runStartedAt">siirtymän aika, jos se nähtiin</param>
     public static Verdict Judge(IReadOnlyList<Point> points,DateTimeOffset now,bool running,bool requireMinimumRun,DateTimeOffset? runStartedAt) {
-        if(!running)return new(false,0);
+        if(!running)return new(false,0,false);
         var oldest=points.Count==0?now:points[0].At;
-        var observed=now-oldest;
-        var window=points.Where(p=>p.At>=now-StableWindow).ToList();
-        var stable=observed>=StableWindow&&BandOk(window);
-        var runAge=runStartedAt is {} started?now-started:observed;
-        var runOk=!requireMinimumRun||runAge>=MinimumRun;
-        if(stable&&runOk)return new(true,0);
-        var remainRun=requireMinimumRun&&runAge<MinimumRun?MinimumRun-runAge:TimeSpan.Zero;
-        var remainStable=stable?TimeSpan.Zero:observed>=StableWindow?StableWindow:StableWindow-observed;
-        var remain=remainRun>remainStable?remainRun:remainStable;
+        var clock=requireMinimumRun&&runStartedAt is {} started?started:oldest;
+        var age=now-clock;
+        var stable=TrendOk(points,now);
+        var runOk=!requireMinimumRun||age>=MinimumRun;
+        if(age>=MaxWait)return new(true,0,!stable);
+        if(stable&&runOk)return new(true,0,false);
+        var untilRun=requireMinimumRun&&age<MinimumRun?MinimumRun-age:TimeSpan.Zero;
+        var untilWindow=age<StableWindow?StableWindow-age:TimeSpan.Zero;
+        var untilGate=untilRun>untilWindow?untilRun:untilWindow;
+        var untilCap=MaxWait-age;
+        var remain=untilGate>TimeSpan.Zero?untilGate:untilCap;
+        if(remain>untilCap)remain=untilCap;
         var minutes=(int)Math.Ceiling(remain.TotalMinutes-1e-9);
-        return new(false,Math.Max(1,minutes));
+        return new(false,Math.Max(1,minutes),false);
     }
-    private static bool BandOk(IReadOnlyList<Point> window) {
-        if(window.Count==0)return false;
-        var low=Span(window.Select(p=>p.LowBar));
-        var high=Span(window.Select(p=>p.HighBar));
-        var suction=Span(window.Select(p=>p.SuctionC));
-        var liquid=Span(window.Select(p=>p.LiquidC));
+    /// <summary>Onko kahden minuutin ikkunan trendi tasainen.</summary>
+    public static bool TrendOk(IReadOnlyList<Point> points,DateTimeOffset now) {
+        var start=now-StableWindow;
+        var mid=now-StableWindow/2;
+        if(!points.Any(p=>p.At>=start&&p.At<mid)||!points.Any(p=>p.At>=mid&&p.At<=now))return false;
+        bool? Pressure(Func<Point,double?> pick)=>Series(points,start,mid,now,pick,true);
+        bool? Temperature(Func<Point,double?> pick)=>Series(points,start,mid,now,pick,false);
+        var low=Pressure(p=>p.LowBar);
+        var high=Pressure(p=>p.HighBar);
+        var suction=Temperature(p=>p.SuctionC);
+        var liquid=Temperature(p=>p.LiquidC);
         if(low==null&&high==null)return false;
         if(suction==null&&liquid==null)return false;
-        return Within(low,PressureBandBar)&&Within(high,PressureBandBar)&&Within(suction,TemperatureBandK)&&Within(liquid,TemperatureBandK);
+        return low!=false&&high!=false&&suction!=false&&liquid!=false;
     }
-    /// <summary>Null, jos sarjaa ei ole mitattu. Muuten suurin miinus pienin.</summary>
-    private static double? Span(IEnumerable<double?> values) {
-        double? min=null,max=null;
+    /// <summary>Null, jos sarjaa ei ole. False, jos puolikkaiden keskiarvot erkanevat.</summary>
+    private static bool? Series(IReadOnlyList<Point> points,DateTimeOffset start,DateTimeOffset mid,DateTimeOffset now,Func<Point,double?> pick,bool pressure) {
+        var first=Mean(points.Where(p=>p.At>=start&&p.At<mid).Select(pick));
+        var second=Mean(points.Where(p=>p.At>=mid&&p.At<=now).Select(pick));
+        if(first==null&&second==null)return null;
+        if(first==null||second==null)return false;
+        var delta=Math.Abs(first.Value-second.Value);
+        var limit=pressure?PressureLimit((first.Value+second.Value)/2):TemperatureTrendK;
+        return delta<limit;
+    }
+    private static double? Mean(IEnumerable<double?> values) {
+        double sum=0;var count=0;
         foreach(var value in values) {
             if(value is not {} n||!double.IsFinite(n))continue;
-            min=min is {} lo?Math.Min(lo,n):n;
-            max=max is {} hi?Math.Max(hi,n):n;
+            sum+=n;count++;
         }
-        return min is {} a&&max is {} b?b-a:null;
+        return count==0?null:sum/count;
     }
-    private static bool Within(double? span,double band)=>span==null||span.Value<band;
 }
