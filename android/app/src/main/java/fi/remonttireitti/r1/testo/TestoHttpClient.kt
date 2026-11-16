@@ -112,6 +112,17 @@ class TestoHttpClient(
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
 
+    /**
+     * Lähiverkosta löydetyt Testo Smart -sovellukset.
+     *
+     * Yksi sovellus tarkoittaa yksiselitteistä yhteyttä. Jos lähiverkossa on
+     * kaksi Testo Smart -sovellusta, mitään ei valita automaattisesti:
+     * käyttäjä valitsee oikean listasta, jotta mittaus ei peri väärän
+     * laitteen arvoja.
+     */
+    private val _candidates = MutableStateFlow<List<TestoCandidate>>(emptyList())
+    val candidates: StateFlow<List<TestoCandidate>> = _candidates.asStateFlow()
+
     /** Käsin annettu osoite (jos sellainen on asetettu). */
     @Volatile
     private var manualHost: String? = null
@@ -371,6 +382,10 @@ class TestoHttpClient(
      *
      * Käytetään varavaihtoehtona, jos discovery-broadcast ei tule perille
      * (broadcastit ovat usein estettyjä wLAN-ympäristöissä).
+     *
+     * Jos lähiverkossa on **useita** Testo Smart -sovelluksia, mitään ei
+     * valita automaattisesti: käyttäjä valitsee oikean listasta. Muuten
+     * tabletti voisi mitata väärän laitteen antureita.
      */
     private suspend fun scanLoop() {
         while (scanJob?.isActive == true) {
@@ -378,13 +393,43 @@ class TestoHttpClient(
             if (discoveredHost != null) continue
 
             val local = localIpv4() ?: continue
-            val found = TestoNetworkScanner.find(local)
-            if (found != null && found != discoveredHost) {
-                discoveredHost = found
-                onHostDiscovered(found)
+            val found = scanNetwork(local)
+            if (found.size == 1) {
+                val host = found.first().host
+                if (host != discoveredHost) {
+                    discoveredHost = host
+                    onHostDiscovered(host)
+                }
             }
             delay(SCAN_REPEAT_DELAY_MS)
         }
+    }
+
+    /**
+     * Skannaa lähiverkon ja julkaisee löydetyt Testo Smart -sovellukset.
+     *
+     * @return löydetyt sovellukset
+     */
+    suspend fun scan(): List<TestoCandidate> {
+        val local = localIpv4() ?: return emptyList()
+        val found = scanNetwork(local)
+        if (found.size == 1) {
+            val host = found.first().host
+            if (host != discoveredHost) {
+                discoveredHost = host
+                onHostDiscovered(host)
+            }
+        }
+        return found
+    }
+
+    /**
+     * Tekee lähiverkon skannauksen ja päivittää ehdokaslistan.
+     */
+    private suspend fun scanNetwork(localIp: String): List<TestoCandidate> {
+        val found = TestoNetworkScanner.findAll(localIp)
+        _candidates.value = found
+        return found
     }
 
     /** Tabletin oma IPv4-osoite lähiverkossa. */

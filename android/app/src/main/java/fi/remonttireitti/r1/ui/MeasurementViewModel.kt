@@ -67,6 +67,7 @@ import fi.remonttireitti.r1.service.MeasurementKeepAliveService
 import fi.remonttireitti.r1.service.StartupRecovery
 import fi.remonttireitti.r1.service.StartupSituation
 import fi.remonttireitti.r1.testo.TestoHttpClient
+import fi.remonttireitti.r1.testo.TestoCandidate
 import fi.remonttireitti.r1.testo.TestoConnectionState
 import fi.remonttireitti.r1.testo.TestoLiveParser
 import fi.remonttireitti.r1.ui.theme.ThemeMode
@@ -157,6 +158,16 @@ data class AppState(
 
     /** Käsin annettu IP-osoite. */
     val testoManualHost: String? = null,
+    /**
+     * Lähiverkosta löydetyt Testo Smart -sovellukset.
+     *
+     * Jos listassa on useita sovelluksia, käyttäjä valitsee oikean: samassa
+     * lähiverkossa voi olla kaksi Testo Smart -sovellusta, ja väärästä
+     * päästä otetut arvot eivät kuulu mittaukseen.
+     */
+    val testoCandidates: List<TestoCandidate> = emptyList(),
+    /** Onko lähiverkon skannaus käynnissä. */
+    val testoScanning: Boolean = false,
 
     /** Testo Smart -yhteyden virhe. */
     val testoError: String? = null,
@@ -1062,6 +1073,37 @@ class MeasurementViewModel(
 
     /** Palauttaa Testo Smart -osoitteen automaattiseen hakuun. */
     fun clearTestoHost() = setTestoHost(null)
+
+    /**
+     * Skannaa lähiverkon Testo Smart -sovellukset käsin.
+     *
+     * Skannaus käy koko /24-verkon läpi ja palauttaa **kaikki** löydetyt
+     * sovellukset. Jos lähiverkossa on kaksi Testo Smart -sovellusta, käyttäjä
+     * valitsee oikean listasta.
+     */
+    fun scanTesto() {
+        if (_state.value.testoScanning) return
+        _state.value = _state.value.copy(testoScanning = true)
+        viewModelScope.launch {
+            try {
+                testo.scan()
+            } finally {
+                _state.value = _state.value.copy(testoScanning = false)
+            }
+        }
+    }
+
+    /**
+     * Valitsee lähiverkosta löydetyn Testo Smart -sovelluksen.
+     *
+     * Valinta tallennetaan, joten yhteys toimii myös silloin, kun
+     * discovery-broadcastia ei tule.
+     *
+     * @param candidate käyttäjän valitsema sovellus
+     */
+    fun selectTestoCandidate(candidate: TestoCandidate) {
+        setTestoHost(candidate.host)
+    }
 
     /**
      * Vaihtaa teeman.
@@ -2211,6 +2253,15 @@ class MeasurementViewModel(
                         )
                     }
                     else -> Unit
+                }
+            }
+        }
+        // Lähiverkosta löydetyt Testo Smart -sovellukset. Jos niitä on useita,
+        // käyttäjä valitsee oikean, jottei mittaus peri väärän laitteen arvoja.
+        viewModelScope.launch {
+            testo.candidates.collect { candidates ->
+                if (_state.value.testoCandidates != candidates) {
+                    _state.value = _state.value.copy(testoCandidates = candidates)
                 }
             }
         }

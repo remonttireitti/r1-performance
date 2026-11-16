@@ -1,13 +1,53 @@
 package fi.remonttireitti.r1.testo
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.Collections
+
+/**
+ * Testo Smart -anturi, joka löytyi palvelimelta.
+ *
+ * @param model anturin malli, esimerkiksi T115i
+ * @param serial anturin sarjanumero
+ */
+data class TestoProbe(
+    val model: String,
+    val serial: String,
+)
+
+/**
+ * Lähiverkosta löytynyt Testo Smart -sovellus.
+ *
+ * Kun lähiverkossa on kaksi Testo Smart -sovellusta, ne erotetaan toisistaan
+ * anturien avulla: kummallakin palvelimella on oma anturivalikoimansa. Ilman
+ * tätä tietoa käyttäjä ei voi tietää, kummasta palvelimesta mittaus tulee.
+ *
+ * @param host palvelimen IP-osoite
+ * @param appVersion Testo Smart -sovelluksen versio
+ * @param probes palvelimen anturit
+ */
+data class TestoCandidate(
+    val host: String,
+    val appVersion: String?,
+    val probes: List<TestoProbe>,
+) {
+    /** Anturien mallit ilman duplikaatteja. */
+    val probeModels: List<String> get() = probes.map { it.model }.distinct().sorted()
+
+    /** Yhteenveto käyttöliittymää varten: osoite, anturit ja versio. */
+    val label: String
+        get() = buildString {
+            append(host)
+            val models = probeModels
+            if (models.isNotEmpty()) append(" · ").append(models.joinToString(", "))
+            if (!appVersion.isNullOrBlank()) append(" · v").append(appVersion)
+        }
+}
 
 /**
  * Lähiverkon skannaus Testo Smart -palvelimen löytämiseksi.
@@ -21,8 +61,15 @@ import java.net.Socket
  *    estetään kokonaan.
  *
  * Silloin tabletin oma osoite ei tavoita Testo Smartia. Tässä skannataan
- * tabletin oma /24-verkko ja katsotaan, millä koneella portti `54000` on
+ * tabletin oma /24-verkko ja katsotaan, millä koneilla portti `54000` on
  * auki ja palvelee Testo Smart -dataa.
+ *
+ * ## Useita Testo Smart -sovelluksia samassa verkkossa
+ *
+ * Skannaus palauttaa **kaikki** löydetyt palvelimet, ei vain ensimmäistä.
+ * Kahden sovelluksen tapauksessa käyttäjä valitsee oikean, jotta mittaus ei
+ * peri väärän laitteen arvoja. Valinta on käyttäjän vastuulla myös siksi, että
+ * väärä osoite ei jää tallennettuun välimuistiin.
  *
  * Skannaus tehdään harvoin ja vain kun mitään muuta ei ole löytynyt, joten
  * se ei kuormita verkkoa.
@@ -63,62 +110,76 @@ object TestoNetworkScanner {
     }.getOrDefault(false)
 
     /**
-     * Etsii verkkosta Testo Smart -palvelimen.
+     * Etsii verkkosta **kaikki** Testo Smart -palvelimet.
+     *
+     * Skannaus käy koko /24-verkon läpi, jotta käyttäjä näkee myös
+     * verkkossa olevat muut Testo Smart -sovellukset. Aiemmin skannaus
+     * palautti vain ensimmäisen löydön, jolloin tabletti saattoi liittyä
+     * väärän laitteen Testo Smart -sovellukseen.
      *
      * @param localIp tabletin oma IPv4-osoite
-     * @param probe tarkistaa onko osoitteessa Testo Smart (HTTP-vastaus)
      * @param concurrency rinnakkaisia yhteydenottoja
-     * @return löydetty osoite tai null
+     * @param probe lukee osoitteen palvelimen tiedot
+     * @return löydetyt palvelimet osoitejärjestyksessä
      */
-    suspend fun find(
+    suspend fun findAll(
         localIp: String,
         concurrency: Int = 32,
-        probe: suspend (String) -> Boolean = { host ->
-            isPortOpen(host) && fetchLooksLikeTesto(host)
-        },
-    ): String? {
+        probe: suspend (String) -> TestoCandidate? = { readCandidate(it) },
+    ): List<TestoCandidate> {
         val hosts = candidates(localIp)
-        if (hosts.isEmpty()) return null
+        if (hosts.isEmpty()) return emptyList()
 
-        return coroutineScope {
-            val found = CompletableDeferred<String?>()
-            val semaphore = Semaphore(concurrency)
+        val found = Collections.synchronizedList(mutableListOf<TestoCandidate>())
+        val semaphore = Semaphore(concurrency)
 
+        coroutineScope {
             val job = launch(Dispatchers.IO) {
                 hosts.forEach { host ->
                     launch {
                         semaphore.withPermit {
-                            if (found.isCompleted) return@withPermit
-                            if (probe(host)) found.complete(host)
+                            val candidate = probe(host)
+                            if (candidate != null) found.add(candidate)
                         }
                     }
                 }
             }
-
-            val result = found.await()
-            // Lopeta heti kun löytyi - ei tarvitse käydä läpi koko verkkoa.
-            job.cancel()
-            result
+            // Odotetaan koko verkko läpi: lista on hyödyllisempi kuin
+            // ensimmäinen osuma, kun verkkossa on useita sovelluksia.
+            job.join()
         }
+        return found.sortedBy { it.host }
     }
 
     /**
-     * Onko osoitteessa Testo Smart -palvelin (tarkistetaan HTTP-vastaus).
+     * Lukee osoitteen Testo Smart -palvelimen tiedot.
+     *
+     * Palvelimelta saadaan versio ja anturit, joilla eri sovellukset
+     * erotetaan toisistaan.
      */
-    private suspend fun fetchLooksLikeTesto(host: String): Boolean = runCatching {
+    private suspend fun readCandidate(host: String): TestoCandidate? = runCatching {
+        if (!isPortOpen(host)) return null
         val url = java.net.URL("http://$host:$SCAN_PORT/api/data/live")
-        val connection = url.openConnection() as? java.net.HttpURLConnection ?: return false
+        val connection = url.openConnection() as? java.net.HttpURLConnection ?: return null
         connection.connectTimeout = CONNECT_TIMEOUT_MS
         connection.readTimeout = CONNECT_TIMEOUT_MS
         connection.requestMethod = "GET"
         try {
-            if (connection.responseCode != 200) return false
+            if (connection.responseCode != 200) return null
             val body = connection.inputStream.bufferedReader().use { it.readText() }
-            // Testo Smartin datassa on vähintään yksi anturi ja DeviceId.
+            // Testo Smartin datassa on vähintään yksi anturi ja sovelluksen versio.
             val data = TestoLiveParser.parse(body)
-            data.probes.isNotEmpty()
-            } finally {
+            if (data.probes.isEmpty()) {
+                null
+            } else {
+                TestoCandidate(
+                    host = host,
+                    appVersion = data.appVersion,
+                    probes = data.probes.map { TestoProbe(it.deviceId, it.serial) },
+                )
+            }
+        } finally {
             connection.disconnect()
         }
-    }.getOrDefault(false)
+    }.getOrDefault(null)
 }

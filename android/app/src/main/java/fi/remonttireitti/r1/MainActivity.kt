@@ -116,6 +116,8 @@ class MainActivity : ComponentActivity() {
                     onScaleZeroChange = viewModel::setScaleZero,
                     onChargeChange = viewModel::addCharge,
                     onTestoHostChange = viewModel::setTestoHost,
+                    onTestoScan = viewModel::scanTesto,
+                    onTestoCandidateSelect = viewModel::selectTestoCandidate,
                     onThemeModeChange = viewModel::setThemeMode,
                     onReportKindChange = viewModel::setReportKind,
                     onReportConfigChange = viewModel::setReportConfig,

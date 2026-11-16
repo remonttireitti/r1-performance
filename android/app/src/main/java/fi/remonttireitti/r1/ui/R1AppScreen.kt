@@ -85,6 +85,7 @@ import fi.remonttireitti.r1.report.ServiceReport
 import fi.remonttireitti.r1.data.R1Customer
 import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.testo.MeasuredChannel
+import fi.remonttireitti.r1.testo.TestoCandidate
 import fi.remonttireitti.r1.testo.TestoChannelKeys
 import fi.remonttireitti.r1.testo.TestoLiveParser
 import fi.remonttireitti.r1.ui.theme.R1Colors
@@ -129,6 +130,8 @@ fun R1AppScreen(
     onScaleZeroChange: (Double?) -> Unit,
     onChargeChange: (ChargeAction, Double) -> Unit,
     onTestoHostChange: (String?) -> Unit,
+    onTestoScan: () -> Unit,
+    onTestoCandidateSelect: (TestoCandidate) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onReportKindChange: (ReportKind) -> Unit,
     onReportConfigChange: (ReportConfig) -> Unit,
@@ -209,6 +212,8 @@ fun R1AppScreen(
                     ConnectionPanel(
                         state = state,
                         onTestoHostChange = onTestoHostChange,
+                        onTestoScan = onTestoScan,
+                        onTestoCandidateSelect = onTestoCandidateSelect,
                     )
                     ElectricalPanel(
                         state = state,
@@ -678,6 +683,8 @@ private fun StatusLine(label: String, ok: Boolean, detail: String) {
 private fun ConnectionPanel(
     state: AppState,
     onTestoHostChange: (String?) -> Unit,
+    onTestoScan: () -> Unit,
+    onTestoCandidateSelect: (TestoCandidate) -> Unit,
 ) {
     PanelCard(title = "Yhteydet") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -750,7 +757,12 @@ private fun ConnectionPanel(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        TestoSourceBlock(state = state, onTestoHostChange = onTestoHostChange)
+        TestoSourceBlock(
+            state = state,
+            onTestoHostChange = onTestoHostChange,
+            onTestoScan = onTestoScan,
+            onTestoCandidateSelect = onTestoCandidateSelect,
+        )
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -823,6 +835,8 @@ private fun openBatteryOptimizationSettings(context: Context) {
 private fun TestoSourceBlock(
     state: AppState,
     onTestoHostChange: (String?) -> Unit,
+    onTestoScan: () -> Unit,
+    onTestoCandidateSelect: (TestoCandidate) -> Unit,
 ) {
     var draft by remember { mutableStateOf(state.testoManualHost.orEmpty()) }
     // Käyttäjän pyyntö avata lähdekenttä uudelleen.
@@ -898,6 +912,14 @@ private fun TestoSourceBlock(
                 ) {
                     Text("Hae autom.")
                 }
+                OutlinedButton(
+                    onClick = onTestoScan,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.height(52.dp),
+                    enabled = !state.testoScanning,
+                ) {
+                    Text(if (state.testoScanning) "Skannaa…" else "Skannaa")
+                }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -926,6 +948,47 @@ private fun TestoSourceBlock(
                 style = MaterialTheme.typography.bodySmall,
                 color = R1Colors.Warning,
             )
+        }
+
+        // Lähiverkosta löydetyt Testo Smart -sovellukset. Samassa lähiverkossa
+        // voi olla kaksi sovellusta, joten käyttäjä valitsee oikean anturien
+        // perusteella eikä mittaus peri väärän laitteen arvoja.
+        if (state.testoCandidates.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                if (state.testoCandidates.size > 1) {
+                    "Lähiverkossa on ${state.testoCandidates.size} Testo Smart -sovellusta. " +
+                        "Valitse se, jonka antureista haluat mitata."
+                } else {
+                    "Lähiverkosta löytyi Testo Smart -sovellus."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.testoCandidates.size > 1) R1Colors.Warning else R1Colors.TextMuted,
+            )
+            for (candidate in state.testoCandidates) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 4.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(candidate.label, style = MaterialTheme.typography.bodySmall)
+                        if (candidate.probes.isNotEmpty()) {
+                            Text(
+                                candidate.probes.joinToString(", ") { "${it.model} (${it.serial})" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = R1Colors.TextSubtle,
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { onTestoCandidateSelect(candidate) },
+                        shape = RoundedCornerShape(6.dp),
+                    ) {
+                        Text(if (state.testoHost == candidate.host) "Käytössä" else "Yhdistä")
+                    }
+                }
+            }
         }
     }
 }

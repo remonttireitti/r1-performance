@@ -507,7 +507,7 @@ public sealed class Station : Notify, IDisposable {
     public string SetupSummary=>SelectedProjectConfiguration is {} p && p.Setup.IsMulti
         ? $"{(p.Setup.Mode=="rack"?"Keskuskoneikko":"Monipisteinen piiri")}: {p.Setup.Compressors} kompressoria, {p.Setup.Evaporators} höyrystintä · {p.Setup.Slots.Count} mittauspaikkaa"
         : "Yksipiirinen kokoonpano: mittauspaikkoja ei ole, käytetään mittausrooleja.";
-    public ObservableCollection<string> FoundHosts {get;}=new();
+    public ObservableCollection<TestoCandidate> FoundHosts {get;}=new();
     public ObservableCollection<Project> Projects {get;}=new();
     public ObservableCollection<Device> Devices {get;}=new();
     public string[] Subnets {get;}
@@ -1010,8 +1010,12 @@ public sealed class Station : Notify, IDisposable {
         try {
             ScanStatus="Haetaan Testo Smartia verkosta "+Subnet+".0/24…";
             var found=await testo.Scan(Subnet,scan.Token,new Progress<int>(n=>ScanStatus=$"Haetaan {Subnet}.0/24 · {n}/254 osoitetta"));
-            foreach(var host in found)FoundHosts.Add(host);
-            ScanStatus=found.Length==0 ? "Testo Smartia ei löytynyt. Pidä sovellus auki ja tarkista Wi-Fi, lähiverkkolupa ja asiakaseristys." : $"Löytyi {found.Length} Testo Smart -palvelinta. Valitse osoite listasta.";
+            foreach(var candidate in found)FoundHosts.Add(candidate);
+            ScanStatus=found.Length==0
+                ? "Testo Smartia ei löytynyt. Pidä sovellus auki ja tarkista Wi-Fi, lähiverkkolupa ja asiakaseristys."
+                : found.Length==1
+                    ? $"Löytyi Testo Smart -palvelin ({found[0].Label})."
+                    : $"Löytyi {found.Length} Testo Smart -palvelinta. Valitse oikea anturien perusteella: samassa verkkossa voi olla useita Testo Smart -sovelluksia.";
         }catch(OperationCanceledException){ScanStatus="Verkkohaku peruttiin.";}catch(Exception e){ScanStatus=e.Message;}
         finally{scan.Dispose();scan=null;Refresh();}
     }

@@ -1,5 +1,6 @@
 package fi.remonttireitti.r1.testo
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,5 +36,36 @@ class TestoNetworkScannerTest {
         assertTrue(TestoNetworkScanner.candidates("192.168.1").isEmpty())
         assertTrue(TestoNetworkScanner.candidates("not-an-ip").isEmpty())
         assertTrue(TestoNetworkScanner.candidates("192.168.1.x").isEmpty())
+    }
+
+    @Test
+    fun `scan returns every Testo app in the network`() = runBlocking {
+        val found = TestoNetworkScanner.findAll("192.168.1.42") { host ->
+            when (host) {
+                "192.168.1.10" -> TestoCandidate(host, "33.1.0", listOf(TestoProbe("T115i", "40123456")))
+                "192.168.1.20" -> TestoCandidate(
+                    host,
+                    "33.1.0",
+                    listOf(TestoProbe("T115i", "40123456"), TestoProbe("T549i", "51234567")),
+                )
+                else -> null
+            }
+        }
+
+        // Kahden Testo Smart -sovelluksen tapauksessa käyttäjä valitsee oikean,
+        // joten skannauksen on palautettava molemmat eikä vain ensimmäinen.
+        assertEquals(listOf("192.168.1.10", "192.168.1.20"), found.map { it.host })
+    }
+
+    @Test
+    fun `candidate label shows address sensors and version`() {
+        val candidate = TestoCandidate(
+            "192.168.1.20",
+            "33.1.0",
+            listOf(TestoProbe("T115i", "40123456"), TestoProbe("T549i", "51234567")),
+        )
+
+        assertEquals("192.168.1.20 · T115i, T549i · v33.1.0", candidate.label)
+        assertEquals(listOf("T115i", "T549i"), candidate.probeModels)
     }
 }

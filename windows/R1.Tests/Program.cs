@@ -18,6 +18,15 @@ Test("Flow l/min to m3/h",()=>Near(Testo.Measure("s","x","Flow","10l/min").Value
 Test("Power kW to W",()=>Near(Testo.Measure("s","x","Power","1,5kW").Value,1500));
 Test("Temperature has no guessed role",()=>Assert(data.Channels.First(c=>c.Kind==Kind.Temperature).DefaultRole=="None"));
 Test("549i defaults to high pressure like Android",()=>Assert(data.Channels.Single(c=>c.Kind==Kind.Pressure).DefaultRole=="HighPressure"));
+Test("Testo candidates show address sensors and version",()=>{
+    // Samassa lähiverkossa voi olla kaksi Testo Smart -sovellusta, joten
+    // listarivissä näkyvät anturit ja versio erottavat ne toisistaan.
+    var candidate=new TestoClient.TestoCandidate("192.168.50.61","33.1.0",new[]{"T115i","T549i"});
+    Assert(candidate.Label=="192.168.50.61 · T115i, T549i · v33.1.0",candidate.Label);
+    Assert(candidate.ProbeLabel=="T115i, T549i",candidate.ProbeLabel);
+    var plain=new TestoClient.TestoCandidate("192.168.50.62",null,Array.Empty<string>());
+    Assert(plain.Label=="192.168.50.62",plain.Label);
+});
 var time=DateTimeOffset.Parse("2026-11-11T05:00:00Z");
 Test("Stale link, dropout only once and reconnect",()=>{var l=new Link();l.Observe(true,time);l.Expire(time.AddSeconds(16));l.Expire(time.AddSeconds(20));Assert(l.Dropouts==1);Assert(l.Stability(time.AddSeconds(20))=="katkennut");l.Observe(true,time.AddSeconds(21));Assert(l.Reconnects==1);l.Observe(false,time.AddSeconds(22));l.Observe(true,time.AddSeconds(23));Assert(l.Stability(time.AddSeconds(23))=="epävakaa");});
 Test("Invalid packet cannot fabricate zero power",()=>{try{PowerData.Parse("{\"hello\":1}");throw new Exception("accepted unrelated packet");}catch(FormatException){}});
@@ -205,7 +214,7 @@ Test("Offline queue keeps the project of every sample",()=>{var dir=Path.Combine
 }
 if(args.Contains("--scan")) {
     var i=Array.IndexOf(args,"--scan");var prefix=args.Length>i+1 ? args[i+1] : "192.168.50";
-    try{using var client=new TestoClient();using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(40));var hosts=await client.Scan(prefix,timeout.Token);Console.WriteLine("SCAN "+prefix+".0/24 -> "+string.Join(", ",hosts));Test("LAN scan validates Testo endpoint",()=>Assert(hosts.Length>0));}catch(Exception e){Test("LAN scan",()=>throw new Exception(e.Message));}
+    try{using var client=new TestoClient();using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(40));var hosts=await client.Scan(prefix,timeout.Token);Console.WriteLine("SCAN "+prefix+".0/24 -> "+string.Join(", ",hosts.Select(h=>h.Label)));Test("LAN scan validates Testo endpoint",()=>Assert(hosts.Length>0));}catch(Exception e){Test("LAN scan",()=>throw new Exception(e.Message));}
 }
 if(args.Contains("--shelly")) {
     var i=Array.IndexOf(args,"--shelly");var host=args.Length>i+1 ? args[i+1] : "192.168.50.120";

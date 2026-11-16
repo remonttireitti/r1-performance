@@ -425,7 +425,7 @@ public partial class MainWindow : Window {
     private void ConnectHost(object sender,RoutedEventArgs e)=>_ = Guard(()=>{station.ApplyHost();return Task.CompletedTask;});
     private async void ScanNetwork(object sender,RoutedEventArgs e)=>await Guard(station.Scan);
     private void CancelScan(object sender,RoutedEventArgs e)=>station.CancelScan();
-    private void ChooseHost(object sender,SelectionChangedEventArgs e) {if(sender is ListBox {SelectedItem:string host}){station.Host=host;ConnectHost(sender,e);}}
+    private void ChooseHost(object sender,SelectionChangedEventArgs e) {if(sender is ListBox {SelectedItem:R1.Core.TestoCandidate candidate}){station.Host=candidate.Host;ConnectHost(sender,e);}}
     private async void SaveElectricalMeterClick(object sender,RoutedEventArgs e)=>await Guard(station.SaveElectricalMeter);
     private async void SaveRefrigerantClick(object sender,RoutedEventArgs e)=>await Guard(station.SaveRefrigerant);
     private async void ScanShellyClick(object sender,RoutedEventArgs e)=>await Guard(station.ScanShelly);
