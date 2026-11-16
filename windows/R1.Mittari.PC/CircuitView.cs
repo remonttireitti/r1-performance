@@ -552,7 +552,11 @@ public sealed class CircuitView : FrameworkElement {
         // Yksi lähde: teho ja virta näytetään samasta mittarista.
         // Pihtimittarin virta on raakana payloadiista, joten se skaalataan
         // ennen lähteen ratkaisua.
-        var clampCurrent=Measurement.DisplayElectricalCurrentA(Reading,"electrical_current_a",factor,manualCurrent);
+        // Teston pihti näyttää vaihevirran. Sitä ei kerrota √3:lla eikä
+        // mittarikertoimella, jotta näyttö ja lähetetty virta ovat sama luku.
+        var clampCurrent=Project?.ElectricalMeter=="testo"||manualCurrent
+            ? Reading?.payload.GetValueOrDefault("electrical_current_a")
+            : Measurement.DisplayElectricalCurrentA(Reading,"electrical_current_a",factor,manualCurrent);
         var source=R1ElectricalSource.Resolve(Project?.ElectricalMeter,measured,estimate,clampCurrent,Power,threePhase,(int?)V("_status_electrical_source"));
         // ESP32- ja Shelly-virrat tulevat suoraan mittarista, joten ne ovat
         // raakoja: ne skaalataan näytössä. Pihtimittarin virta on jo

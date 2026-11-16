@@ -173,7 +173,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.55";
+    public const string AppVersion="1.0.56";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -246,25 +246,29 @@ public sealed class Measurement {
         return reports;
     }
     /// <summary>
-    /// Teston mitattu sähköteho (kW), aina yhden vaiheen watteina.
+    /// Kolmivaiheen tehoarvio yhdestä mitatusta vaihevirrasta.
     ///
-    /// Ensisijaisesti Teston oma tehokanava. Jos sitä ei ole, teho lasketaan
-    /// vaiheen arvoista: P = U · I · cos φ. Jännite ja tehokerroin otetaan
-    /// Testolta, ja jos niitä ei ole, käytetään mittarin vaihe 1:n arvoja.
+    /// P = √3 · 400 V · I · cos φ, joka on sama kuin 3 · 230 V · I · cos φ.
+    /// Virtaa ei kerrota: I on mitattu vaihevirta.
+    /// </summary>
+    public static double ThreePhaseEstimateW(double phaseCurrentA,double powerFactor)=>R1ThreePhaseFactor*R1VoltageThreePhase*phaseCurrentA*powerFactor;
+    /// <summary>
+    /// Teston mitattu sähköteho (kW).
     ///
-    /// 3-vaiheprojektissa pihti mittaa vain yhden vaiheen. Tehoa ei kerrota
-    /// eikä muunneta kokonaistehoksi: web olettaa vaiheet tasapainoon.
-    /// Parametri threePhase pidetään kutsujen takia, mutta se ei muuta tulosta.
+    /// Yhdellä vaiheella teho on mitattu vaihe tai U · I · cos φ.
+    /// Kolmella vaiheella ja yhdellä pihdillä teho arvioidaan kerran:
+    /// √3 · 400 V · I · cos φ. Virtaa ei kerrota erikseen, jotta kerroin
+    /// ei tule kahdesti.
     /// </summary>
     public static double? TestoPowerKw(Dictionary<string,double?> values,PowerData? power,bool threePhase) {
-        _=threePhase;
-        double? phase=values.GetValueOrDefault("ElectricalPower")/1000.0;
-        if(phase!=null) return phase;
+        var phaseW=values.GetValueOrDefault("ElectricalPower");
         var amps=values.GetValueOrDefault("ElectricalCurrent");
+        var pf=values.GetValueOrDefault("ElectricalPowerFactor")??power?.Values.GetValueOrDefault("pf1")??R1PowerFactorDefault;
+        if(threePhase && amps!=null) return ThreePhaseEstimateW(amps.Value,pf)/1000.0;
+        if(phaseW!=null) return threePhase?phaseW*3.0/1000.0:phaseW/1000.0;
         var volts=values.GetValueOrDefault("ElectricalVoltage")??power?.Values.GetValueOrDefault("u1");
         if(amps==null||volts==null) return null;
-        var factor=values.GetValueOrDefault("ElectricalPowerFactor")??power?.Values.GetValueOrDefault("pf1")??R1PowerFactorDefault;
-        return volts*amps*factor/1000.0;
+        return volts*amps*pf/1000.0;
     }
     /// <summary>Onko vaihe käytössä: virta yli 0,5 A tai pätöteho yli 50 W.</summary>
     public static bool PhaseActive(double? currentA,double? powerKw) {
@@ -446,6 +450,9 @@ public sealed class Measurement {
         }
         var singleClamp=threePhase && !usedManual && (singlePhase!=null || (testoMeter && (testoKw!=null || values.ContainsKey("ElectricalCurrent") || values.ContainsKey("ElectricalPower"))));
         if(singleClamp) payload["_status_electrical_phase_estimate"]=1;
+        // Pihtimittarin virta on mitattu vaihe. Sitä ei kerrota √3:lla eikä
+        // mittarikertoimella: kerroin on jo tehoarviossa tarkalleen kerran.
+        if(testoMeter && values.GetValueOrDefault("ElectricalCurrent") is {} phaseAmps) payload["electrical_current_a"]=phaseAmps;
         // Puolen lämpöteho väliaineen mukaan. Taulukko on sama kuin
         // verkkosovelluksessa: vesi 4,186 kJ/(kg·K) ja 998 kg/m³, glykoli ja
         // keruuliuos pitoisuuden mukaan, ilma 1,006 kJ/(kg·K) ja 1,2 kg/m³.
