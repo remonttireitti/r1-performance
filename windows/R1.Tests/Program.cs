@@ -60,6 +60,31 @@ Test("Compressor gate and approximate generic COP",()=>{
     r=thermo.Calculate("R410A",s,2,new(){Manufacturer="Test fixture",DisplacementM3h=10},out reason);Assert(r["mass_flow_kg_s"] is >0 && r["compressor_cop"] is >0);Assert(reason.Contains("arvioita"));
 });
 Test("Shared Android refrigerant table embedded",()=>Assert(new Thermo().Fluids.Contains("R410A")));
+Test("Kylmäainekoodi normalisoidaan ja kyllästys tulee CoolPropista",()=>{
+    Assert(Refrigerants.Normalize("R-410A")=="R410A");
+    Assert(Refrigerants.Normalize("r32")=="R32");
+    Assert(Refrigerants.All.Length==31);
+    var t=new Thermo();
+    Near(SaturationTables.Celsius("R410A",10,false),7.2735,.05);
+    Near(SaturationTables.Celsius("R410A",10,true),7.220,.05);
+    Near(t.SaturationAtGauge("R410A",10-1.01325,false),7.2735,.05);
+    Near(SaturationTables.Celsius("R744",40,true),5.30,.15);
+    Assert(SaturationTables.Celsius("R744",80,true)==null,"R744 yli kriittisen ei lauhdu");
+    Assert(!SaturationTables.Has("R438A")&&!SaturationTables.Has("R513B"));
+    Assert(Refrigerants.MissingTable=="kyllästystaulukko puuttuu");
+});
+Test("Käynti, pump down ja lauhtuman tieto",()=>{
+    var running=new Reading("t","t",new(){["_status_electrical_connected"]=1,["electrical_power_w"]=800,["p_low_barg"]=4,["p_high_barg"]=18},new(){["superheat_c"]=6,["cond_saturation_c"]=34.4});
+    Assert(UnitRun.Classify(running.payload,running.calculated,false)==UnitRunState.Running);
+    var stopped=new Reading("t","t",new(){["_status_electrical_connected"]=1,["electrical_power_w"]=0,["electrical_current_a"]=0,["p_low_barg"]=7,["p_high_barg"]=8},new());
+    var stoppedNotes=new AssessmentEngine().Evaluate(stopped,"R410A","txv",new(),Array.Empty<string>());
+    Assert(stoppedNotes.Any(a=>a.Explanation==UnitRun.StoppedText));
+    Assert(!stoppedNotes.Any(a=>a.Title.StartsWith("Tulistus")));
+    var pump=new Reading("t","t",new(){["_status_electrical_connected"]=1,["electrical_power_w"]=0,["p_low_barg"]=2,["p_high_barg"]=8},new(){["superheat_c"]=12});
+    Assert(UnitRun.Classify(pump.payload,pump.calculated,true)==UnitRunState.PumpDown);
+    var info=new AssessmentEngine().Evaluate(running,"R410A","txv",new(),Array.Empty<string>());
+    Assert(info.Any(a=>a.Title.StartsWith("Lauhtumislämpö")&&a.Level==AssessmentLevel.Note));
+});
 Test("Serial + DeviceId + channel role survives restart",()=>{
     var path=Path.Combine(AppContext.BaseDirectory,"role-test-"+Guid.NewGuid()+".json");
     try {

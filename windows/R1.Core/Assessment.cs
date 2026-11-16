@@ -71,6 +71,44 @@ public sealed record Assessment(AssessmentLevel Level,string Title,string Explan
         return result;
     }
 }
+public enum UnitRunState { Unknown, Running, Stopped, PumpDown }
+/// <summary>Yksi käyntitunnistus. Järjestys on sama kuin webin r1UnitLikelyStopped.</summary>
+public static class UnitRun {
+    public const string StoppedText="Laite ei käy – diagnoosi odottaa käynnistystä";
+    public const string PumpDownText="Laite pysähtynyt (pump down) – diagnoosi odottaa käynnistystä";
+    public static UnitRunState Classify(IReadOnlyDictionary<string,double?> payload,IReadOnlyDictionary<string,double?> calculated,bool pumpDownFlag,double? startLow=null,double? startHigh=null) {
+        var connected=payload.GetValueOrDefault("_status_electrical_connected");
+        var power=payload.GetValueOrDefault("electrical_power_w");
+        var current=payload.GetValueOrDefault("electrical_current_a");
+        bool? electric=null;
+        if(connected==1||power!=null||current!=null) {
+            if(power is >50||current is >0.5) electric=true;
+            else if(power is <=50||current is <=0.5) electric=false;
+        }
+        var low=payload.GetValueOrDefault("p_low_barg");
+        var high=payload.GetValueOrDefault("p_high_barg");
+        var sh=calculated.GetValueOrDefault("superheat_c");
+        var evap=calculated.GetValueOrDefault("evap_saturation_c");
+        var suctionDrop=startLow is {} was&&low is {} now&&was-now>=0.8;
+        var highFlat=startHigh==null||high==null||high<=startHigh+0.05;
+        var deltasCollapsed=SmallSide(payload,"evap")&&SmallSide(payload,"cond");
+        var evapLow=evap is < -4;
+        var pumpEvidence=electric==false&&suctionDrop&&highFlat&&(sh is >=8||deltasCollapsed||evapLow);
+        var flagged=pumpDownFlag&&electric==false;
+        if(electric==true) return UnitRunState.Running;
+        if(pumpEvidence||flagged) return UnitRunState.PumpDown;
+        var diff=low!=null&&high!=null?high-low:(double?)null;
+        var grew=startLow!=null&&startHigh!=null&&low!=null&&high!=null&&(high-low)-(startHigh.Value-startLow.Value)>=0.4&&low>startLow-0.8;
+        if(electric==false||diff is <1.5) return UnitRunState.Stopped;
+        if(diff is >2||grew) return UnitRunState.Running;
+        return UnitRunState.Unknown;
+    }
+    private static bool SmallSide(IReadOnlyDictionary<string,double?> payload,string side) {
+        var a=payload.GetValueOrDefault(side+"_in_c")??payload.GetValueOrDefault(side+"_air_in_c");
+        var b=payload.GetValueOrDefault(side+"_out_c")??payload.GetValueOrDefault(side+"_air_out_c");
+        return a!=null&&b!=null&&Math.Abs(a.Value-b.Value)<1.5;
+    }
+}
 // Screening rules, not an OEM charging target or a diagnosis of a failed component.
 public sealed class AssessmentEngine {
     private readonly Thermo thermo=new();private readonly Dictionary<string,(double Min,double Max)?> ranges=new();
@@ -81,9 +119,13 @@ public sealed class AssessmentEngine {
         var values=new List<double>();foreach(var evap in new[]{0,3,5,7})foreach(var cond in new[]{35,40,45,50,55})if(Pressure(evap,false) is {} low&&Pressure(cond,true) is {} high&&low>0)values.Add(high/low);
         return ranges[fluid]=values.Count>0?(values.Min(),values.Max()):null;
     }
-    public IReadOnlyList<Assessment> Evaluate(Reading? reading,string fluid,string expansion,Compressor compressor,IReadOnlyCollection<string> manualRoles,bool electricalEnabled=true,bool heatingMode=false,IReadOnlyCollection<(string Key,string Label)>? requiredMeasurements=null,string evapSide="",string condSide="",bool heatPump=false,double electricalMeterFactor=1.0,string equipmentType="") {
+    public IReadOnlyList<Assessment> Evaluate(Reading? reading,string fluid,string expansion,Compressor compressor,IReadOnlyCollection<string> manualRoles,bool electricalEnabled=true,bool heatingMode=false,IReadOnlyCollection<(string Key,string Label)>? requiredMeasurements=null,string evapSide="",string condSide="",bool heatPump=false,double electricalMeterFactor=1.0,string equipmentType="",bool pumpDown=false,double? startLow=null,double? startHigh=null) {
         var result=new List<Assessment>();if(reading==null)return new[]{new Assessment(AssessmentLevel.Limitation,"Odotetaan mittausarvoja","Arvio muodostetaan käytettävissä olevista anturi- ja käsinarvoista.")};
         var p=reading.payload;var c=reading.calculated;
+        var run=UnitRun.Classify(p,c,pumpDown,startLow,startHigh);
+        if(run==UnitRunState.PumpDown) result.Add(new(AssessmentLevel.Warning,"Laite pysähtynyt (pump down)",UnitRun.PumpDownText));
+        else if(run==UnitRunState.Stopped) result.Add(new(AssessmentLevel.Warning,"Laite ei käy",UnitRun.StoppedText));
+        var showFunctional=run is UnitRunState.Running or UnitRunState.Unknown;
         // Sähkömittarin kerroin (sääntö 5) sovelletaan täsmälleen kerran:
         // laskennassa ja näytössä. Mittausnäytteen payload sisältää raakan
         // mittaridataa, joten arvio käyttää samaa skaalattua tehoa kuin
@@ -98,7 +140,8 @@ public sealed class AssessmentEngine {
         var required=requiredMeasurements?.ToArray()??new[]{("p_low_barg","imupaine"),("p_high_barg","korkeapaine"),("t_suction_c","imukaasu"),("t_discharge_c","kuumakaasu"),("t_liquid_c","nestelinja")};
         var missing=required.Where(x=>p.GetValueOrDefault(x.Key)==null).Select(x=>x.Label).ToArray();
         if(missing.Length>0)result.Add(new(AssessmentLevel.Limitation,"Arvio on osittainen","Puuttuu: "+string.Join(", ",missing)+". Puuttuvaa lukemaa ei korvata nollalla eikä sen perusteella tehdä vikapäätelmää."));
-        if(p.GetValueOrDefault("p_low_barg")!=null&&c.GetValueOrDefault("evap_saturation_c")==null||p.GetValueOrDefault("p_high_barg")!=null&&c.GetValueOrDefault("cond_saturation_c")==null)result.Add(new(AssessmentLevel.Warning,"Kyllästyslämpöä ei voida laskea","Paine on kylmäaineen taulukkoalueen ulkopuolella tai kylmäaine puuttuu. Tarkista valinta ja bar(g)/bar(a); arvoa ei ekstrapoloida."));
+        if(Refrigerants.IsKnown(fluid)&&!SaturationTables.Has(fluid)) result.Add(new(AssessmentLevel.Limitation,Refrigerants.MissingTable,"CoolPropissa ei ole tämän aineen kyllästysdataa. Lukuja ei arvioida."));
+        else if(p.GetValueOrDefault("p_low_barg")!=null&&c.GetValueOrDefault("evap_saturation_c")==null||p.GetValueOrDefault("p_high_barg")!=null&&c.GetValueOrDefault("cond_saturation_c")==null)result.Add(new(AssessmentLevel.Warning,"Kyllästyslämpöä ei voida laskea","Paine on kylmäaineen taulukkoalueen ulkopuolella tai kylmäaine puuttuu. Tarkista valinta ja bar(g)/bar(a); arvoa ei ekstrapoloida."));
         if(manualRoles.Count>0)result.Add(new(AssessmentLevel.Note,$"Analyysissä {manualRoles.Count} käsinarvoa","Käsinarvot täydentävät vain puuttuvia anturiarvoja. Ne ovat tämän käynnistyskerran analyysiarvoja, eivät todiste anturiyhteydestä eikä niitä lähetetä anturidatana."));
         // Lähestymislämpötilat: pieni lämpötilaero kylläislämpötilaan tarkoittaa,
         // ettei mitattua lämpötilaa voi pitää luotettavana. Kumpikin lämmönvaihtimi
@@ -152,7 +195,8 @@ public sealed class AssessmentEngine {
                 equipmentType is "cold_room" or "freezer");
             if(sizing!=null)result.Add(With(new(AssessmentLevel.Warning,sizing.Title,sizing.Explanation),"functional",sizing.Reference,sizing.Action));
         }
-        if(c.GetValueOrDefault("superheat_c") is {} sh){var eev=expansion=="eev";var lo=eev?2:4;var hi=eev?8:12;var outside=sh<lo||sh>hi;result.Add(new(outside?AssessmentLevel.Warning:AssessmentLevel.Reference,$"Tulistus {F(sh)} K · {(eev?"EEV":"TXV")}",sh<0?"Negatiivinen laskennallinen tulistus: tarkista kylmäaine, paine ja anturin mittauspaikka. Lukema ei yksin osoita venttiilivikaa.":$"Yleinen vertailu {lo}–{hi} K, ei säätöohje. "+(outside?"Arvo poikkeaa vertailusta: tarkista kuorma, anturipaikat ja valmistajan tavoite.":"Arvo on vertailualueella; varmista silti valmistajan tavoite ja käyttötila.")));}
+        if(c.GetValueOrDefault("superheat_c") is {} sh){var eev=expansion=="eev";var lo=eev?2.0:4;var hi=eev?8.0:12;var gap=sh<lo?lo-sh:sh>hi?sh-hi:0;var level=gap==0?AssessmentLevel.Reference:gap<2?AssessmentLevel.Note:AssessmentLevel.Warning;result.Add(new(level,$"Tulistus {F(sh)} K · {(eev?"EEV":"TXV")}",sh<0?"Negatiivinen laskennallinen tulistus: tarkista kylmäaine, paine ja anturin mittauspaikka. Lukema ei yksin osoita venttiilivikaa.":$"Yleinen vertailu {lo}–{hi} K, ei säätöohje. "+(gap>0?"Arvo poikkeaa vertailusta: tarkista kuorma, anturipaikat ja valmistajan tavoite.":"Arvo on vertailualueella; varmista silti valmistajan tavoite ja käyttötila.")));}
+        if(showFunctional&&p.GetValueOrDefault("p_high_barg")!=null&&c.GetValueOrDefault("cond_saturation_c") is {} condSat){var gap=Math.Max(35-condSat,condSat-45);if(gap>0){var level=gap<2?AssessmentLevel.Note:AssessmentLevel.Warning;result.Add(new(level,$"Lauhtumislämpö {F(condSat)} °C","Lauhtumislämpö on laskettu korkeapaineesta kyllästyslämpötilana. Vertailualue 35–45 °C."+(gap<2?" Poikkeama on alle 2 K, joten kyse on tiedosta.":"")));}}
         if(c.GetValueOrDefault("subcooling_c") is {} sc){var outside=sc<3||sc>10;result.Add(new(outside?AssessmentLevel.Warning:AssessmentLevel.Reference,$"Alijäähdytys {F(sc)} K",sc<0?"Negatiivinen alijäähdytys: tarkista nestelinjan mittauspaikka, kylmäaine ja paine. Tulos ei yksin osoita kylmäainevajetta.":"Yleinen tarkistusalue 3–10 K, ei täyttöohje. "+(outside?"Vertaa valmistajan tavoitearvoon ja käyntiolosuhteisiin.":"Arvo on vertailualueella; tämä ei yksin varmista oikeaa kylmäainetäyttöä.")));}
         if(p.GetValueOrDefault("p_low_barg") is {} low&&p.GetValueOrDefault("p_high_barg") is {} high&&low+1.01325>0){var ratio=(high+1.01325)/(low+1.01325);var range=RatioRange(fluid);var outside=ratio<1.15||range is {} r&&(ratio<r.Min*.8||ratio>r.Max*1.15);result.Add(new(outside?AssessmentLevel.Warning:AssessmentLevel.Reference,$"Painesuhde {F(ratio)}",ratio<1.15?"Paine-ero on pieni: kompressori voi olla pysähtynyt tai järjestelmä tasaantumassa. Tarkista käyntitila ennen vian arviointia.":range is {} rr?$"{fluid}:n suuntaa-antava vertailu {F(rr.Min)}–{F(rr.Max)} (höyrystyminen 0–7 °C, lauhtuminen 35–55 °C). Käyttötila ja kuorma vaikuttavat.":"Painesuhde käyttää absoluuttipaineita. Kylmäaineelle ei ole tämän käyttöalueen vertailua."));}
         if(electricalEnabled&&c.GetValueOrDefault("cop")==null){var meterCurrent=meterCurrentScaled;var meterIdle=p.GetValueOrDefault("_status_electrical_connected")==1&&meterCurrent is >=0&&meterCurrent<=0.5;var reason=reading.CopBlockReason??(meterIdle?"Sähkömittari on yhteydessä, mutta lukee 0 A: laite on todennäköisesti pois päältä tai mittari ei ole asennettu mittaamaan.":powerW is not >50?"Sähköteho puuttuu tai kuorma on liian pieni luotettavaan COP-arvioon.":string.IsNullOrWhiteSpace(compressor.Manufacturer)?"Projektin kompressori- ja suoritusarvot puuttuvat.":"Lämpötehon laskentaan tarvittavat mittaukset tai kompressorin suoritusarvot puuttuvat.");result.Add(new(AssessmentLevel.Limitation,"COP ei ole arvioitavissa",reason+" Puuttuva COP ei tarkoita nillahyötysuhdetta."));}
@@ -166,8 +210,9 @@ public sealed class AssessmentEngine {
             var basis=heatingMode?"lämpötehosta (lauhduttimen puolelta)":"jäähdytystehosta (höyrystimen puolelta)";
             result.Add(new(AssessmentLevel.Note,"Lämpöpumpun COP:n peruste",$"COP on laskettu {basis}: hyödyllinen teho {F2(useful)} kW ja sähköteho {F2((power??0)/1000)} kW ({F2(copValue)})."));
         }
+        if(!showFunctional) result.RemoveAll(a=>a.Title.StartsWith("Tulistus")||a.Title.StartsWith("Alijäähdytys")||a.Title.StartsWith("COP")||a.Title.StartsWith("Höyrystimen")||a.Title.StartsWith("Lauhduttimen")||a.Title.StartsWith("Kylmäainetta")||a.Title.StartsWith("Lauhtumis")||a.Title.StartsWith("Energiatasapaino")||a.Title.StartsWith("Lämpöpumpun"));
         if(result.Count==0)result.Add(new(AssessmentLevel.Limitation,"Ei riittävästi vertailutietoja","Tarkista mittauspisteet, projektin kylmäaine ja laitteen käyttötila."));
-        return result.OrderByDescending(a=>a.Level).Take(6).ToArray();
+        return result.OrderByDescending(a=>a.Level).Take(8).ToArray();
     }
     private static string F2(double n)=>n.ToString("0.00",CultureInfo.GetCultureInfo("fi-FI"));
     /// <summary>
