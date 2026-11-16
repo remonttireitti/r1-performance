@@ -71,6 +71,32 @@ Test("Testo-mittari lähettää virran ja 3-vaiheen arvion",()=>{
     Near(reading.payload["_status_electrical_connected"],1);
     Near(reading.payload["_status_electrical_phase_estimate"],1);
 });
+Test("0,1 A pihti on seis eikä lähetä arvioitua tehoa",()=>{
+    var clamp=new Input(new Channel("t","T770","ClampCurrentAC","1",Kind.Current,0.1,"A"),"ElectricalCurrent",true);
+    var reading=engine.Build("PC-T",new[]{clamp},null,true,"R410A",new(),time,out _,electricalMeter:"testo");
+    Near(reading.payload["electrical_current_a"],0.1);
+    Near(reading.payload["electrical_power_w"],0);
+    Near(reading.payload["_status_electrical_phase_estimate"],1);
+    Assert(UnitRun.Classify(reading.payload,reading.calculated,false)==UnitRunState.Stopped,"0,1 A ei ole käynti");
+    var notes=new AssessmentEngine().Evaluate(reading,"R410A","txv",new(),Array.Empty<string>());
+    Assert(notes.Any(a=>a.Explanation==UnitRun.StoppedText));
+    Assert(!notes.Any(a=>a.Title.StartsWith("Tulistus")),"seisovaa pihtiä ei arvioida");
+    var running=new Dictionary<string,double?>(reading.payload){["electrical_current_a"]=2,["electrical_power_w"]=58.9};
+    Assert(UnitRun.Classify(running,reading.calculated,false)==UnitRunState.Stopped,"2 A ilman kompressoria on pumppu, ei käynti");
+});
+Test("Pihti käy vasta 20 % nimellisestä tai yli 5 A",()=>{
+    var payload=new Dictionary<string,double?>{["_status_electrical_connected"]=1,["_status_electrical_phase_estimate"]=1,["_status_electrical_source"]=2,["electrical_current_a"]=3,["electrical_power_w"]=1800};
+    var calc=new Dictionary<string,double?>();
+    Assert(UnitRun.Classify(payload,calc,false,ratedCurrentA:10)==UnitRunState.Running,"3 A on yli 20 % 10 A:sta");
+    payload["electrical_current_a"]=1.5;payload["electrical_power_w"]=100;
+    Assert(UnitRun.Classify(payload,calc,false,ratedCurrentA:10,ratedPowerW:2000)==UnitRunState.Stopped,"1,5 A on kiertopumppu");
+    payload["electrical_power_w"]=500;
+    Assert(UnitRun.Classify(payload,calc,false,ratedPowerW:2000)==UnitRunState.Running,"teho yli 20 % nimellisestä");
+    payload["electrical_current_a"]=2;payload["electrical_power_w"]=120;payload["p_low_barg"]=4;payload["p_high_barg"]=16;
+    Assert(UnitRun.Classify(payload,calc,false)==UnitRunState.Running,"ilman kompressoria paine ratkaisee");
+    payload.Remove("p_low_barg");payload.Remove("p_high_barg");payload["electrical_current_a"]=6;
+    Assert(UnitRun.Classify(payload,calc,false)==UnitRunState.Running,"yli 5 A ilman nimellisarvoa");
+});
 Test("80 A pihtivirta lähtee 80 A:na eikä kerrottuna",()=>{
     var clamp=new Input(new Channel("t","T770","ClampCurrentAC","1",Kind.Current,80,"A"),"ElectricalCurrent",true);
     var reading=engine.Build("PC-T",new[]{clamp},null,true,"R410A",new(),time,out _,electricalMeter:"testo",electricalMeterFactor:Measurement.R1ThreePhaseFactor);
