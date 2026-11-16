@@ -1,5 +1,6 @@
 // Luotu windows/tools/generate-saturation-tables.py -skriptillä CoolPropista.
-// Älä muokkaa käsin. Höyrystyminen = kastepiste, lauhtuminen = kupla- ja kastepisteen keskiarvo.
+// Taulukoita ei muokata käsin. Höyrystyminen (tulistus) = kastepiste.
+// Lauhtuminen (alijäähdytys) = kuplapiste. Zeotroopilla (R407C) glide on useita asteita.
 namespace R1.Core;
 public static class SaturationTables {
     public static readonly string[] Missing = {"R438A", "R513B"};
@@ -16,7 +17,7 @@ public static class SaturationTables {
         double Lerp(double[] curve) => curve[index] + frac * (curve[index + 1] - curve[index]);
         var bubble = Lerp(table.Bubble);
         var dew = Lerp(table.Dew);
-        return condensing ? (bubble + dew) / 2.0 : dew;
+        return condensing ? bubble : dew;
     }
     private sealed record Curve(double[] P, double[] Bubble, double[] Dew);
     private static readonly Dictionary<string, Curve> Tables = new() {

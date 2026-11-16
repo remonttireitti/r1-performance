@@ -130,7 +130,7 @@ Test("Kylmäainekoodi normalisoidaan ja kyllästys tulee CoolPropista",()=>{
     Assert(Refrigerants.All.Length==31);
     var t=new Thermo();
     Near(SaturationTables.Celsius("R410A",10,false),7.2735,.05);
-    Near(SaturationTables.Celsius("R410A",10,true),7.220,.05);
+    Near(SaturationTables.Celsius("R410A",10,true),7.165,.05);
     Near(t.SaturationAtGauge("R410A",10-1.01325,false),7.2735,.05);
     Near(SaturationTables.Celsius("R744",40,true),5.30,.15);
     Assert(SaturationTables.Celsius("R744",80,true)==null,"R744 yli kriittisen ei lauhdu");
@@ -942,6 +942,69 @@ Test("Undercharge and overcharge are read from superheat and subcooling",()=>{
     var normal=new Reading("t","t",new(),new(){["superheat_c"]=8.0,["subcooling_c"]=5.0});
     Assert(!PerformanceAnalysis.Evaluate(normal,false,"R410A").Charge.Undercharged&&!PerformanceAnalysis.Evaluate(normal,false,"R410A").Charge.Overcharged);
 });
+Test("Ilmalauhduttimen suuri alijäähdytys ei ole varoitus",()=>{
+    var rules=new AssessmentEngine();
+    var near=new Reading("t","t",new(){["t_liquid_c"]=8.0,["cond_air_in_c"]=2.0,["electrical_power_w"]=2000.0},new(){["subcooling_c"]=18.0,["superheat_c"]=6.0,["cop"]=3.0});
+    var ok=rules.Evaluate(near,"R407C","txv",new(),Array.Empty<string>(),condSide:"air");
+    var sub=ok.Single(a=>a.Title.StartsWith("Alijäähdytys"));
+    Assert(sub.Level==AssessmentLevel.Reference,"neste lähellä ulkoilmaa ei ole vika");
+    Assert(!ok.Any(a=>a.Title=="Kylmäainetta on liikaa"),"ilmalauhdutin ei ole ylitäytetty");
+    var cold=new Reading("t","t",new(){["electrical_power_w"]=2000.0},new(){["subcooling_c"]=18.0,["superheat_c"]=6.0,["cop"]=3.0});
+    var noted=rules.Evaluate(cold,"R407C","txv",new(),Array.Empty<string>(),condSide:"air").Single(a=>a.Title.StartsWith("Alijäähdytys"));
+    Assert(noted.Level==AssessmentLevel.Note,"ilman ulkolämpötilaa korkea alijäähdytys on havainto");
+    Assert(noted.Level!=AssessmentLevel.Warning,"ei varoitusta");
+    var low=new Reading("t","t",new(){["electrical_power_w"]=2000.0},new(){["subcooling_c"]=1.2,["superheat_c"]=6.0,["cop"]=3.0});
+    var warn=rules.Evaluate(low,"R407C","txv",new(),Array.Empty<string>(),condSide:"air").Single(a=>a.Title.StartsWith("Alijäähdytys"));
+    Assert(warn.Level==AssessmentLevel.Warning,"alle 2 K voi olla vajaa täyttö");
+});
+Test("Käsin syötetty imupaine alentaa tulistuksen havainnoksi",()=>{
+    var reading=new Reading("t","t",new(){["p_low_barg"]=4,["p_high_barg"]=18,["electrical_power_w"]=80000.0},new(){["superheat_c"]=18.0,["subcooling_c"]=5.0,["cop"]=2.0});
+    var note=new AssessmentEngine().Evaluate(reading,"R407C","txv",new(),new[]{"LowPressure"}).Single(a=>a.Title.StartsWith("Tulistus"));
+    Assert(note.Level==AssessmentLevel.Note,"varoitus alenee havainnoksi");
+    Assert(note.Title.Contains("arvio – imupaine käsin"),note.Title);
+});
+Test("R407C: tulistus kastepisteestä ja alijäähdytys kuplapisteestä",()=>{
+    const double p=5.05;
+    var bubble=new Thermo().SaturationAtGauge("R407C",p-1.01325,true);
+    var dew=new Thermo().SaturationAtGauge("R407C",p-1.01325,false);
+    Assert(bubble!=null&&dew!=null,"R407C:n kyllästys");
+    Assert(dew!.Value-bubble!.Value>4,"zeotroopin glide");
+    var reading=new Thermo().Calculate("R407C",new(){["LowPressure"]=p-1.01325,["HighPressure"]=p-1.01325,["SuctionTemperature"]=dew.Value+10,["LiquidTemperature"]=bubble.Value-6},null,new(),out _);
+    Near(reading["evap_saturation_c"],dew.Value,.02);
+    Near(reading["cond_saturation_c"],bubble.Value,.02);
+    Near(reading["superheat_c"],10,.05);
+    Near(reading["subcooling_c"],6,.05);
+});
+Test("Käsinarvot lasketaan lähetettävään calculated-kenttään, eivät payloadiin",()=>{
+    var sensor=engine.Build("PC-T",new[]{new Input(new Channel("s","T115i","Temperature","1",Kind.Temperature,10,"°C"),"SuctionTemperature",true),new Input(new Channel("p","PZEM","Power","1",Kind.Power,85000,"W"),"ElectricalPower",true)},null,false,"R407C",new(),time,out _);
+    Assert(sensor.calculated["superheat_c"]==null,"ilman imupainetta ei ole tulistusta");
+    var hand=new Input(new Channel("PROJEKTI-LowPressure","Projekti","LowPressure","4",Kind.Pressure,4,"bar"),"LowPressure",true);
+    var analysis=engine.Build("PC-T",new[]{new Input(new Channel("s","T115i","Temperature","1",Kind.Temperature,10,"°C"),"SuctionTemperature",true),new Input(new Channel("p","PZEM","Power","1",Kind.Power,85000,"W"),"ElectricalPower",true),hand},null,false,"R407C",new(),time,out _);
+    Assert(analysis.calculated["superheat_c"]!=null,"käsin imupaineesta lasketaan tulistus");
+    Assert(analysis.calculated["evap_saturation_c"]!=null,"kastepiste");
+    var sent=Measurement.WithCalculatedFrom(sensor,analysis);
+    Assert(sent.payload.GetValueOrDefault("p_low_barg")==null,"käsinpainetta ei lähetetä raakamittauksena");
+    Near(sent.calculated["superheat_c"],analysis.calculated["superheat_c"]!.Value,.001);
+    Near(sent.calculated["evap_saturation_c"],analysis.calculated["evap_saturation_c"]!.Value,.001);
+});
+Test("Diagnoosi odottaa käynnistyksen jälkeen vakautta",()=>{
+    var start=new DateTimeOffset(2026,11,16,8,0,0,TimeSpan.Zero);
+    DiagnosisSettle.Point Stable(DateTimeOffset at)=>new(at,4.0,16.0,10.0,28.0);
+    var early=new List<DiagnosisSettle.Point>{Stable(start),Stable(start.AddMinutes(3))};
+    var waiting=DiagnosisSettle.Judge(early,start.AddMinutes(3),true,true,start);
+    Assert(!waiting.Ready,"kymmenen minuuttia ei ole kulunut");
+    Assert(waiting.Note!=null&&waiting.Note.Contains("noin 7 min"),waiting.Note??"");
+    var opened=DiagnosisSettle.Judge(early,start.AddMinutes(3),true,false,null);
+    Assert(opened.Ready,"jo käyvä kone ei odota kymmentä minuuttia");
+    var unsteady=new List<DiagnosisSettle.Point>{new(start,4.0,16,10,28),new(start.AddMinutes(3),4.4,16,10,28)};
+    var moving=DiagnosisSettle.Judge(unsteady,start.AddMinutes(3),true,false,null);
+    Assert(!moving.Ready,"paine vaihtelee yli 0,2 bar");
+    var longRun=new List<DiagnosisSettle.Point>();
+    for(var m=0;m<=10;m++)longRun.Add(Stable(start.AddMinutes(m)));
+    var ready=DiagnosisSettle.Judge(longRun,start.AddMinutes(10),true,true,start);
+    Assert(ready.Ready,"kymmenen minuuttia ja vakaa ikkuna");
+    Assert(DiagnosisSettle.Judge(longRun,start.AddMinutes(10),false,true,start).Note==null,"seisova kone ei näytä vakautumisohjetta");
+});
 // Alimitoitettu höyrystin: ilmahöyrystimellä ilman ja höyrystymislämpötilan
 // ero kertoo lämmönsiirron tehokkuudesta. Sama logiikka on verkkokäyttöliittymässä.
 Test("Alimitoitettu höyrystin erotetaan muista ilmapuolen vioista",()=>{
@@ -1631,7 +1694,8 @@ Test("Sääntö 3: energiatasapainon virhe estää COP:n",()=>{
     // käsinsyötetty keruuvirtaama on väärä.
     var inputs=LiquidSide("evap",25,7.0,-8.5).Concat(LiquidSide("cond",20,49.0,50.0)).Concat(new[]{MeasuredPower(4190)}).ToArray();
     var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water");
-    Assert(reading.calculated["cop"]==null,"energiatasapainon virheessä COP:ta ei lasketa");
+    Assert(reading.calculated["cop"]!=null,"epäuskottava COP näytetään");
+    Assert(reading.Assessments.Any(a=>(a.Explanation??"").Contains(CopCalculation.ImplausibleCopText)),"virtaama tai lämpötilaero huomautetaan");
     Near(reading.payload["evap_air_capacity_kw"]!.Value,23.5620,.001);
     Near(reading.payload["cond_air_capacity_kw"]!.Value,-1.3924,.001);
     var warning=reading.Assessments.Single(a=>a.Title=="Puolten energiatasapaino ei täsmää");
@@ -1640,7 +1704,7 @@ Test("Sääntö 3: energiatasapainon virhe estää COP:n",()=>{
     Assert(warning.Explanation.Contains("3,95"),"sallinta kerrotaan kW:na: "+warning.Explanation);
     Assert(warning.Explanation.Contains("4,19"),"sähköteho kerrotaan: "+warning.Explanation);
     Assert(!warning.Explanation.Contains("puolten lämpötehot eivät täsmää"),"vanha väärä viesti ei saa näkyä");
-    Assert(reading.CopBlockReason!=null,"COP:n esto kerrotaan myös lukijalle");
+    Assert(reading.CopBlockReason==null,"COP:ia ei estetä");
 });
 Test("Sääntö 3: ilman sähkötehoa energiatasapainoa ei tarkisteta",()=>{
     var condDelta=DeltaFor(waterProps,25,11.7287);
@@ -1665,13 +1729,14 @@ Test("Sääntö 3: jäähdytystilassa hyödyllinen teho on imupuoli",()=>{
     var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water");
     Assert(reading.payload["evap_air_capacity_kw"]==null,"kohinainen keruupuoli ei lasketa");
     Near(reading.payload["cond_air_capacity_kw"]!.Value,-1.393,.001);
-    Assert(reading.calculated["cop"]==null,"fyysisesti mahdotonta COP:ta ei saa näyttää");
+    Assert(reading.calculated["cop"]!=null,"epäuskottava COP näytetään");
+    Assert(reading.Assessments.Any(a=>(a.Explanation??"").Contains(CopCalculation.ImplausibleCopText)),"virtaama tai lämpötilaero huomautetaan");
     var warning=reading.Assessments.Single(a=>a.Title=="Lämmön tuotanto ei vastaa sähkötehoa");
     Assert(warning.Level==AssessmentLevel.Warning,"epäselvästä mittauksesta on kerrottava varoituksena");
     Assert(warning.Explanation.Contains("1,39"),"mitattu lämpöteho kerrotaan: "+warning.Explanation);
     Assert(warning.Explanation.Contains("4,02"),"sähköteho kerrotaan: "+warning.Explanation);
     Assert(warning.Explanation.Contains("sallinta"),"sallinta kerrotaan: "+warning.Explanation);
-    Assert(reading.CopBlockReason!=null,"COP:n esto kerrotaan myös lukijalle");
+    Assert(reading.CopBlockReason==null,"COP:ia ei estetä");
 });
 Test("Sääntö 3: vain kuuma puoli mitattavissa: vastaava lämpöteho ei estä COP:ta",()=>{
     // Vain lauhdutuspuoli mitataan: 20 l/min ja 6 kW; sähköteho 4018 W.
@@ -1695,8 +1760,10 @@ Test("Sääntö 3: väärä mittarin kerroin löytyy energiatasapainosta",()=>{
     var condDelta=DeltaFor(waterProps,25,11.7287);
     var inputs=LiquidSide("evap",8,7.0,-8.5).Concat(LiquidSide("cond",25,30.0,30.0+condDelta)).Concat(new[]{MeasuredPower(4190)}).ToArray();
     var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,evapMedium:"brine",condMedium:"water",electricalMeterFactor:2);
-    Assert(reading.calculated["cop"]==null,"väärällä kertoimella COP:ta ei näytetä");
+    Assert(reading.calculated["cop"]!=null,"väärä kerroin ei piilota COP:ia");
+    Near(reading.calculated["cop"]!.Value,1.3996,.02);
     Assert(reading.Assessments.Any(a=>a.Title=="Puolten energiatasapaino ei täsmää"),"väärä kerroin kerrotaan varoituksena");
+    Assert(reading.Assessments.Any(a=>(a.Explanation??"").Contains(CopCalculation.ImplausibleCopText)),"epäuskottavuus huomautetaan");
 });
 Test("Sääntö 5: sähkömittarin kerroin skaalaa laskennan, ei lähetettävää dataa",()=>{
     // Vain hyödyllinen puoli mitataan, joten energiatasapainon tarkistusta ei

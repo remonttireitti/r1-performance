@@ -72,7 +72,7 @@ public sealed class Thermo {
     }
     public double? SaturationAtGauge(string fluid,double gauge,bool bubble) {
         var code=Refrigerants.Normalize(fluid);
-        // bubble=true on lauhtuminen (kupla- ja kastepisteen keskiarvo).
+        // bubble=true on lauhtumisen kuplapiste, false höyrystymisen kastepiste.
         if(Refrigerants.IsKnown(code)) return SaturationTables.Has(code)?SaturationTables.Celsius(code,gauge+1.01325,bubble):null;
         if(!tables.RootElement.GetProperty("fluids").TryGetProperty(fluid,out var t))return null;var ps=t.GetProperty("pBarAbs").EnumerateArray().Select(x=>x.GetDouble()).ToArray();var p=gauge+1.01325;if(p<ps[0] || p>ps[^1])return null;var at=(p-ps[0])/(ps[1]-ps[0]);var index=Math.Min((int)at,ps.Length-2);var curve=t.GetProperty(bubble?"bubbleC":"dewC");return curve[index].GetDouble()+(at-index)*(curve[index+1].GetDouble()-curve[index].GetDouble());
     }
@@ -186,7 +186,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.58";
+    public const string AppVersion="1.0.59";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -564,6 +564,17 @@ public sealed class Measurement {
     /// molemmissa päissä.
     /// </summary>
     public const int MaxPayloadFields=128;
+    /// <summary>
+    /// Kopioi käsinarvoja käyttävän laskennan lähetettävään näytteeseen.
+    ///
+    /// Payload pysyy raakana mittauksena: käsin syötetty paine tai virtaama
+    /// ei siirry siihen. Lasketut kentät (tulistus, COP, massavirta) tulevat
+    /// analyysistä, jossa käsinarvot on jo otettu mukaan.
+    /// </summary>
+    public static Reading WithCalculatedFrom(Reading upload,Reading analysis) {
+        foreach(var pair in analysis.calculated)upload.calculated[pair.Key]=pair.Value;
+        return upload with {Assessments=analysis.Assessments,CopIsEstimate=analysis.CopIsEstimate,CopBlockReason=analysis.CopBlockReason};
+    }
     public static void Sanitize(Dictionary<string,double?> values) {
         if(values.Count>MaxPayloadFields) throw new InvalidOperationException("Mittauspaketissa on yli "+MaxPayloadFields+" kenttää.");
         foreach(var k in values.Keys.ToArray()) if(values[k] is {} v && (!double.IsFinite(v) || Math.Abs(v)>1_000_000)) values[k]=null;

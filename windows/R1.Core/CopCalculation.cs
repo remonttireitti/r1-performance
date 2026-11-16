@@ -109,6 +109,12 @@ public static class CopCalculation {
     public const double MinDeltaK=0.5;
     /// <summary>Pienin sähköteho, jonka ylittäessä COP lasketaan (W).</summary>
     public const double MinElectricalW=50;
+    /// <summary>Tätä pienempi COP on epäuskottava, mutta se näytetään silti.</summary>
+    public const double ImplausibleCopBelow=0.8;
+    /// <summary>Tätä suurempi COP on epäuskottava, mutta se näytetään silti.</summary>
+    public const double ImplausibleCopAbove=12;
+    /// <summary>Huomautus, kun luku ei vastaa sähkötehoa.</summary>
+    public const string ImplausibleCopText="virtaama tai lämpötilaero todennäköisesti väärä";
     /// <summary>Virtaaman osuus toleranssissa (%).</summary>
     public const double ToleranceFlowPct=2;
     /// <summary>Suurin sallittu poikkeama (%).</summary>
@@ -252,11 +258,9 @@ public static class CopCalculation {
                     observations.Add(new(AssessmentLevel.Warning,"Lämmön tuotanto ei vastaa sähkötehoa",
                         "Energiatasapaino ei täsmää: vain "+sideName+" lämpöteho "+F2(measured)+" kW on mitattavissa, mutta sähköteho on "
                         +F2(electricalKw)+" kW. Kuuma puoli ei voi tuottaa vähemmän lämpöä kuin kuluttaa sähköä (Q = W + Q_kylmä), joten ero "
-                        +F2(Math.Max(0,missing))+" kW on sallintaa "+F2(singleTolerance.Value)+" kW suurempi. Siksi COP:ta ei lasketa."
+                        +F2(Math.Max(0,missing))+" kW on sallintaa "+F2(singleTolerance.Value)+" kW suurempi. "+ImplausibleCopText
                         +ActionSingle,
                         "measurement","Viitearvot: kuuman puolen lämpöteho saa olla vähintään sähkötehon suuruinen (sallintana puolen ja sähkötehon mittausepävarmuus)."));
-                    block="Lämmön tuotanto ei vastaa sähkötehoa.";
-                    cop=null;
                 } else {
                     observations.Add(new(AssessmentLevel.Note,"Lämmön tuotanto vastaa sähkötehoa",
                         "Energiatasapaino täsmää: mitattu "+sideName+" lämpöteho "+F2(measured)+" kW on vähintään sähkötehon "
@@ -281,10 +285,8 @@ public static class CopCalculation {
                 var text="Energiatasapaino ei täsmää: höyrystinpuoli "+F2(Math.Abs(evapKw??0))+" kW ja lauhduttimen puoli "+F2(Math.Abs(condKw??0))
                     +" kW, sähköteho "+F2(exp)+" kW. Tehojen erotus on "+F2(dev)+" kW, mutta erotuksen pitää olla sähkötehon suuruinen: virhe "
                     +F2(err)+" kW, sallinta "+F2(allow)+" kW.";
-                observations.Add(new(AssessmentLevel.Warning,"Puolten energiatasapaino ei täsmää",text+ActionBalance,
+                observations.Add(new(AssessmentLevel.Warning,"Puolten energiatasapaino ei täsmää",text+" "+ImplausibleCopText+ActionBalance,
                     "measurement","Viitearvot: virhe saa olla enintään "+F2(allow)+" kW (liuospuolten ja sähkötehon mittausepävarmuus)."));
-                block="Energiatasapaino ei täsmää (virhe "+F2(err)+" kW, sallinta "+F2(allow)+" kW).";
-                cop=null;
             } else {
                 observations.Add(new(AssessmentLevel.Note,"Puolten energiatasapaino täsmää",
                     "Energiatasapaino täsmää: höyrystinpuoli "+F2(Math.Abs(evapKw??0))+" kW ja lauhduttimen puoli "+F2(Math.Abs(condKw??0))
@@ -305,6 +307,12 @@ public static class CopCalculation {
             observations.Add(new(AssessmentLevel.Note,"Laskennan peruste",
                 "Peruste: "+flowText+" ("+sideName+"), "+electricalText+". COP ("+F2(value)+") on arvio."));
         }
+        // Epäuskottava COP näytetään silti. Koneen seisonta (alle 0,5 K tai
+        // alle 50 W) jättää cop-arvon tyhjäksi, eikä tätä huomautusta tule.
+        if(cop is {} shown&&(shown<ImplausibleCopBelow||shown>ImplausibleCopAbove)
+            &&!observations.Any(a=>(a.Explanation??"").Contains(ImplausibleCopText,StringComparison.Ordinal)))
+            observations.Add(new(AssessmentLevel.Warning,"COP on epäuskottava",
+                "Vesipuolen teho "+F2(useful??0)+" kW ja sähköteho "+F2((electrical??0)/1000)+" kW antavat COP:n "+F2(shown)+". "+ImplausibleCopText));
         return new(evapKw,condKw,useful,cop,mode,difference,expected,error,tolerance,balanced,singleMeasured,singleTolerance,singleBalanced,isEstimate,block,observations);
     }
 

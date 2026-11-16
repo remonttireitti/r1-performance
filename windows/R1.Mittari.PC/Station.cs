@@ -333,6 +333,11 @@ public sealed class Station : Notify, IDisposable {
     private readonly List<PendingSample> pending;
     public Reading? Current {get;private set;}
     private Reading? analysisReading;public Reading? DisplayReading=>analysisReading??Current;private readonly AssessmentEngine assessmentEngine=new();
+    /// <summary>Käynnissä olon näytteet diagnoosin vakautumista varten.</summary>
+    private readonly List<DiagnosisSettle.Point> settlePoints=new();
+    private bool settleSeen,settleWasRunning,settleRequireRun;
+    private DateTimeOffset? settleRunStarted;
+    private DiagnosisSettle.Verdict settle;
     public ObservableCollection<ManualInput> ManualInputs {get;}=new();
     /// <summary>Roolit, joita käyttäjä on muokannut eikä niitä saa korvata projektin päivityksellä.</summary>
     private readonly HashSet<string> manualDirty=new();
@@ -393,6 +398,10 @@ public sealed class Station : Notify, IDisposable {
                 if(!items.Any(a=>a.Title==local.Title))items.Add(local);
             if(serverAssessments.Count==0)items.Insert(0,new(AssessmentLevel.Limitation,"Analyysi ei ole palvelimelta",(assessmentError!=""?assessmentError:"Palvelinta ei ole tavoitettu")+". Alla on mittausaseman oma pikakartoitus, ei täydellinen analyysi."));
             items.AddRange(DataQualityAssessments);
+            if(settle.Note is {} waiting) {
+                items.RemoveAll(DiagnosisSettle.IsHeldBack);
+                items.Insert(0,new(AssessmentLevel.Note,"Kone käynnistyi",waiting));
+            }
             return items.OrderByDescending(a=>a.Level).ToArray();
         }
     }
@@ -678,7 +687,16 @@ public sealed class Station : Notify, IDisposable {
             if(value==null) return Format(null);
             // Arviosta kerrotaan näkyvästi: käsinsyötetty virtaama tai
             // arvioitu/skaalattu sähköteho tekee COP:sta arvion.
-            return Format(value)+(DisplayReading?.CopIsEstimate==true?" (arvio)":"");
+            var hand=ManualRoles.Length>0;
+            return Format(value)+(hand?" (käsin)":DisplayReading?.CopIsEstimate==true?" (arvio)":"");
+        }
+    }
+    public string CompressorCop{
+        get {
+            var value=DisplayReading?.calculated.GetValueOrDefault("compressor_cop");
+            if(value==null)return Format(null);
+            var hand=ManualRoles.Any(r=>r is "LowPressure" or "HighPressure" or "SuctionTemperature" or "DischargeTemperature" or "LiquidTemperature" or "ElectricalPower");
+            return Format(value)+(hand?" (käsin)":"");
         }
     }
     public Dictionary<string,double?> LiveRoles=>Rows.Where(r=>r.Role!="None" && IsRoleRelevant(r.Role) && r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>new KeyValuePair<string,double?>(r.Role,r.Channel.Value)).Concat(projectInputs.Select(i=>new KeyValuePair<string,double?>(i.Role,i.Channel.Value))).Concat(ActiveManualInputs.Select(m=>new KeyValuePair<string,double?>(m.Role.Id,m.Value))).GroupBy(r=>r.Key).ToDictionary(g=>g.Key,g=>g.Last().Value);
@@ -688,7 +706,7 @@ public sealed class Station : Notify, IDisposable {
     public sealed record ResultLine(string Label,string Value);
     public IEnumerable<ResultLine> ResultLines {
         get {
-            if(ElectricalEnabled){yield return new("Sähköteho",Watts+" kW");yield return new("COP",Cop);}
+            if(ElectricalEnabled){yield return new("Sähköteho",Watts+" kW");yield return new("COP",Cop);yield return new("Kompressorin COP",CompressorCop);}
             foreach(var metric in new[]{("Tulistus","superheat_c","K"),("Alijäähdytys","subcooling_c","K"),("Höyrystyminen","evap_saturation_c","°C"),("Lauhtuminen","cond_saturation_c","°C"),("Massavirta","mass_flow_kg_s","kg/s"),("Kylmäteho","cooling_capacity_kw","kW")})yield return new(metric.Item1,Format(DisplayReading?.calculated.GetValueOrDefault(metric.Item2),metric.Item2=="mass_flow_kg_s"?"0.0000":"0.00")+" "+metric.Item3);
             // Mittauksen luotettavuus: lähestymislämpötila, energiatasapainon
             // ristiintarkistus ja kylmäaineen määrän tila.
@@ -893,6 +911,30 @@ public sealed class Station : Notify, IDisposable {
     /// Yksittäinen virhe ei saa kaatautta sovellusta. Poikkeus näytetään
     /// käyttöliittymässä ja seuraava kierros jatkuu normaalisti.
     /// </summary>
+    /// <summary>
+    /// Seuraa käynnistystä ja arvojen vakautta.
+    ///
+    /// Ensimmäinen näyte, joka on jo käynnissä, ei käynnistä kymmenen
+    /// minuutin odotusta. Seisonta-käynti-siirtymä käynnistää sen.
+    /// </summary>
+    private void ObserveSettle(DateTimeOffset now) {
+        var reading=DisplayReading;
+        var suctionMeasured=reading!=null&&!ManualRoles.Contains("LowPressure");
+        var compressor=EffectiveCompressor;
+        var run=reading==null?UnitRunState.Unknown:UnitRun.Classify(reading.payload,reading.calculated,SelectedProjectConfiguration?.PumpDown??false,measuredSuction:suctionMeasured,ratedCurrentA:compressor.RatedCurrentA,ratedPowerW:compressor.NominalPowerW());
+        var running=run==UnitRunState.Running;
+        if(!settleSeen)settleSeen=true;
+        else if(running&&!settleWasRunning){settleRequireRun=true;settleRunStarted=now;settlePoints.Clear();}
+        else if(!running){settleRequireRun=false;settleRunStarted=null;settlePoints.Clear();}
+        settleWasRunning=running;
+        if(running&&reading!=null) {
+            var payload=reading.payload;
+            settlePoints.Add(new(now,payload.GetValueOrDefault("p_low_barg"),payload.GetValueOrDefault("p_high_barg"),payload.GetValueOrDefault("t_suction_c"),payload.GetValueOrDefault("t_liquid_c")));
+            var keep=now-DiagnosisSettle.MinimumRun-DiagnosisSettle.StableWindow;
+            settlePoints.RemoveAll(p=>p.At<keep);
+        }
+        settle=DiagnosisSettle.Judge(settlePoints,now,running,settleRequireRun,settleRunStarted);
+    }
     private async Task Tick() {
         try {await TickCore();}
         catch(Exception e) {Message="Mittaus päivittyi virheeseen: "+e.Message;try{Refresh();}catch{}}
@@ -916,6 +958,11 @@ public sealed class Station : Notify, IDisposable {
         var projectManual=ProjectManualInputs(now);projectInputs=projectManual;
         if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)).Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&MeterFresh&&(!HasProject||SupplyPhase!=null)?EffectivePower:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor);
         if(manualCalculated.Length>0)ManualCalculated.Apply(analysisReading,manualCalculated.ToDictionary(m=>m.Key,m=>m.Value));
+        // Lähetettävä näyte ei saa käsinarvoja payloadiin, mutta lasketut
+        // kentät tulevat samasta analyysistä. Muuten pilvi näkee tulistuksen
+        // ja COP:n tyhjinä, vaikka kaavio laskee ne.
+        if(!ReferenceEquals(analysisReading,Current))Current=Measurement.WithCalculatedFrom(Current,analysisReading);
+        ObserveSettle(now);
         if(HasProject&&string.IsNullOrEmpty(EffectiveElectricalMeter))Measurement.HideElectricalCard(Current.payload);
         else Current.payload["_status_electrical_enabled"]=ElectricalEnabled?1:0;
         Hint=partial;Refresh();
