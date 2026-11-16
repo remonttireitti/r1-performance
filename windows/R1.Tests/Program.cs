@@ -54,12 +54,13 @@ var power=PowerData.Parse("{\"tp\":3,\"p1\":1,\"p2\":1,\"p3\":1,\"u1\":230}");
 Test("1 phase / 3 phase",()=>{Near(power.EffectiveKw(true),3);Near(power.EffectiveKw(false),1);});
 Test("Clamp power stays one phase and is not multiplied",()=>{
     var line=new Dictionary<string,double?> {["ElectricalCurrent"]=6.1,["ElectricalVoltage"]=400};
-    Near(Measurement.TestoPowerKw(line,null,true),2.074,.001);
     Near(Measurement.TestoPowerKw(line,null,false),2.074,.001);
+    // 3-vaiheen arvio on √3·400·I·cosφ kerran. Jännitettä ei kerrota uudelleen.
+    Near(Measurement.TestoPowerKw(line,null,true),Measurement.ThreePhaseEstimateW(6.1,Measurement.R1PowerFactorDefault)/1000,.001);
     var phase=new Dictionary<string,double?> {["ElectricalCurrent"]=6.1,["ElectricalVoltage"]=230};
-    Near(Measurement.TestoPowerKw(phase,null,true),1.19255,.001);
+    Near(Measurement.TestoPowerKw(phase,null,true),Measurement.ThreePhaseEstimateW(6.1,Measurement.R1PowerFactorDefault)/1000,.001);
     var measured=new Dictionary<string,double?> {["ElectricalPower"]=1000};
-    Near(Measurement.TestoPowerKw(measured,null,true),1);
+    Near(Measurement.TestoPowerKw(measured,null,true),3);
     Near(Measurement.TestoPowerKw(measured,null,false),1);
 });
 var engine=new Measurement();
@@ -69,6 +70,16 @@ Test("Testo-mittari lähettää virran ja 3-vaiheen arvion",()=>{
     Near(reading.payload["electrical_current_a"],4.2);
     Near(reading.payload["_status_electrical_connected"],1);
     Near(reading.payload["_status_electrical_phase_estimate"],1);
+});
+Test("80 A pihtivirta lähtee 80 A:na eikä kerrottuna",()=>{
+    var clamp=new Input(new Channel("t","T770","ClampCurrentAC","1",Kind.Current,80,"A"),"ElectricalCurrent",true);
+    var reading=engine.Build("PC-T",new[]{clamp},null,true,"R410A",new(),time,out _,electricalMeter:"testo",electricalMeterFactor:Measurement.R1ThreePhaseFactor);
+    Near(reading.payload["electrical_current_a"],80);
+    var expectedW=Measurement.ThreePhaseEstimateW(80,Measurement.R1PowerFactorDefault);
+    Near(reading.payload["electrical_power_w"],expectedW,.05);
+    Near(reading.payload["_status_electrical_phase_estimate"],1);
+    Assert(Math.Abs(reading.payload["electrical_current_a"]!.Value-80*Measurement.R1ThreePhaseFactor)>1,"virtaa ei kerrota √3:lla");
+    Near(Measurement.ThreePhaseEstimateW(80,1),3*230*80,80*3);
 });
 var input=data.Channels.Select(c=>new Input(c,c.DefaultRole,true)).ToArray();
 var partial=engine.Build("PC-TEST",input,power,true,"R410A",new(),time,out var hint);
@@ -303,7 +314,7 @@ Test("Käsilaskettu arvo ohittaa lasketun arvon analyysissa eikä lähde lähete
 Test("Teston yhden vaiheen mittaus pysyy vaiheen watteina myös 3-vaiheessa",()=>{
     var values=new Dictionary<string,double?>{["ElectricalPower"]=2500.0};
     Near(Measurement.TestoPowerKw(values,null,false)!.Value,2.5);
-    Near(Measurement.TestoPowerKw(values,null,true)!.Value,2.5);
+    Near(Measurement.TestoPowerKw(values,null,true)!.Value,7.5);
     // Ilman omaa tehokanavaa teho lasketaan vaiheen arvoista: P = U * I * cos fi.
     var current=new Dictionary<string,double?>{["ElectricalCurrent"]=10.0,["ElectricalVoltage"]=230.0,["ElectricalPowerFactor"]=0.9};
     Near(Measurement.TestoPowerKw(current,null,false)!.Value,2.07);
@@ -315,9 +326,9 @@ Test("Teston yhden vaiheen mittaus pysyy vaiheen watteina myös 3-vaiheessa",()=
 Test("Projektin sähkömittari määrää tehon lähteen ja arvio-lipun",()=>{
     var pzem=PowerData.Parse("{\"tp\":3,\"u1\":230,\"pf1\":0.9}");
     var testo=new Input(new Channel("t","T770","Power","1",Kind.Power,2500,"W"),"ElectricalPower",true);
-    // Testo mittaa yhden vaiheen: tehoa ei kerrota, arvio-lippu kertoo sen webille.
+    // Testo mittaa yhden vaiheen: ilman virtaa teho arvioidaan kolminkertaisena, kerran.
     var withTesto=engine.Build("PC-T",new[]{testo},pzem,true,"R410A",new(),time,out _,electricalMeter:"testo");
-    Near(withTesto.payload["electrical_power_w"],2500);
+    Near(withTesto.payload["electrical_power_w"],7500);
     Near(withTesto.payload["_status_electrical_phase_estimate"],1);
     Assert(!withTesto.payload.ContainsKey("electrical_total_current_a"),"pihti ei lähetä kokonaisvirtaa");
     // ESP32 mittaa kaikki vaiheet: tulos on tarkka eikä arvio-lippua laiteta.
