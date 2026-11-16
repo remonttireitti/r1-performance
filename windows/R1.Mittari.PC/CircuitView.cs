@@ -58,7 +58,7 @@ public sealed class CircuitView : FrameworkElement {
     private double? Role(string role)=>LiveRoles?.GetValueOrDefault(role);
     public static readonly DependencyProperty ManualRolesProperty=DependencyProperty.Register(nameof(ManualRoles),typeof(string[]),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
     public string[]? ManualRoles {get=>(string[]?)GetValue(ManualRolesProperty);set=>SetValue(ManualRolesProperty,value);}
-    private string SourceLabel(string label,string role)=>ManualRoles?.Contains(role)==true?label+" *":label;
+    private string SourceLabel(string label,string role)=>ManualRoles?.Contains(role)==true?label+" · KÄSIN":label;
     private static Brush B(string s)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString(s));
     /// <summary>
     /// Kaavion tumma teema (SCADA-tyylinen).
@@ -286,7 +286,7 @@ public sealed class CircuitView : FrameworkElement {
         var footerTop=scene.BaseHeight-78;
         var extras=new List<string>();foreach(var pair in new[]{("Humidity","Kosteus","%"),("DewPoint","Kastepiste","°C"),("CoilTemperature","Kenno CH4","°C")})if(Role(pair.Item1) is {} extraValue)extras.Add(pair.Item2+" "+F(extraValue)+" "+pair.Item3);if(extras.Count>0)Text(dc,string.Join("     ·     ",extras),layout.Width/2,footerTop+18,11,Muted);
         // Vihje: kaikki puuttuvat arvot voi täydentää käsin.
-        Text(dc,"Puuttuvat arvot (ei mitattu) voi syöttää käsin: MITTAUS → Käsinarvot"+(ManualRoles?.Length>0?"   ·   käsinarvot merkitty *":""),layout.Width/2,footerTop+40,10,Muted);
+        Text(dc,"Puuttuvat arvot (ei mitattu) voi syöttää käsin: MITTAUS → Käsinarvot"+(ManualRoles?.Length>0?"   ·   KÄSIN = projektin käsinarvo":""),layout.Width/2,footerTop+40,10,Muted);
         // Väriselite: putkien väri kertoo, mitä putkessa kulkee. Selite on
         // vasemmalla ja kylmäaineen nimi oikealla, kuten webissä. Vesipuolen
         // värit näytetään vain, kun kaaviossa on lämmitys- tai kerupiiri.
@@ -302,7 +302,7 @@ public sealed class CircuitView : FrameworkElement {
             }
         }
         TextAt(dc,"Asteikon sisälukemat ovat kyllästyslämpöjä, "+Fluid,scene.MaxX-28,legendY,8.5,Muted,"end");
-        Text(dc,Fluid+" · bar(g) / °C"+(ManualRoles?.Length>0?" · * käsinarvo":""),layout.Width/2,21,11,Muted,false,true);dc.Pop();dc.Pop();
+        Text(dc,Fluid+" · bar(g) / °C"+(ManualRoles?.Length>0?" · KÄSIN":""),layout.Width/2,21,11,Muted,false,true);dc.Pop();dc.Pop();
     }
     /// <summary>
     /// Putken virtaussuunnan nuoli.
@@ -342,7 +342,8 @@ public sealed class CircuitView : FrameworkElement {
         if(instrument.Kind=="pressure") {
             // Painemittarit piirtyvät omana vyöhykkeenään kaavion yläosassa.
             var low=instrument.MetricKey=="p_low_barg";
-            Gauge(dc,instrument.X,instrument.Y,low?"IMUPAINE":"KORKEAPAINE",value,!low);
+            var pressureRole=low?"LowPressure":"HighPressure";
+            Gauge(dc,instrument.X,instrument.Y,(low?"IMUPAINE":"KORKEAPAINE")+(ManualRoles?.Contains(pressureRole)==true?" · KÄSIN":""),value,!low);
             return;
         }
         var slot=Project?.Setup.Slots.FirstOrDefault(s=>s.Key==instrument.MetricKey);
@@ -422,8 +423,9 @@ public sealed class CircuitView : FrameworkElement {
         }
         Text(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x,topY+178,9.5,Muted);
         Text(dc,coil==null?"ei mitattu":F(coil)+" °C",x,topY+195,coil==null?10:14,coil==null?Faint:Ink,true);
+        var flowRole=air?(side=="evap"?"AirVolumeFlow":"CondAirVolumeFlow"):(side=="evap"?"WaterFlow":"CondWaterFlow");
         var flow=air?V(side=="evap"?"evap_airflow_m3h":"cond_airflow_m3h"):Role(side=="evap"?"WaterFlow":"CondWaterFlow");
-        Text(dc,air?"ILMAMÄÄRÄ":"VIRTAAMA",x,topY+224,8.5,Muted,false,true);
+        Text(dc,SourceLabel(air?"ILMAMÄÄRÄ":"VIRTAAMA",flowRole),x,topY+224,8.5,Muted,false,true);
         Text(dc,flow==null?"ei mitattu":F(flow,air?0:1)+" "+(air?"m³/h":"l/min"),x,topY+240,flow==null?10:12,flow==null?Faint:Ink,true);
     }
     /// <summary>

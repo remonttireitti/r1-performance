@@ -21,8 +21,8 @@ public sealed class Station : Notify, IDisposable {
         // siirry toiseen projektiin kesken tallennusjaksoa.
         if(recordingActive){Message="Lopeta tallennus ennen projektin vaihtamista.";Refresh();return;}
         if(!Set(ref chosenMeasurement,value))return;
-        if(value!=null){SelectedProjectConfiguration=null;measurementSelection.ProjectId=value.Id;_ = LoadProjectConfiguration(value.Id);_ = RefreshRecordingState();}
-        else{SelectedProjectConfiguration=null;RecordingActive=false;recordingSessionId=null;cloudSessionOpen=false;Refresh();}
+        if(value!=null){SelectedProjectConfiguration=null;measurementSelection.ProjectId=value.Id;ApplyStoredManuals();_ = LoadProjectConfiguration(value.Id);_ = RefreshRecordingState();}
+        else{SelectedProjectConfiguration=null;ApplyStoredManuals();RecordingActive=false;recordingSessionId=null;cloudSessionOpen=false;Refresh();}
     }}
     /// <summary>
     /// Voiiko mittausprojektiin vaihtaa.
@@ -334,6 +334,10 @@ public sealed class Station : Notify, IDisposable {
     public Reading? Current {get;private set;}
     private Reading? analysisReading;public Reading? DisplayReading=>analysisReading??Current;private readonly AssessmentEngine assessmentEngine=new();
     public ObservableCollection<ManualInput> ManualInputs {get;}=new();
+    /// <summary>Roolit, joita käyttäjä on muokannut eikä niitä saa korvata projektin päivityksellä.</summary>
+    private readonly HashSet<string> manualDirty=new();
+    private int manualSaveGeneration;
+    private string? manualProjectId;
     public ObservableCollection<ManualCalculatedInput> ManualCalculatedInputs {get;}=new();
     /// <summary>
     /// Käsinarvot, jotka ovat mukana analyysissä.
@@ -703,7 +707,7 @@ public sealed class Station : Notify, IDisposable {
     public Station(bool readOnlyDiagnostics=false) {
         diagnostics=readOnlyDiagnostics;
         Settings=Store.LoadSettings();Settings.SampleIntervalSeconds=Math.Clamp(Settings.SampleIntervalSeconds,.5,60);secrets=Store.LoadSecrets();pairedKeyAtStartup=secrets.DeviceKey;if(secrets.DeviceOwnerUserId=="" && secrets.UserId!="")secrets.DeviceOwnerUserId=secrets.UserId;intervalInput=new IntervalInput(Settings.SampleIntervalSeconds);measurementProvider=new UserOpenMeasurementProvider(cloud,()=>AccessToken());pending=Store.LoadQueue();HardwareId=Store.HardwareId;var crash=CrashRecovery.Read(Store.Root);if(crash.HasValue){CrashNotice="Edellinen käynnistys päättyi virheeseen"+(crash.Value.At is {} crashAt?" ("+crashAt.ToLocalTime().ToString("d.M.yyyy HH:mm")+")":"")+"."+(crash.Value.Message is {} crashMessage&&crashMessage!=""?" "+crashMessage:"")+" Mittaus jatkettiin automaattisesti.";CrashRecovery.Clear(Store.Root);}
-        foreach(var role in Roles.All.Where(r=>r.Id!="None"))ManualInputs.Add(new ManualInput(role,Refresh));
+        foreach(var role in Roles.All.Where(r=>r.Id!="None")){var id=role.Id;ManualInputs.Add(new ManualInput(role,()=>OnManualEdited(id)));}
         foreach(var value in ManualCalculated.All)ManualCalculatedInputs.Add(new ManualCalculatedInput(value,Refresh));
         activeHost=Settings.Host; roleStore=new LocalProbeRoleStore(Path.Combine(Store.Root,"probe-roles.json"));slotStore=new SlotStore(Path.Combine(Store.Root,"probe-slots.json"));measurementSelection=new LocalMeasurementSelectionStore(Path.Combine(Store.Root,"measurement-selection.json"));
         Subnets=TestoClient.LocalPrefixes();subnet=Subnets.FirstOrDefault(p=>Settings.Host.StartsWith(p+"."))??Subnets.FirstOrDefault()??"192.168.50";
@@ -1138,7 +1142,7 @@ public sealed class Station : Notify, IDisposable {
         await sessionGate.WaitAsync(life.Token);
         try {
             secrets.AccessToken="";secrets.RefreshToken="";secrets.UserId="";secrets.Email="";secrets.ExpiresAt=default;secrets.UserRemoved=true;Store.SaveSecrets(secrets);
-            Projects.Clear();Devices.Clear();OpenMeasurements.Clear();chosenMeasurement=null;SelectedProjectConfiguration=null;sessionError="";CloudStatus="Käyttäjä poistettu · pilvilähetys tauolla";CloudDetail="PC:n paritus ja paikalliset mittaukset säilyivät. Kirjaudu jatkaaksesi pilvilähetystä.";
+            Projects.Clear();Devices.Clear();OpenMeasurements.Clear();chosenMeasurement=null;SelectedProjectConfiguration=null;ApplyStoredManuals();sessionError="";CloudStatus="Käyttäjä poistettu · pilvilähetys tauolla";CloudDetail="PC:n paritus ja paikalliset mittaukset säilyivät. Kirjaudu jatkaaksesi pilvilähetystä.";
         }finally{sessionGate.Release();suspended=wasSuspended;Refresh();}
     }
     // Projektitunnus lähetetään ingest-pyynnön mukana (project_id). Palvelin
@@ -1207,7 +1211,7 @@ public sealed class Station : Notify, IDisposable {
             if(current!=null&&current.CompressorModelId==configuration.CompressorModelId) {
                 var compressor=current.Compressor;compressor.Refrigerant=configuration.Fluid;configuration.Compressor=compressor;
             } else await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;lastProjectSync=DateTimeOffset.UtcNow;projectError="";SyncSlotRows();Refresh();
+            SelectedProjectConfiguration=configuration;ApplyStoredManuals();lastProjectSync=DateTimeOffset.UtcNow;projectError="";SyncSlotRows();Refresh();
         } catch(Exception e) {
             // Verkkohäiriö ei pysäytä mittausta: vanhat asetukset pysyvät voimassa.
             projectError=e.Message;
@@ -1245,6 +1249,72 @@ public sealed class Station : Notify, IDisposable {
         refrigerantChoice=configuration.Fluid;
         meterDraftDirty=false;meterDraftProjectId=configuration.Id;
         Changed(nameof(ElectricalMeterChoice));Changed(nameof(ShellyHostDraft));Changed(nameof(ShellyHostEditorVisible));Changed(nameof(RefrigerantChoice));
+    }
+    /// <summary>Käyttäjän muokkaus tallennetaan projektiin, samaan kenttään kuin webissä.</summary>
+    private void OnManualEdited(string roleId) {
+        manualDirty.Add(roleId);
+        Refresh();
+        _=SaveManualPointsSoon();
+    }
+    private async Task SaveManualPointsSoon() {
+        var generation=++manualSaveGeneration;
+        try{await Task.Delay(400);}catch{return;}
+        if(generation!=manualSaveGeneration)return;
+        await SaveManualPoints();
+    }
+    /// <summary>
+    /// Täyttää käsinkentät projektin manual_points- ja virtaamasarakkeista.
+    ///
+    /// Käyttäjän kesken olevaa muokkausta ei korvata. Projektin vaihtuessa
+    /// vanhan projektin muokkaukset eivät siirry uuteen.
+    /// </summary>
+    private void ApplyStoredManuals() {
+        var id=SelectedProjectConfiguration?.Id;
+        if(id!=manualProjectId){manualDirty.Clear();manualSaveGeneration++;manualProjectId=id;}
+        var points=SelectedProjectConfiguration?.ManualPoints;
+        foreach(var entry in ManualInputs) {
+            if(manualDirty.Contains(entry.Role.Id))continue;
+            if(points!=null&&Measurement.Fields.TryGetValue(entry.Role.Id,out var key)&&points.TryGetValue(key,out var value))entry.LoadStored(value);
+            else entry.LoadStored(null);
+        }
+    }
+    /// <summary>
+    /// Kirjoittaa käsinarvot projektiin samalla tavalla kuin sähkömittarin.
+    ///
+    /// Pisteet menevät manual_points-objektiin payload-avaimilla.
+    /// Höyrystimen ja lauhduttimen virtaama kirjoitetaan myös
+    /// evap_flow_l_min- ja cond_flow_l_min-sarakkeisiin. Mittausta ei
+    /// korvata: lähetettävä näyte pysyy ilman käsinarvoa.
+    /// </summary>
+    public async Task SaveManualPoints() {
+        var project=SelectedProjectConfiguration;
+        var id=ChosenMeasurement?.Id;
+        if(project==null||id==null||diagnostics||manualDirty.Count==0)return;
+        var edits=ManualInputs.Where(m=>manualDirty.Contains(m.Role.Id)&&m.Error=="").Select(m=>(m.Role.Id,m.Value)).ToList();
+        if(edits.Count==0)return;
+        var patch=ProjectManual.Build(project.ManualPoints,edits);
+        var saved=edits.Select(e=>e.Id).ToHashSet();
+        var body=new Dictionary<string,object?>{["manual_points"]=patch.Points,["updated_at"]=DateTimeOffset.UtcNow.ToString("o")};
+        if(patch.WriteEvapFlow)body[ProjectManual.EvapFlowColumn]=patch.EvapFlowLMin;
+        if(patch.WriteCondFlow)body[ProjectManual.CondFlowColumn]=patch.CondFlowLMin;
+        try {
+            var token=await AccessToken();
+            if(ChosenMeasurement?.Id!=id)return;
+            await cloud.Request(HttpMethod.Patch,"/rest/v1/r1_projects?id=eq."+Uri.EscapeDataString(id),body,token,ct:life.Token);
+            if(ChosenMeasurement?.Id!=id||!ReferenceEquals(SelectedProjectConfiguration,project))return;
+            project.ManualPoints=patch.Points;
+            foreach(var role in saved) {
+                var entry=ManualInputs.First(m=>m.Role.Id==role);
+                if(!manualDirty.Contains(role)||entry.Error!="")continue;
+                var key=Measurement.Fields[role];
+                var stored=patch.Points.TryGetValue(key,out var point)?point:(double?)null;
+                var current=entry.Value;
+                var flow=role is "WaterFlow" or "CondWaterFlow";
+                if(current==stored||(flow&&current is not >0&&stored==null))manualDirty.Remove(role);
+            }
+            Message="Käsinarvot tallennettu projektiin.";
+            Refresh();
+        }catch(Exception e){Message="Käsinarvojen tallennus epäonnistui: "+e.Message;Refresh();}
     }
     /// <summary>Kirjoittaa mittarin ja Shellyn osoitteen projektiin. Syöttövaihetta ei muuteta.</summary>
     public async Task SaveElectricalMeter() {
@@ -1299,7 +1369,7 @@ public sealed class Station : Notify, IDisposable {
             if(!HasUser||ChosenMeasurement?.Id!=id)return;
             var configuration=ProjectConfiguration.Parse(rows[0]);
             await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;ApplyMeterDraft(configuration);sampleCadence.Reset();SyncSlotRows();Refresh();
+            SelectedProjectConfiguration=configuration;ApplyStoredManuals();ApplyMeterDraft(configuration);sampleCadence.Reset();SyncSlotRows();Refresh();
         }catch(Exception e){OpenMeasurementStatus="Projektin asetuksia ei voitu lukea: "+e.Message;Message=OpenMeasurementStatus;Refresh();}
     }
 
