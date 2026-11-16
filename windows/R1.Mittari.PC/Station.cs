@@ -378,7 +378,7 @@ public sealed class Station : Notify, IDisposable {
             // ääneen, jotta tulosta ei luettaisi täydellisenä analysinä.
             var analysis=serverAssessments.Count>0
                 ? serverAssessments
-                : assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements,SelectedProjectConfiguration?.EvapSide??"",SelectedProjectConfiguration?.CondSide??"",SelectedProjectConfiguration?.IsHeatPump??false,SelectedProjectConfiguration?.ElectricalMeterFactor??1);
+                : assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements,SelectedProjectConfiguration?.EvapSide??"",SelectedProjectConfiguration?.CondSide??"",SelectedProjectConfiguration?.IsHeatPump??false,SelectedProjectConfiguration?.ElectricalMeterFactor??1,SelectedProjectConfiguration?.Equipment??"");
             var items=new List<Assessment>(analysis);
             // Mittausaseman oma laskennan havainnot (säännöt 1–4) näytetään
             // aina: ne kertovat, miksi COP on puuttuu tai on arvio. Sama

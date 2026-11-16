@@ -13,8 +13,8 @@ android {
         applicationId = "fi.remonttireitti.r1"
         minSdk = 26
         targetSdk = 35
-        versionCode = 40
-        versionName = "1.0.40"
+        versionCode = 41
+        versionName = "1.0.41"
 
         // Pilvipalvelimen (Cloudflare Worker) perustaosoite.
         // Ohitettavissa: -PAPI_BASE_URL=https://api.example.com

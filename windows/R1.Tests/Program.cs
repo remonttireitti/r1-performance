@@ -811,6 +811,53 @@ Test("Undercharge and overcharge are read from superheat and subcooling",()=>{
     var normal=new Reading("t","t",new(),new(){["superheat_c"]=8.0,["subcooling_c"]=5.0});
     Assert(!PerformanceAnalysis.Evaluate(normal,false,"R410A").Charge.Undercharged&&!PerformanceAnalysis.Evaluate(normal,false,"R410A").Charge.Overcharged);
 });
+// Alimitoitettu höyrystin: ilmahöyrystimellä ilman ja höyrystymislämpötilan
+// ero kertoo lämmönsiirron tehokkuudesta. Sama logiikka on verkkokäyttöliittymässä.
+Test("Alimitoitettu höyrystin erotetaan muista ilmapuolen vioista",()=>{
+    var normal=EvaporatorSizing.Evaluate(1,-10,8,5);
+    Assert(normal==null,"normaali lähestymislämpö ei anna havaintoa");
+    var undersized=EvaporatorSizing.Evaluate(5,-10,8,5);
+    Assert(undersized!=null&&undersized.State=="undersized",undersized?.State??"null");
+    Assert(undersized!.Title.Contains("alimitoitettu"),undersized.Title);
+    Assert(undersized.Explanation.Contains("15,0 K"),undersized.Explanation);
+    Assert(undersized.Reference.Length>0&&undersized.Action.Length>0,"viitearvo ja korjausehdotus");
+    var weak=EvaporatorSizing.Evaluate(5,-10,2,5);
+    Assert(weak!=null&&weak.State=="weak_transfer",weak?.State??"null");
+    var low=EvaporatorSizing.Evaluate(5,-10,20,1);
+    Assert(low!=null&&low.State=="undercharge",low?.State??"null");
+    Assert(low!.Title.Contains("kylmäainevajaukseen"),low.Title);
+    var blocked=EvaporatorSizing.Evaluate(5,-10,20,5);
+    Assert(blocked!=null&&blocked.State=="blocked",blocked?.State??"null");
+    Assert(EvaporatorSizing.Evaluate(5,-10,null,5)==null,"ilman imutulistusta ei arvioida");
+});
+Test("Pakastekoneikon normaali imutulistus ei ole kylmäainevajaus",()=>{
+    var freezer=EvaporatorSizing.Evaluate(-10,-25,25,5,isFreezer:true);
+    Assert(freezer!=null&&freezer.State=="undersized",freezer?.State??"null");
+    var freezerHigh=EvaporatorSizing.Evaluate(-10,-25,35,5,isFreezer:true);
+    Assert(freezerHigh!=null&&freezerHigh.State=="blocked",freezerHigh?.State??"null");
+    Assert(freezerHigh!.Explanation.Contains("20–30 K"),freezerHigh.Explanation);
+    var coldRoom=EvaporatorSizing.Evaluate(-10,-25,25,5);
+    Assert(coldRoom!=null&&coldRoom.State=="blocked",coldRoom?.State??"null");
+});
+Test("Kylmiökoneikon arvio kertoo alimitoitetusta höyrystimestä",()=>{
+    var reading=new Reading("t","t",
+        new(){["evap_air_out_c"]=5.0,["p_low_barg"]=3.0,["p_high_barg"]=12.0},
+        new(){["evap_saturation_c"]=-10.0,["superheat_c"]=8.0,["subcooling_c"]=5.0});
+    var warning=new AssessmentEngine().Evaluate(reading,"R410A","txv",new(),Array.Empty<string>(),true,false,null,"direct","air",false,1.0,"cold_room")
+        .Single(a=>a.Title.Contains("alimitoitettu"));
+    Assert(warning.Level==AssessmentLevel.Warning);
+    Assert(warning.Explanation.Contains("15,0 K"),warning.Explanation);
+    Assert(warning.Reference!=null&&warning.Action!=null,"viitearvo ja korjausehdotus");
+    // Split-laitteella (ILP) tarkistus ei kuulu, koska sille on oma diagnostiikka.
+    Assert(!new AssessmentEngine().Evaluate(reading,"R410A","txv",new(),Array.Empty<string>(),true,false,null,"air","air",false,1.0,"air_to_air_hp")
+        .Any(a=>a.Title.Contains("alimitoitettu")),"ILP:lle ei alimitoitusvaroitusta");
+    // Normaali lähestymislämpö ei varoita.
+    var normal=new Reading("t","t",
+        new(){["evap_air_out_c"]=-8.0},
+        new(){["evap_saturation_c"]=-10.0,["superheat_c"]=8.0,["subcooling_c"]=5.0});
+    Assert(!new AssessmentEngine().Evaluate(normal,"R410A","txv",new(),Array.Empty<string>(),true,false,null,"direct","air",false,1.0,"cold_room")
+        .Any(a=>a.Title.Contains("alimitoitettu")),"normaalille koneikolle ei varoiteta");
+});
 Test("Energy balance is skipped when the powers are too small to compare",()=>{
     var reading=new Reading("t","t",new(){["evap_air_capacity_kw"]=0.05},new(){["cooling_capacity_kw"]=0.05});
     var analysis=PerformanceAnalysis.Evaluate(reading,false,"R410A");

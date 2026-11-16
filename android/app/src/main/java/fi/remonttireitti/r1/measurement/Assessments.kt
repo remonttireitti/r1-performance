@@ -110,6 +110,16 @@ data class AssessmentInput(
     val condSaturationC: Double? = null,
     /** Höyrystimen väliaineen nimi (keruuliuos, vesi, ilma). */
     val evapMedium: String = "väliaine",
+    /**
+     * Höyrystimenpuolen tallennusarvo (water, glycol, brine, air, direct).
+     *
+     * "direct" tarkoittaa suoraa kylmäaine–ilma-höyrystintä eli kylmiö- ja
+     * pakastinkoneikon ilmahöyrystintä. Silloin ilman ja höyrystymislämpötilan
+     * ero kertoo lämmönsiirron tehokkuudesta.
+     */
+    val evapSideType: String = "",
+    /** Projektin laitetyyppi (esimerkiksi cold_room, freezer). */
+    val equipmentType: String = "",
     /** Lauhduttimen väliaineen nimi. */
     val condMedium: String = "väliaine",
     /** Höyrystimestä poistuva mitattu lämpötila (°C). */
@@ -336,6 +346,31 @@ object AssessmentEngine {
                         "Tarkista kylmäainemäärä.",
                 ),
             )
+        }
+
+        // Alimitoitettu höyrystin kylmiö- ja pakastinkoneikossa: ilmahöyrystimellä
+        // ilman ja höyrystymislämpötilan ero kertoo lämmönsiirron tehokkuudesta.
+        // Split-laitteilla (ILP) on oma ilmapuolen diagnostiikka, jota tämä ei korvaa.
+        if (input.evapSideType == "direct") {
+            val sizing = EvaporatorSizing.evaluate(
+                airOutC = input.evapOutC,
+                evapSatC = input.evapSaturationC,
+                superheatK = input.superheatK,
+                subcoolingK = input.subcoolingK,
+                isFreezer = input.equipmentType == "freezer",
+                frostedLines = input.equipmentType == "cold_room" || input.equipmentType == "freezer",
+            )
+            if (sizing != null) {
+                result.add(
+                    withAdvice(
+                        title = sizing.title,
+                        explanation = sizing.explanation,
+                        kind = "functional",
+                        reference = sizing.reference,
+                        action = sizing.action,
+                    ),
+                )
+            }
         }
 
         if (input.manualRoleCount > 0) {

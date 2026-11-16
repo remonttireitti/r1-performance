@@ -81,7 +81,7 @@ public sealed class AssessmentEngine {
         var values=new List<double>();foreach(var evap in new[]{0,3,5,7})foreach(var cond in new[]{35,40,45,50,55})if(Pressure(evap,false) is {} low&&Pressure(cond,true) is {} high&&low>0)values.Add(high/low);
         return ranges[fluid]=values.Count>0?(values.Min(),values.Max()):null;
     }
-    public IReadOnlyList<Assessment> Evaluate(Reading? reading,string fluid,string expansion,Compressor compressor,IReadOnlyCollection<string> manualRoles,bool electricalEnabled=true,bool heatingMode=false,IReadOnlyCollection<(string Key,string Label)>? requiredMeasurements=null,string evapSide="",string condSide="",bool heatPump=false,double electricalMeterFactor=1.0) {
+    public IReadOnlyList<Assessment> Evaluate(Reading? reading,string fluid,string expansion,Compressor compressor,IReadOnlyCollection<string> manualRoles,bool electricalEnabled=true,bool heatingMode=false,IReadOnlyCollection<(string Key,string Label)>? requiredMeasurements=null,string evapSide="",string condSide="",bool heatPump=false,double electricalMeterFactor=1.0,string equipmentType="") {
         var result=new List<Assessment>();if(reading==null)return new[]{new Assessment(AssessmentLevel.Limitation,"Odotetaan mittausarvoja","Arvio muodostetaan käytettävissä olevista anturi- ja käsinarvoista.")};
         var p=reading.payload;var c=reading.calculated;
         // Sähkömittarin kerroin (sääntö 5) sovelletaan täsmälleen kerran:
@@ -139,6 +139,19 @@ public sealed class AssessmentEngine {
         // Kylmäaineen vajaus ja ylitäyttö.
         if(analysis.Charge.Undercharged)result.Add(new(AssessmentLevel.Warning,"Kylmäainetta on liian vähän","Suuri tulistus ja pieni alijäähdytys: kylmäainetta on liian vähän. Tarkista kylmäainemäärä ja vuoto."));
         if(analysis.Charge.Overcharged)result.Add(new(AssessmentLevel.Warning,"Kylmäainetta on liikaa","Suuri alijäähdytys ja pieni tulistus: kylmäainetta on liikaa. Tarkista kylmäainemäärä."));
+        // Alimitoitettu höyrystin kylmiö- ja pakastinkoneikossa: ilmahöyrystimellä
+        // ilman ja höyrystymislämpötilan ero kertoo lämmönsiirron tehokkuudesta.
+        // Split-laitteilla (ILP) on oma ilmapuolen diagnostiikka, jota tämä ei korvaa.
+        if(evapSide=="direct") {
+            var sizing=EvaporatorSizing.Evaluate(
+                p.GetValueOrDefault("evap_air_out_c"),
+                c.GetValueOrDefault("evap_saturation_c"),
+                c.GetValueOrDefault("superheat_c"),
+                c.GetValueOrDefault("subcooling_c"),
+                equipmentType=="freezer",
+                equipmentType is "cold_room" or "freezer");
+            if(sizing!=null)result.Add(With(new(AssessmentLevel.Warning,sizing.Title,sizing.Explanation),"functional",sizing.Reference,sizing.Action));
+        }
         if(c.GetValueOrDefault("superheat_c") is {} sh){var eev=expansion=="eev";var lo=eev?2:4;var hi=eev?8:12;var outside=sh<lo||sh>hi;result.Add(new(outside?AssessmentLevel.Warning:AssessmentLevel.Reference,$"Tulistus {F(sh)} K · {(eev?"EEV":"TXV")}",sh<0?"Negatiivinen laskennallinen tulistus: tarkista kylmäaine, paine ja anturin mittauspaikka. Lukema ei yksin osoita venttiilivikaa.":$"Yleinen vertailu {lo}–{hi} K, ei säätöohje. "+(outside?"Arvo poikkeaa vertailusta: tarkista kuorma, anturipaikat ja valmistajan tavoite.":"Arvo on vertailualueella; varmista silti valmistajan tavoite ja käyttötila.")));}
         if(c.GetValueOrDefault("subcooling_c") is {} sc){var outside=sc<3||sc>10;result.Add(new(outside?AssessmentLevel.Warning:AssessmentLevel.Reference,$"Alijäähdytys {F(sc)} K",sc<0?"Negatiivinen alijäähdytys: tarkista nestelinjan mittauspaikka, kylmäaine ja paine. Tulos ei yksin osoita kylmäainevajetta.":"Yleinen tarkistusalue 3–10 K, ei täyttöohje. "+(outside?"Vertaa valmistajan tavoitearvoon ja käyntiolosuhteisiin.":"Arvo on vertailualueella; tämä ei yksin varmista oikeaa kylmäainetäyttöä.")));}
         if(p.GetValueOrDefault("p_low_barg") is {} low&&p.GetValueOrDefault("p_high_barg") is {} high&&low+1.01325>0){var ratio=(high+1.01325)/(low+1.01325);var range=RatioRange(fluid);var outside=ratio<1.15||range is {} r&&(ratio<r.Min*.8||ratio>r.Max*1.15);result.Add(new(outside?AssessmentLevel.Warning:AssessmentLevel.Reference,$"Painesuhde {F(ratio)}",ratio<1.15?"Paine-ero on pieni: kompressori voi olla pysähtynyt tai järjestelmä tasaantumassa. Tarkista käyntitila ennen vian arviointia.":range is {} rr?$"{fluid}:n suuntaa-antava vertailu {F(rr.Min)}–{F(rr.Max)} (höyrystyminen 0–7 °C, lauhtuminen 35–55 °C). Käyttötila ja kuorma vaikuttavat.":"Painesuhde käyttää absoluuttipaineita. Kylmäaineelle ei ole tämän käyttöalueen vertailua."));}

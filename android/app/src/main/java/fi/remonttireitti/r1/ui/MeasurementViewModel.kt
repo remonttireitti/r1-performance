@@ -1773,6 +1773,8 @@ class MeasurementViewModel(
             condSaturationC = cop?.condensingTempC,
             evapMedium = evapSide.label,
             condMedium = condSide.label,
+            evapSideType = evapSide.value,
+            equipmentType = project?.equipmentType ?: "",
             evapOutC = engineState.sensors.evapOutC ?: engineState.sensors.evapAirOutC,
             condOutC = engineState.sensors.condOutC ?: engineState.sensors.condAirOutC,
             superheatK = cop?.superheatK,
