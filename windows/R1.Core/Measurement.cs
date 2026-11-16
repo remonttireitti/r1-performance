@@ -173,7 +173,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.56";
+    public const string AppVersion="1.0.57";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -264,7 +264,7 @@ public sealed class Measurement {
         var phaseW=values.GetValueOrDefault("ElectricalPower");
         var amps=values.GetValueOrDefault("ElectricalCurrent");
         var pf=values.GetValueOrDefault("ElectricalPowerFactor")??power?.Values.GetValueOrDefault("pf1")??R1PowerFactorDefault;
-        if(threePhase && amps!=null) return ThreePhaseEstimateW(amps.Value,pf)/1000.0;
+        if(threePhase && amps!=null) return Math.Abs(amps.Value)<ActivePhaseCurrentA?0:ThreePhaseEstimateW(amps.Value,pf)/1000.0;
         if(phaseW!=null) return threePhase?phaseW*3.0/1000.0:phaseW/1000.0;
         var volts=values.GetValueOrDefault("ElectricalVoltage")??power?.Values.GetValueOrDefault("u1");
         if(amps==null||volts==null) return null;

@@ -81,8 +81,12 @@ public static class UnitRun {
         var connected=payload.GetValueOrDefault("_status_electrical_connected");
         var power=payload.GetValueOrDefault("electrical_power_w");
         var current=payload.GetValueOrDefault("electrical_current_a");
+        // Pihtivirta tai yhden vaiheen arvio: teho on laskettu virrasta
+        // (√3·400·I·cosφ), joten 0,1 A näyttää yli 50 W. Käynti luetaan virrasta.
+        var clamp=current!=null && (payload.GetValueOrDefault("_status_electrical_phase_estimate")==1 || payload.GetValueOrDefault("_status_electrical_source")==2);
         bool? electric=null;
-        if(connected==1||power!=null||current!=null) {
+        if(clamp) electric=Math.Abs(current!.Value)>=1;
+        else if(connected==1||power!=null||current!=null) {
             if(power is >50||current is >0.5) electric=true;
             else if(power is <=50||current is <=0.5) electric=false;
         }
