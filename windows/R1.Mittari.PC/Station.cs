@@ -379,7 +379,7 @@ public sealed class Station : Notify, IDisposable {
             // ääneen, jotta tulosta ei luettaisi täydellisenä analysinä.
             var analysis=serverAssessments.Count>0
                 ? serverAssessments
-                : assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ActiveManualInputs.Select(m=>m.Role.Id).Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements,SelectedProjectConfiguration?.EvapSide??"",SelectedProjectConfiguration?.CondSide??"",SelectedProjectConfiguration?.IsHeatPump??false,SelectedProjectConfiguration?.ElectricalMeterFactor??1,SelectedProjectConfiguration?.Equipment??"",SelectedProjectConfiguration?.PumpDown??false);
+                : assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ManualRoles.Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements,SelectedProjectConfiguration?.EvapSide??"",SelectedProjectConfiguration?.CondSide??"",SelectedProjectConfiguration?.IsHeatPump??false,SelectedProjectConfiguration?.ElectricalMeterFactor??1,SelectedProjectConfiguration?.Equipment??"",SelectedProjectConfiguration?.PumpDown??false);
             var items=new List<Assessment>(analysis);
             // Mittausaseman oma laskennan havainnot (säännöt 1–4) näytetään
             // aina: ne kertovat, miksi COP on puuttuu tai on arvio. Sama
@@ -760,17 +760,22 @@ public sealed class Station : Notify, IDisposable {
             try{await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(0,1000-pollClock.Elapsed.TotalMilliseconds)),life.Token);}catch(OperationCanceledException){break;}
         }
     }
+    /// <summary>Testo-mittarilla pihdin sähkökanava saa sähköroolin. Muuten null.</summary>
+    private string? TestoElectricalRole(Channel channel)=>EffectiveElectricalMeter=="testo"?Channel.TestoElectricalRole(channel.Kind):null;
     private void Observe(LiveData live) {
         var now=DateTimeOffset.UtcNow;var seen=new HashSet<string>();
         foreach(var c in live.Channels) {
             seen.Add(c.Key);var row=Rows.FirstOrDefault(r=>r.Key==c.Key);
             if(row==null) {
-                var stored=roleStore.RoleFor(c); var role=stored ?? c.DefaultRole; if(stored==null && roleStore.IsRoleAssigned(role)) role="None";
+                var stored=roleStore.RoleFor(c); var role=stored ?? c.DefaultRole; if(stored==null && role=="None") role=TestoElectricalRole(c)??"None"; if(stored==null && roleStore.IsRoleAssigned(role)) role="None";
                 if(!Roles.All.Any(r=>r.Id==role && (r.Id=="None" || r.Kind==c.Kind)))role="None";
                 if(role!="None" && Rows.Any(r=>r.Role==role)) { if(stored==null)role="None"; else {editing=true;try{foreach(var other in Rows.Where(r=>r.Role==role))other.Role="None";}finally{editing=false;}} }
                 row=new SensorRow(c,role,Settings.Areas.GetValueOrDefault(c.Key,""),OnEdit);Rows.Add(row);
                 // Default roles only fill unowned slots; never overwrite another serial.
                 if(stored==null && role!="None")roleStore.Assign(c,role);
+            } else if(row.Role=="None" && roleStore.RoleFor(c)==null) {
+                var electrical=TestoElectricalRole(c);
+                if(electrical!=null && !roleStore.IsRoleAssigned(electrical) && !Rows.Any(r=>r.Role==electrical)) row.Role=electrical;
             }
             row.Update(SensorRow.Normalize(c,row.Role),now);
         }

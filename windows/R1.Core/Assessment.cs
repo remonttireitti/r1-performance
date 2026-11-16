@@ -76,7 +76,8 @@ public enum UnitRunState { Unknown, Running, Stopped, PumpDown }
 public static class UnitRun {
     public const string StoppedText="Laite ei käy – diagnoosi odottaa käynnistystä";
     public const string PumpDownText="Laite pysähtynyt (pump down) – diagnoosi odottaa käynnistystä";
-    public static UnitRunState Classify(IReadOnlyDictionary<string,double?> payload,IReadOnlyDictionary<string,double?> calculated,bool pumpDownFlag,double? startLow=null,double? startHigh=null) {
+    public const string ManualIdleText="kone seisoo – ei arvioida";
+    public static UnitRunState Classify(IReadOnlyDictionary<string,double?> payload,IReadOnlyDictionary<string,double?> calculated,bool pumpDownFlag,double? startLow=null,double? startHigh=null,bool measuredSuction=true) {
         var connected=payload.GetValueOrDefault("_status_electrical_connected");
         var power=payload.GetValueOrDefault("electrical_power_w");
         var current=payload.GetValueOrDefault("electrical_current_a");
@@ -85,12 +86,15 @@ public static class UnitRun {
             if(power is >50||current is >0.5) electric=true;
             else if(power is <=50||current is <=0.5) electric=false;
         }
-        var low=payload.GetValueOrDefault("p_low_barg");
+        // Käsin vakioitu imupaine ei ole mittaus. Käynti päätellään vain
+        // mitatusta korkeapaineesta, sähköstä, lämpötilaeroista ja kuumakaasusta.
+        var low=measuredSuction?payload.GetValueOrDefault("p_low_barg"):null;
         var high=payload.GetValueOrDefault("p_high_barg");
-        var sh=calculated.GetValueOrDefault("superheat_c");
-        var evap=calculated.GetValueOrDefault("evap_saturation_c");
+        var sh=measuredSuction?calculated.GetValueOrDefault("superheat_c"):null;
+        var evap=measuredSuction?calculated.GetValueOrDefault("evap_saturation_c"):null;
         var suctionDrop=startLow is {} was&&low is {} now&&was-now>=0.8;
         var highFlat=startHigh==null||high==null||high<=startHigh+0.05;
+        var highRose=startHigh is {} baseHigh&&high is {} nowHigh&&nowHigh-baseHigh>=0.4;
         var deltasCollapsed=SmallSide(payload,"evap")&&SmallSide(payload,"cond");
         var evapLow=evap is < -4;
         var pumpEvidence=electric==false&&suctionDrop&&highFlat&&(sh is >=8||deltasCollapsed||evapLow);
@@ -98,9 +102,9 @@ public static class UnitRun {
         if(electric==true) return UnitRunState.Running;
         if(pumpEvidence||flagged) return UnitRunState.PumpDown;
         var diff=low!=null&&high!=null?high-low:(double?)null;
-        var grew=startLow!=null&&startHigh!=null&&low!=null&&high!=null&&(high-low)-(startHigh.Value-startLow.Value)>=0.4&&low>startLow-0.8;
+        var grew=measuredSuction&&startLow!=null&&startHigh!=null&&low!=null&&high!=null&&(high-low)-(startHigh.Value-startLow.Value)>=0.4&&low>startLow-0.8;
         if(electric==false||diff is <1.5) return UnitRunState.Stopped;
-        if(diff is >2||grew) return UnitRunState.Running;
+        if(diff is >2||grew||highRose) return UnitRunState.Running;
         return UnitRunState.Unknown;
     }
     private static bool SmallSide(IReadOnlyDictionary<string,double?> payload,string side) {
@@ -122,9 +126,10 @@ public sealed class AssessmentEngine {
     public IReadOnlyList<Assessment> Evaluate(Reading? reading,string fluid,string expansion,Compressor compressor,IReadOnlyCollection<string> manualRoles,bool electricalEnabled=true,bool heatingMode=false,IReadOnlyCollection<(string Key,string Label)>? requiredMeasurements=null,string evapSide="",string condSide="",bool heatPump=false,double electricalMeterFactor=1.0,string equipmentType="",bool pumpDown=false,double? startLow=null,double? startHigh=null) {
         var result=new List<Assessment>();if(reading==null)return new[]{new Assessment(AssessmentLevel.Limitation,"Odotetaan mittausarvoja","Arvio muodostetaan käytettävissä olevista anturi- ja käsinarvoista.")};
         var p=reading.payload;var c=reading.calculated;
-        var run=UnitRun.Classify(p,c,pumpDown,startLow,startHigh);
-        if(run==UnitRunState.PumpDown) result.Add(new(AssessmentLevel.Warning,"Laite pysähtynyt (pump down)",UnitRun.PumpDownText));
-        else if(run==UnitRunState.Stopped) result.Add(new(AssessmentLevel.Warning,"Laite ei käy",UnitRun.StoppedText));
+        var suctionMeasured=!manualRoles.Contains("LowPressure");
+        var run=UnitRun.Classify(p,c,pumpDown,startLow,startHigh,suctionMeasured);
+        if(run==UnitRunState.PumpDown) result.Add(new(AssessmentLevel.Warning,"Laite pysähtynyt (pump down)",suctionMeasured?UnitRun.PumpDownText:UnitRun.ManualIdleText));
+        else if(run==UnitRunState.Stopped) result.Add(new(AssessmentLevel.Warning,"Laite ei käy",suctionMeasured?UnitRun.StoppedText:UnitRun.ManualIdleText));
         var showFunctional=run is UnitRunState.Running or UnitRunState.Unknown;
         // Sähkömittarin kerroin (sääntö 5) sovelletaan täsmälleen kerran:
         // laskennassa ja näytössä. Mittausnäytteen payload sisältää raakan

@@ -17,6 +17,26 @@ Test("Temperature Fahrenheit to Celsius",()=>Near(Testo.Measure("s","x","Tempera
 Test("Flow l/min to m3/h",()=>Near(Testo.Measure("s","x","Flow","10l/min").Value,.6));
 Test("Power kW to W",()=>Near(Testo.Measure("s","x","Power","1,5kW").Value,1500));
 Test("Temperature has no guessed role",()=>Assert(data.Channels.First(c=>c.Kind==Kind.Temperature).DefaultRole=="None"));
+Test("Testo-pihdin virtakanava kytkeytyy vain Testo-mittarilla",()=>{
+    var current=new Channel("t","T770","ClampCurrentAC","1",Kind.Current,4.2,"A");
+    Assert(current.DefaultRole=="None","virta ei arvaa roolia ilman Testo-mittaria");
+    Assert(Channel.TestoElectricalRole(Kind.Current)=="ElectricalCurrent");
+    Assert(Channel.TestoElectricalRole(Kind.Voltage)=="ElectricalVoltage");
+    Assert(Channel.TestoElectricalRole(Kind.PowerFactor)=="ElectricalPowerFactor");
+    Assert(Channel.TestoElectricalRole(Kind.Power)=="ElectricalPower");
+    Assert(Channel.TestoElectricalRole(Kind.Temperature)==null);
+});
+Test("Käsin imupaine ei päätä käyntiä",()=>{
+    var manual=new Reading("t","t",new(){["p_low_barg"]=2,["p_high_barg"]=22},new(){["superheat_c"]=18,["evap_saturation_c"]=-5});
+    Assert(UnitRun.Classify(manual.payload,manual.calculated,false,measuredSuction:false)==UnitRunState.Unknown,"käsin imupaine ei käynnistä");
+    var stopped=new Reading("t","t",new(){["_status_electrical_connected"]=1,["electrical_power_w"]=0,["electrical_current_a"]=0,["p_low_barg"]=2,["p_high_barg"]=22},new(){["superheat_c"]=18});
+    Assert(UnitRun.Classify(stopped.payload,stopped.calculated,false,measuredSuction:false)==UnitRunState.Stopped);
+    var notes=new AssessmentEngine().Evaluate(stopped,"R410A","txv",new(),new[]{"LowPressure"});
+    Assert(notes.Any(a=>a.Explanation==UnitRun.ManualIdleText));
+    Assert(!notes.Any(a=>a.Title.StartsWith("Tulistus")),"seisovaa konetta ei arvioida käsinpaineesta");
+    var rose=new Reading("t","t",new(){["p_high_barg"]=16},new());
+    Assert(UnitRun.Classify(rose.payload,rose.calculated,false,startHigh:12,measuredSuction:false)==UnitRunState.Running,"mitattu korkeapaineen nousu käynnistää");
+});
 Test("549i defaults to high pressure like Android",()=>Assert(data.Channels.Single(c=>c.Kind==Kind.Pressure).DefaultRole=="HighPressure"));
 Test("Testo candidates show address sensors and version",()=>{
     // Samassa lähiverkossa voi olla kaksi Testo Smart -sovellusta, joten
@@ -43,6 +63,13 @@ Test("Clamp power stays one phase and is not multiplied",()=>{
     Near(Measurement.TestoPowerKw(measured,null,false),1);
 });
 var engine=new Measurement();
+Test("Testo-mittari lähettää virran ja 3-vaiheen arvion",()=>{
+    var current=new Channel("t","T770","ClampCurrentAC","1",Kind.Current,4.2,"A");
+    var reading=engine.Build("PC-T",new[]{new Input(current,"ElectricalCurrent",true)},null,true,"R410A",new(),time,out _,electricalMeter:"testo");
+    Near(reading.payload["electrical_current_a"],4.2);
+    Near(reading.payload["_status_electrical_connected"],1);
+    Near(reading.payload["_status_electrical_phase_estimate"],1);
+});
 var input=data.Channels.Select(c=>new Input(c,c.DefaultRole,true)).ToArray();
 var partial=engine.Build("PC-TEST",input,power,true,"R410A",new(),time,out var hint);
 Test("Partial sample is retained with explicit nulls",()=>{Near(partial.payload["p_high_barg"],0);Assert(partial.payload["t_suction_c"]==null);Assert(hint.Contains("Osittainen"));Assert(partial.calculated["cop"]==null);});
