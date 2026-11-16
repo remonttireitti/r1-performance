@@ -989,21 +989,36 @@ Test("Käsinarvot lasketaan lähetettävään calculated-kenttään, eivät payl
 });
 Test("Diagnoosi odottaa käynnistyksen jälkeen vakautta",()=>{
     var start=new DateTimeOffset(2026,11,16,8,0,0,TimeSpan.Zero);
-    DiagnosisSettle.Point Stable(DateTimeOffset at)=>new(at,4.0,16.0,10.0,28.0);
-    var early=new List<DiagnosisSettle.Point>{Stable(start),Stable(start.AddMinutes(3))};
-    var waiting=DiagnosisSettle.Judge(early,start.AddMinutes(3),true,true,start);
-    Assert(!waiting.Ready,"kymmenen minuuttia ei ole kulunut");
-    Assert(waiting.Note!=null&&waiting.Note.Contains("noin 7 min"),waiting.Note??"");
-    var opened=DiagnosisSettle.Judge(early,start.AddMinutes(3),true,false,null);
-    Assert(opened.Ready,"jo käyvä kone ei odota kymmentä minuuttia");
-    var unsteady=new List<DiagnosisSettle.Point>{new(start,4.0,16,10,28),new(start.AddMinutes(3),4.4,16,10,28)};
-    var moving=DiagnosisSettle.Judge(unsteady,start.AddMinutes(3),true,false,null);
-    Assert(!moving.Ready,"paine vaihtelee yli 0,2 bar");
-    var longRun=new List<DiagnosisSettle.Point>();
-    for(var m=0;m<=10;m++)longRun.Add(Stable(start.AddMinutes(m)));
-    var ready=DiagnosisSettle.Judge(longRun,start.AddMinutes(10),true,true,start);
-    Assert(ready.Ready,"kymmenen minuuttia ja vakaa ikkuna");
-    Assert(DiagnosisSettle.Judge(longRun,start.AddMinutes(10),false,true,start).Note==null,"seisova kone ei näytä vakautumisohjetta");
+    List<DiagnosisSettle.Point> Series(double minutes,Func<double,double> high) {
+        var list=new List<DiagnosisSettle.Point>();
+        for(var t=0.0;t<=minutes+1e-9;t+=0.25)list.Add(new(start.AddMinutes(t),4.0,high(t),10.0,28.0));
+        return list;
+    }
+    var early=Series(2,_=>16);
+    var waiting=DiagnosisSettle.Judge(early,start.AddMinutes(2),true,true,start);
+    Assert(!waiting.Ready,"kolme minuuttia ei ole kulunut");
+    Assert(waiting.Note!=null&&waiting.Note.Contains("noin 1 min"),waiting.Note??"");
+    var ready=DiagnosisSettle.Judge(Series(3,_=>16),start.AddMinutes(3),true,true,start);
+    Assert(ready.Ready&&!ready.Indicative,"kolme minuuttia ja tasainen trendi");
+    var opened=DiagnosisSettle.Judge(early,start.AddMinutes(2),true,false,null);
+    Assert(opened.Ready,"jo käyvä kone ei odota kolmea minuuttia");
+    // Puhallin heiluttaa 13,5–14,3 bar keskiarvon ympärillä. Vaihteluväli on
+    // 0,8 bar, mutta puolikkaiden keskiarvot ovat samat.
+    var fan=new List<DiagnosisSettle.Point>();
+    for(var i=0;i<=8;i++)fan.Add(new(start.AddMinutes(i*0.25),4.0,i%2==0?13.5:14.3,10.0,28.0));
+    Assert(DiagnosisSettle.Judge(fan,start.AddMinutes(2),true,false,null).Ready,"heilunta keskiarvon ympärillä sallitaan");
+    var drift=Series(2,t=>t<1?13.5:14.3);
+    var moving=DiagnosisSettle.Judge(drift,start.AddMinutes(2),true,false,null);
+    Assert(!moving.Ready,"puolikkaiden keskiarvot erkanevat");
+    var temps=new List<DiagnosisSettle.Point>();
+    for(var t=0.0;t<=2+1e-9;t+=0.25)temps.Add(new(start.AddMinutes(t),4.0,16.0,t<1?10:11.6,28.0));
+    Assert(!DiagnosisSettle.Judge(temps,start.AddMinutes(2),true,false,null).Ready,"lämpötilan trendi yli 1 K");
+    var late=DiagnosisSettle.Judge(Series(5,t=>13+t*0.6),start.AddMinutes(5),true,true,start);
+    Assert(late.Ready&&late.Indicative,"viiden minuutin jälkeen diagnoosi näytetään");
+    Assert(late.IndicativeNote==DiagnosisSettle.IndicativeText,late.IndicativeNote??"");
+    Assert(DiagnosisSettle.Judge(Series(3,_=>16),start.AddMinutes(3),false,true,start).Note==null,"seisova kone ei näytä vakautumisohjetta");
+    Assert(DiagnosisSettle.PressureLimit(14)>0.4,"14 bar: 3 % on suurempi kuin 0,3 bar");
+    Assert(DiagnosisSettle.PressureLimit(4)==0.3,"4 bar: 0,3 bar on suurempi kuin 3 %");
 });
 // Alimitoitettu höyrystin: ilmahöyrystimellä ilman ja höyrystymislämpötilan
 // ero kertoo lämmönsiirron tehokkuudesta. Sama logiikka on verkkokäyttöliittymässä.

@@ -401,6 +401,8 @@ public sealed class Station : Notify, IDisposable {
             if(settle.Note is {} waiting) {
                 items.RemoveAll(DiagnosisSettle.IsHeldBack);
                 items.Insert(0,new(AssessmentLevel.Note,"Kone käynnistyi",waiting));
+            } else if(settle.IndicativeNote is {} indicative) {
+                items.Insert(0,new(AssessmentLevel.Note,"Arvot heiluvat",indicative));
             }
             return items.OrderByDescending(a=>a.Level).ToArray();
         }
@@ -914,7 +916,7 @@ public sealed class Station : Notify, IDisposable {
     /// <summary>
     /// Seuraa käynnistystä ja arvojen vakautta.
     ///
-    /// Ensimmäinen näyte, joka on jo käynnissä, ei käynnistä kymmenen
+    /// Ensimmäinen näyte, joka on jo käynnissä, ei käynnistä kolmen
     /// minuutin odotusta. Seisonta-käynti-siirtymä käynnistää sen.
     /// </summary>
     private void ObserveSettle(DateTimeOffset now) {
@@ -930,7 +932,7 @@ public sealed class Station : Notify, IDisposable {
         if(running&&reading!=null) {
             var payload=reading.payload;
             settlePoints.Add(new(now,payload.GetValueOrDefault("p_low_barg"),payload.GetValueOrDefault("p_high_barg"),payload.GetValueOrDefault("t_suction_c"),payload.GetValueOrDefault("t_liquid_c")));
-            var keep=now-DiagnosisSettle.MinimumRun-DiagnosisSettle.StableWindow;
+            var keep=now-DiagnosisSettle.MaxWait;
             settlePoints.RemoveAll(p=>p.At<keep);
         }
         settle=DiagnosisSettle.Judge(settlePoints,now,running,settleRequireRun,settleRunStarted);
