@@ -11,6 +11,20 @@ public record Channel(string Serial, string Model, string Name, string Raw, Kind
         Kind.Pressure => Name.Contains("Vacuum", StringComparison.OrdinalIgnoreCase) ? "VacuumPressure" : Model.Contains("549") ? "HighPressure" : "LowPressure",
         Kind.Velocity => "AirVelocity", Kind.VolumeFlow => "AirVolumeFlow", Kind.Humidity => "Humidity", Kind.DewPoint => "DewPoint", Kind.Power => "ElectricalPower", _ => "None"
     };
+    /// <summary>
+    /// Testo-pihdin sähkökanavan rooli, kun projektin mittari on testo.
+    ///
+    /// Virtakanavan oletusrooli on None, jotta pihti ei kytkeydy itsekseen
+    /// muissa mittauksissa. Testo-mittarilla virta, teho, jännite ja
+    /// tehokerroin kuuluvat sähkömittaukseen.
+    /// </summary>
+    public static string? TestoElectricalRole(Kind kind) => kind switch {
+        Kind.Current => "ElectricalCurrent",
+        Kind.Power => "ElectricalPower",
+        Kind.Voltage => "ElectricalVoltage",
+        Kind.PowerFactor => "ElectricalPowerFactor",
+        _ => null
+    };
 }
 public record LiveData(List<Channel> Channels, string? AppVersion) {
     public int ProbeCount => Channels.Select(c => c.Serial).Distinct().Count();
