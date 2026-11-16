@@ -77,16 +77,29 @@ public static class UnitRun {
     public const string StoppedText="Laite ei käy – diagnoosi odottaa käynnistystä";
     public const string PumpDownText="Laite pysähtynyt (pump down) – diagnoosi odottaa käynnistystä";
     public const string ManualIdleText="kone seisoo – ei arvioida";
-    public static UnitRunState Classify(IReadOnlyDictionary<string,double?> payload,IReadOnlyDictionary<string,double?> calculated,bool pumpDownFlag,double? startLow=null,double? startHigh=null,bool measuredSuction=true) {
+    public static UnitRunState Classify(IReadOnlyDictionary<string,double?> payload,IReadOnlyDictionary<string,double?> calculated,bool pumpDownFlag,double? startLow=null,double? startHigh=null,bool measuredSuction=true,double? ratedCurrentA=null,double? ratedPowerW=null) {
         var connected=payload.GetValueOrDefault("_status_electrical_connected");
         var power=payload.GetValueOrDefault("electrical_power_w");
         var current=payload.GetValueOrDefault("electrical_current_a");
         // Pihtivirta tai yhden vaiheen arvio: teho on laskettu virrasta
         // (√3·400·I·cosφ), joten 0,1 A näyttää yli 50 W. Käynti luetaan virrasta.
         var clamp=current!=null && (payload.GetValueOrDefault("_status_electrical_phase_estimate")==1 || payload.GetValueOrDefault("_status_electrical_source")==2);
+        var ratedCurrent=ratedCurrentA is >0 ? ratedCurrentA : null;
+        var ratedPower=ratedPowerW is >0 ? ratedPowerW : null;
+        var compressorKnown=ratedCurrent!=null||ratedPower!=null;
+        // Pihti voi olla kiertopumpulla. Kompressori käy vasta, kun virta tai
+        // teho ylittää noin 20 % nimellisestä. Ilman nimellisarvoa paine
+        // ratkaisee, ja virta vain jos se on selvästi kompressorin luokkaa.
+        bool clampSmall=false;
         bool? electric=null;
-        if(clamp) electric=Math.Abs(current!.Value)>=1;
-        else if(connected==1||power!=null||current!=null) {
+        if(clamp) {
+            var amps=Math.Abs(current!.Value);
+            var byCurrent=ratedCurrent!=null&&amps>ratedCurrent.Value*0.2;
+            var byPower=ratedPower!=null&&power is {} watts&&watts>ratedPower.Value*0.2;
+            if(compressorKnown) electric=byCurrent||byPower;
+            else if(amps>5) electric=true;
+            else clampSmall=true;
+        } else if(connected==1||power!=null||current!=null) {
             if(power is >50||current is >0.5) electric=true;
             else if(power is <=50||current is <=0.5) electric=false;
         }
@@ -109,6 +122,7 @@ public static class UnitRun {
         var grew=measuredSuction&&startLow!=null&&startHigh!=null&&low!=null&&high!=null&&(high-low)-(startHigh.Value-startLow.Value)>=0.4&&low>startLow-0.8;
         if(electric==false||diff is <1.5) return UnitRunState.Stopped;
         if(diff is >2||grew||highRose) return UnitRunState.Running;
+        if(clampSmall) return UnitRunState.Stopped;
         return UnitRunState.Unknown;
     }
     private static bool SmallSide(IReadOnlyDictionary<string,double?> payload,string side) {
@@ -131,7 +145,7 @@ public sealed class AssessmentEngine {
         var result=new List<Assessment>();if(reading==null)return new[]{new Assessment(AssessmentLevel.Limitation,"Odotetaan mittausarvoja","Arvio muodostetaan käytettävissä olevista anturi- ja käsinarvoista.")};
         var p=reading.payload;var c=reading.calculated;
         var suctionMeasured=!manualRoles.Contains("LowPressure");
-        var run=UnitRun.Classify(p,c,pumpDown,startLow,startHigh,suctionMeasured);
+        var run=UnitRun.Classify(p,c,pumpDown,startLow,startHigh,suctionMeasured,compressor.RatedCurrentA,compressor.NominalPowerW());
         if(run==UnitRunState.PumpDown) result.Add(new(AssessmentLevel.Warning,"Laite pysähtynyt (pump down)",suctionMeasured?UnitRun.PumpDownText:UnitRun.ManualIdleText));
         else if(run==UnitRunState.Stopped) result.Add(new(AssessmentLevel.Warning,"Laite ei käy",suctionMeasured?UnitRun.StoppedText:UnitRun.ManualIdleText));
         var showFunctional=run is UnitRunState.Running or UnitRunState.Unknown;

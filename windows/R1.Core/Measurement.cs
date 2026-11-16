@@ -21,6 +21,19 @@ public sealed class Compressor {
     public double[]? MassFlowCoefficients {get;set;}
     public double[]? PowerCoefficients {get;set;}
     public double[]? CapacityCoefficients {get;set;}
+    /// <summary>Nimellisvirta (A), jos katalogi sen kertoo.</summary>
+    public double? RatedCurrentA {get;set;}
+    /// <summary>Nimellisteho (W). Jos tyhjä, se arvioidaan EN12900-tehokertoimista.</summary>
+    public double? RatedPowerW {get;set;}
+    /// <summary>Nimellisteho (W): annettu arvo tai tehopolynomi pisteessä 0/45 °C.</summary>
+    public double? NominalPowerW() {
+        if(RatedPowerW is >0) return RatedPowerW;
+        if(PowerCoefficients is {Length:>=10} c) {
+            var kw=Thermo.Polynomial(c,0,45);
+            if(double.IsFinite(kw)&&kw>0.05) return kw*1000;
+        }
+        return null;
+    }
 }
 /// <summary>
 /// Kompressorityypin mukainen volumetrinen hyötysuhde.
