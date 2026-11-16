@@ -2,6 +2,7 @@
 **/obj/
 dist/
 dist-next/
+dist-single/
 artifacts/
 *.user
 verification-v*/
