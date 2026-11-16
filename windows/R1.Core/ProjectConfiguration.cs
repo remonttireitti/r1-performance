@@ -135,6 +135,8 @@ public sealed class ProjectConfiguration {
     /// laitetyypin mukaan.
     /// </summary>
     public string? MeasurementProfileId {get;init;}
+    /// <summary>Käyttäjä on merkinnyt projektin pump down -tilaan webissä.</summary>
+    public bool PumpDown {get;init;}
     /// <summary>Mittausprofiili, jota tässä mittauksessa käytetään.</summary>
     public MeasurementProfile MeasurementProfile=>MeasurementProfiles.For(Equipment,HighPressureMeasured,MeasurementProfileId);
     /// Onko laite ilma-ilmalämpöpumppu (ILP), jossa korkeapaine jää usein
@@ -263,7 +265,8 @@ public sealed class ProjectConfiguration {
         // ole ajettu) ei saa kaata projektin lukea, joten arvo jätetään
         // tyhjäksi ja laite määrää profiilin itse.
         var profile=S("measurement_profile");string? measurementProfile=profile is "full_circuit" or "refrigeration_plant" or "split_cooling"?profile:null;
-        var fluid=S("refrigerant");
+        var fluid=Refrigerants.Normalize(S("refrigerant"));
+        var pumpDown=row.TryGetProperty("pump_down",out var pump)&&(pump.ValueKind==JsonValueKind.True||pump.ValueKind==JsonValueKind.String&&pump.ToString() is "true" or "1"||pump.ValueKind==JsonValueKind.Number&&pump.TryGetDouble(out var pumpNumber)&&pumpNumber!=0);
         // Kompressorin laskentatiedot haetaan katalogista projektin
         // `compressor_model_id` -tunnisteen perusteella.
         string? modelId=row.TryGetProperty("compressor_model_id",out var idRow)&&idRow.ValueKind!=JsonValueKind.Null?idRow.ToString():null;
@@ -277,7 +280,7 @@ public sealed class ProjectConfiguration {
         var setup=MeasurementSetup.Parse(row.TryGetProperty("measurement_setup",out var setupRow)?setupRow:null);
         var circuit=row.TryGetProperty("circuit",out var circuitRow)?circuitRow:default;
         var layout=PortableLayout.Parse(circuit);
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,ElectricalMeterFactor=meterFactor,MediumOverrides=mediumOverrides,HighPressureMeasured=highPressure,MollierEnabled=mollierEnabled,MollierHumidityMeasured=mollierHumidity,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout};
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,PumpDown=pumpDown,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,ElectricalMeterFactor=meterFactor,MediumOverrides=mediumOverrides,HighPressureMeasured=highPressure,MollierEnabled=mollierEnabled,MollierHumidityMeasured=mollierHumidity,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {

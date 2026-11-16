@@ -58,6 +58,9 @@ public sealed class Thermo {
         tables=JsonDocument.Parse(stream);
     }
     public double? SaturationAtGauge(string fluid,double gauge,bool bubble) {
+        var code=Refrigerants.Normalize(fluid);
+        // bubble=true on lauhtuminen (kupla- ja kastepisteen keskiarvo).
+        if(Refrigerants.IsKnown(code)) return SaturationTables.Has(code)?SaturationTables.Celsius(code,gauge+1.01325,bubble):null;
         if(!tables.RootElement.GetProperty("fluids").TryGetProperty(fluid,out var t))return null;var ps=t.GetProperty("pBarAbs").EnumerateArray().Select(x=>x.GetDouble()).ToArray();var p=gauge+1.01325;if(p<ps[0] || p>ps[^1])return null;var at=(p-ps[0])/(ps[1]-ps[0]);var index=Math.Min((int)at,ps.Length-2);var curve=t.GetProperty(bubble?"bubbleC":"dewC");return curve[index].GetDouble()+(at-index)*(curve[index+1].GetDouble()-curve[index].GetDouble());
     }
     /// <summary>
@@ -86,7 +89,7 @@ public sealed class Thermo {
             if(high)max=Nice(last-1.01325);else {var lo=first;var hi=last;for(var i=0;i<40;i++){var mid=(lo+hi)/2;if(SaturationAtGauge(fluid,mid-1.01325,false)<20)lo=mid;else hi=mid;}max=Math.Max(10,Nice(((lo+hi)/2-1.01325)*1.45));min=Math.Min(-1,Math.Floor(first-1.01325));}
         }
         if(value>max)max=Nice(value.Value*1.12);if(value<min)min=Math.Floor(value.Value)-1;var rough=Math.Max(max-min,1)/8;var mag=Math.Pow(10,Math.Floor(Math.Log10(rough)));var norm=rough/mag;return(min,max,(norm<=1?1:norm<=2?2:norm<=5?5:10)*mag);
-    }    public string[] Fluids => tables.RootElement.GetProperty("fluids").EnumerateObject().Select(x=>x.Name).ToArray();
+    }    public string[] Fluids => Refrigerants.All;
     public Dictionary<string,double?> Calculate(string fluid, Dictionary<string,double?> s, double? powerKw, Compressor compressor, out string reason, bool highPressureMeasured=true) {
         var result=new Dictionary<string,double?>();
         foreach(var k in new[]{"cooling_capacity_kw","compressor_cop","mass_flow_kg_s","superheat_c","subcooling_c","evap_saturation_c","cond_saturation_c"}) result[k]=null;
@@ -98,22 +101,26 @@ public sealed class Thermo {
             reason+="Korkeapainetta ei mitata, joten kylmäaineen tilaa ei laskettu. ";
             return result;
         }
-        if(!tables.RootElement.GetProperty("fluids").TryGetProperty(fluid,out var t)) {reason="Tuntematon kylmäaine.";return result;}
-        var pressures=t.GetProperty("pBarAbs").EnumerateArray().Select(x=>x.GetDouble()).ToArray();
+        var code=Refrigerants.Normalize(fluid);
+        if(Refrigerants.IsKnown(code)&&!SaturationTables.Has(code)) {reason=Refrigerants.MissingTable+". ";return result;}
+        var hasEnthalpy=tables.RootElement.GetProperty("fluids").TryGetProperty(code,out var t);
+        if(!hasEnthalpy&&!SaturationTables.Has(code)) {reason="Tuntematon kylmäaine.";return result;}
+        var pressures=hasEnthalpy?t.GetProperty("pBarAbs").EnumerateArray().Select(x=>x.GetDouble()).ToArray():new[]{0.0,1.0};
         var hasLow=s.GetValueOrDefault("LowPressure")!=null;var hasHigh=s.GetValueOrDefault("HighPressure")!=null;var pl=s.GetValueOrDefault("LowPressure").GetValueOrDefault()+1.01325;var ph=s.GetValueOrDefault("HighPressure").GetValueOrDefault()+1.01325;
-        if(hasLow&&(pl<pressures[0]||pl>pressures[^1]) || hasHigh&&(ph<pressures[0]||ph>pressures[^1])) reason="Varoitus: paine on kylmäainetaulukon ulkopuolella. ";
+        if(hasEnthalpy&&(hasLow&&(pl<pressures[0]||pl>pressures[^1]) || hasHigh&&(ph<pressures[0]||ph>pressures[^1]))) reason="Varoitus: paine on kylmäainetaulukon ulkopuolella. ";
         int Index(double p) => Math.Clamp((int)((p-pressures[0])/(pressures[1]-pressures[0])),0,pressures.Length-1);
         var pi=Index(pl); var ci=Index(ph);
-        var teValue=hasLow?SaturationAtGauge(fluid,pl-1.01325,false):null;var tcValue=hasHigh?SaturationAtGauge(fluid,ph-1.01325,true):null;
+        var teValue=hasLow?SaturationAtGauge(code,pl-1.01325,false):null;var tcValue=hasHigh?SaturationAtGauge(code,ph-1.01325,true):null;
         var te=teValue??double.NaN;var tc=tcValue??double.NaN;
         var shPartial=s.GetValueOrDefault("SuctionTemperature")-teValue;var scPartial=tcValue-s.GetValueOrDefault("LiquidTemperature");
         result["superheat_c"]=shPartial;result["subcooling_c"]=scPartial;result["evap_saturation_c"]=teValue;result["cond_saturation_c"]=tcValue;
+        if(!hasEnthalpy) {reason+="Kyllästys on laskettu. Entalpiataulukkoa ei ole, joten massavirtaa ei lasketa. ";return result;}
         if(new[]{"LowPressure","HighPressure","SuctionTemperature","DischargeTemperature","LiquidTemperature"}.Any(k=>s.GetValueOrDefault(k)==null)){reason+="Kylmäainepuolen laskenta puuttuu: kylmäpiirin 2 painetta ja 3 lämpötilaa eivät ole kaikki käytettävissä.";return result;}
         if(teValue==null||tcValue==null){reason+="Paine on kylmäainetaulukon ulkopuolella. Laskentaa ei ekstrapoloida.";return result;}
         var sh=shPartial!.Value;var sc=scPartial!.Value;
         if(sh<0) reason+="Imukaasu ei ole ylikuuma. "; if(sc<0) reason+="Nestelinjassa ei ole alijäähdytystä. ";
         if(string.IsNullOrWhiteSpace(compressor.Manufacturer)) {reason+="Kompressorin valmistaja ja suoritusarvot puuttuvat; massavirtaa ei arvata.";return result;}
-        if(compressor.Refrigerant!=fluid) {reason+="Kompressorin kylmäaine ei vastaa mittausta; massavirtaa ei lasketa.";return result;}
+        if(Refrigerants.Normalize(compressor.Refrigerant)!=code) {reason+="Kompressorin kylmäaine ei vastaa mittausta; massavirtaa ei lasketa.";return result;}
         var heats=t.GetProperty("superheatC").EnumerateArray().Select(x=>x.GetDouble()).ToArray();
         int si=heats.Length-1;
         if(sh<=heats[0]) si=0; else for(int i=0;i<heats.Length-1;i++) if(sh<=heats[i+1]) {si=i;break;}
@@ -166,7 +173,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.53";
+    public const string AppVersion="1.0.54";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
