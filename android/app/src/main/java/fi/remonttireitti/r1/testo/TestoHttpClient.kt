@@ -396,7 +396,7 @@ class TestoHttpClient(
             val found = scanNetwork(local)
             if (found.size == 1) {
                 val host = found.first().host
-                if (host != discoveredHost) {
+                if (host != discoveredHost && !isLocalConnection()) {
                     discoveredHost = host
                     onHostDiscovered(host)
                 }
@@ -415,12 +415,25 @@ class TestoHttpClient(
         val found = scanNetwork(local)
         if (found.size == 1) {
             val host = found.first().host
-            if (host != discoveredHost) {
+            if (host != discoveredHost && !isLocalConnection()) {
                 discoveredHost = host
                 onHostDiscovered(host)
             }
         }
         return found
+    }
+
+    /**
+     * Onko yhteys omaan laitteeseen (loopback tai oma WLAN-IP).
+     *
+     * Oma Testo Smart on aina etusijalla: lähiverkosta löytynyt toinen
+     * Testo Smart -sovellus ei saa kaapata yhteyttä sieltä, vaan käyttäjä
+     * valitsee sen itse listasta.
+     */
+    private fun isLocalConnection(): Boolean {
+        val current = _state.value
+        if (current !is State.Streaming) return false
+        return current.host == LOCALHOST || current.host == cachedOwnIp
     }
 
     /**

@@ -21,10 +21,10 @@ Test("549i defaults to high pressure like Android",()=>Assert(data.Channels.Sing
 Test("Testo candidates show address sensors and version",()=>{
     // Samassa lähiverkossa voi olla kaksi Testo Smart -sovellusta, joten
     // listarivissä näkyvät anturit ja versio erottavat ne toisistaan.
-    var candidate=new TestoClient.TestoCandidate("192.168.50.61","33.1.0",new[]{"T115i","T549i"});
+    var candidate=new TestoCandidate("192.168.50.61","33.1.0",new[]{"T115i","T549i"});
     Assert(candidate.Label=="192.168.50.61 · T115i, T549i · v33.1.0",candidate.Label);
     Assert(candidate.ProbeLabel=="T115i, T549i",candidate.ProbeLabel);
-    var plain=new TestoClient.TestoCandidate("192.168.50.62",null,Array.Empty<string>());
+    var plain=new TestoCandidate("192.168.50.62",null,Array.Empty<string>());
     Assert(plain.Label=="192.168.50.62",plain.Label);
 });
 var time=DateTimeOffset.Parse("2026-11-11T05:00:00Z");

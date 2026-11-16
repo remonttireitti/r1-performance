@@ -5,6 +5,23 @@ using System.Text;
 using System.Text.Json;
 
 namespace R1.Core;
+/// <summary>
+/// Lähiverkosta löytynyt Testo Smart -sovellus.
+///
+/// Kun lähiverkossa on kaksi Testo Smart -sovellusta, ne erotetaan toisistaan
+/// anturien avulla: kummallakin palvelimella on oma anturivalikoimansa.
+/// </summary>
+/// <param name="Host">Palvelimen IP-osoite.</param>
+/// <param name="AppVersion">Testo Smart -sovelluksen versio.</param>
+/// <param name="Probes">Anturien mallit (esimerkiksi T115i).</param>
+public record TestoCandidate(string Host,string? AppVersion,IReadOnlyList<string> Probes) {
+    /// <summary>Anturit yhtenä listana, esimerkiksi "T115i, T549i".</summary>
+    public string ProbeLabel=>string.Join(", ",Probes);
+    /// <summary>Listarivin teksti: osoite, anturit ja versio.</summary>
+    public string Label=>Probes.Count==0
+        ? Host+(AppVersion!=null?$" · v{AppVersion}":"")
+        : $"{Host} · {ProbeLabel}"+(AppVersion!=null?$" · v{AppVersion}":"");
+}
 public sealed class TestoClient : IDisposable {
     private readonly HttpClient http=new(new HttpClientHandler {UseProxy=false}) {Timeout=TimeSpan.FromSeconds(4)};
     public static string ValidateHost(string host) {
@@ -20,23 +37,6 @@ public sealed class TestoClient : IDisposable {
     }
     public static string[] LocalPrefixes() => NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up && n.NetworkInterfaceType!=NetworkInterfaceType.Loopback)
         .SelectMany(n=>n.GetIPProperties().UnicastAddresses).Where(a=>a.Address.AddressFamily==AddressFamily.InterNetwork).Select(a=>string.Join('.',a.Address.ToString().Split('.')[..3])).Distinct().ToArray();
-    /// <summary>
-    /// Lähiverkosta löytynyt Testo Smart -sovellus.
-    ///
-    /// Kun lähiverkossa on kaksi Testo Smart -sovellusta, ne erotetaan toisistaan
-    /// anturien avulla: kummallakin palvelimella on oma anturivalikoimansa.
-    /// </summary>
-    /// <param name="Host">Palvelimen IP-osoite.</param>
-    /// <param name="AppVersion">Testo Smart -sovelluksen versio.</param>
-    /// <param name="Probes">Anturien mallit (esimerkiksi T115i).</param>
-    public record TestoCandidate(string Host,string? AppVersion,IReadOnlyList<string> Probes) {
-        /// <summary>Anturit yhtenä listana, esimerkiksi "T115i, T549i".</summary>
-        public string ProbeLabel=>string.Join(", ",Probes);
-        /// <summary>Listarivin teksti: osoite, anturit ja versio.</summary>
-        public string Label=>Probes.Count==0
-            ? Host+(AppVersion!=null?$" · v{AppVersion}":"")
-            : $"{Host} · {ProbeLabel}"+(AppVersion!=null?$" · v{AppVersion}":"");
-    }
     /// <summary>
     /// Etsii lähiverkosta **kaikki** Testo Smart -palvelimet.
     ///
