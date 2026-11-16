@@ -163,7 +163,7 @@ public sealed class ProjectConfiguration {
     /// Nämä täydentävät antureita: arvoa käytetään vain, kun mittarilta ei
     /// tule lukemaa. Käyttäjän sovellukseen syöttämä arvo voittaa nämä.
     /// </summary>
-    public IReadOnlyDictionary<string,double> ManualPoints {get;init;}=new Dictionary<string,double>();
+    public Dictionary<string,double> ManualPoints {get;set;}=new();
     /// <summary>
     /// Lämmitys- ja keruupiirin valinnat projektista (web-käyttöliittymän
     /// `hydronic`-sarake). Kaavio piirtyy näiden valintojen mukaan.
@@ -274,6 +274,10 @@ public sealed class ProjectConfiguration {
         compressor.Refrigerant=fluid;var equipment=S("equipment_type");var sides=EquipmentSides.Resolve(equipment,S("evap_side_type"),S("cond_side_type"));
         var manualPoints=new Dictionary<string,double>();
         if(row.TryGetProperty("manual_points",out var points)&&points.ValueKind==JsonValueKind.Object)foreach(var point in points.EnumerateObject())if(point.Value.ValueKind==JsonValueKind.Number&&point.Value.TryGetDouble(out var number)&&double.IsFinite(number))manualPoints[point.Name]=number;
+        // Vanha sarakkeen virtaama on sama tieto kuin manual_points.evap_flow.
+        // 0,00 ei ole syötetty virtaama, joten sitä ei näytetä.
+        double? FlowColumn(string key)=>row.TryGetProperty(key,out var cell)&&cell.ValueKind==JsonValueKind.Number&&cell.TryGetDouble(out var flow)&&double.IsFinite(flow)?flow:null;
+        ProjectManual.ApplyLegacyFlows(manualPoints,FlowColumn("evap_flow_l_min"),FlowColumn("cond_flow_l_min"));
         var hydronic=row.TryGetProperty("hydronic",out var hydronicRow)?HydronicAnchored.ParseOptions(hydronicRow):HydronicOptions.Default;
         // Mittauskokoonpano ja kaavion sijoittelu luetaan projektista. Puuttuva
         // sarake ei saa kaata projektin lukea, joten ne jätetään oletukseen.

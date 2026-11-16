@@ -186,7 +186,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.57";
+    public const string AppVersion="1.0.58";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -364,7 +364,12 @@ public sealed class Measurement {
     /// </summary>
     public Reading Build(string hardwareId, IEnumerable<Input> input, PowerData? power, bool threePhase, string fluid, Compressor compressor, DateTimeOffset now, out string hint, bool highPressureMeasured=true, bool heatingMode=false, string? electricalMeter=null, IEnumerable<(SetupSlot Slot,double Value)>? slotValues=null, string? evapMedium=null, string? condMedium=null, MediumOverrides? mediumOverrides=null, double electricalMeterFactor=1.0) {
         var list=input.ToList();var values=new Dictionary<string,double?>();
-        foreach(var i in list.Where(x=>x.Fresh && x.Role!="None" && x.Channel.Value!=null)) values[i.Role]=i.Channel.Value;
+        foreach(var i in list.Where(x=>x.Fresh && x.Role!="None" && x.Channel.Value!=null)) {
+            // Mitattu anturi voittaa käsinarvon, vaikka käsinarvo tulisi listassa myöhemmin.
+            var manual=i.Channel.Serial.StartsWith("MANUAL-",StringComparison.Ordinal)||i.Channel.Serial.StartsWith("PROJEKTI-",StringComparison.Ordinal);
+            if(manual&&values.TryGetValue(i.Role,out var measured)&&measured!=null)continue;
+            values[i.Role]=i.Channel.Value;
+        }
         foreach(var i in list.Where(x=>x.Fresh && x.DuctAreaM2 is >0 && x.Channel.Value!=null)) {
             if(i.Role=="AirVelocity") values["AirVolumeFlow"]=i.Channel.Value*i.DuctAreaM2*3600;
             if(i.Role=="CondAirVelocity") values["CondAirVolumeFlow"]=i.Channel.Value*i.DuctAreaM2*3600;
