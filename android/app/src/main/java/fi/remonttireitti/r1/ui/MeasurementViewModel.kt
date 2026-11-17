@@ -13,6 +13,7 @@ import fi.remonttireitti.r1.data.AlreadyRegisteredException
 import fi.remonttireitti.r1.data.OfflineReadingQueue
 import fi.remonttireitti.r1.data.R1PayloadMapper
 import fi.remonttireitti.r1.data.R1Customer
+import fi.remonttireitti.r1.data.RecordingSessionGuard
 import fi.remonttireitti.r1.data.R1Project
 import fi.remonttireitti.r1.data.R1Reading
 import fi.remonttireitti.r1.data.R1SideType
@@ -85,7 +86,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -327,6 +332,9 @@ data class AppState(
     /** Projektien haun virhe. */
     val projectError: String? = null,
 
+    /** Projektivalitsin hakee listaa. Taustahaku ei sytytä tätä. */
+    val projectsLoading: Boolean = false,
+
     /** Laitteen laajuus (yrityskohtainen / käyttäjäkohtainen). */
     val deviceScope: String = "",
 
@@ -564,6 +572,12 @@ class MeasurementViewModel(
 
     /** Mittausmoottori (laskenta ja näytteen muodostus). */
     val engine = MeasurementEngine(CopCalculator(properties))
+
+    /** Estää päällekkäiset projektihaut. */
+    private val projectSync = Mutex()
+
+    /** Etualan kahden minuutin projektihaku. */
+    private var foregroundProjectJob: Job? = null
 
     private var syncJob: Job? = null
     private var sensorJob: Job? = null
@@ -875,6 +889,10 @@ class MeasurementViewModel(
      * valitsee vain sen, mihin projektiin mittauksen näytteet tallennetaan.
      */
     private suspend fun syncProjects(accessToken: String) {
+        projectSync.withLock { syncProjectsLocked(accessToken) }
+    }
+
+    private suspend fun syncProjectsLocked(accessToken: String) {
         supabase.listProjects(accessToken)
             .onSuccess { projects ->
                 // Käsinsyötetyt arvot haetaan erikseen: sarake voi puuttua
@@ -887,7 +905,11 @@ class MeasurementViewModel(
                     project.copy(manualPoints = points[project.id] ?: emptyMap())
                 }
                 val stored = deviceStore.activeProjectId.firstOrNull()
-                val selected = withPoints.firstOrNull { it.id == stored }
+                val current = _state.value.projectId
+                // Näytöllä oleva valinta voittaa, jotta taustahaku ei vaihda
+                // projektia kesken valinnan. Muuten palautetaan viimeksi tallennettu.
+                val selected = withPoints.firstOrNull { it.id == current }
+                    ?: withPoints.firstOrNull { it.id == stored }
                 _state.value = _state.value.copy(
                     projects = withPoints,
                     compressors = catalogue,
@@ -901,6 +923,49 @@ class MeasurementViewModel(
                     projectError = error.message ?: "Projektien haku epäonnistui",
                 )
             }
+    }
+
+    /**
+     * Hakee projektit uudelleen, kun käyttäjä avaa valitsimen.
+     *
+     * Lista voi olla tyhjä, jos tabletti käynnistyi ennen kuin 4G-yhteys
+     * ehti nousta. Valitsin näyttää haun ajan pienen lataustilan.
+     */
+    fun refreshProjectsForPicker() {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(projectsLoading = true)
+            try {
+                refreshProjectsNow()
+            } finally {
+                _state.value = _state.value.copy(projectsLoading = false)
+            }
+        }
+    }
+
+    /**
+     * Käynnistää tai pysäyttää etualan projektihaun.
+     *
+     * Haku tehdään noin kahden minuutin välein vain, kun sovellus on
+     * etualalla. Taustalla listaa ei haeta.
+     */
+    fun setAppForeground(foreground: Boolean) {
+        foregroundProjectJob?.cancel()
+        foregroundProjectJob = null
+        if (!foreground) return
+        foregroundProjectJob = viewModelScope.launch {
+            while (isActive) {
+                delay(PROJECT_REFRESH_INTERVAL_MS)
+                refreshProjectsNow()
+            }
+        }
+    }
+
+    /** Hakee projektit, jos käyttäjä on kirjautunut. */
+    private suspend fun refreshProjectsNow() {
+        if (!_state.value.loggedIn) return
+        val token = deviceStore.accessToken() ?: sessionManager.refreshAccessToken()
+        if (token.isNullOrBlank()) return
+        syncProjects(token)
     }
 
     /**
@@ -1675,6 +1740,16 @@ class MeasurementViewModel(
             return false
         }
         val openSession = result.getOrNull()
+        if (openSession != null && RecordingSessionGuard.isForeign(openSession.deviceId, deviceStore.deviceId())) {
+            val label = supabase.deviceLabel(deviceStore.accessToken() ?: token, openSession.deviceId)
+            _state.value = _state.value.copy(
+                recordingActive = false,
+                recordingSessionId = null,
+                recordingStartedAt = null,
+                recordingError = RecordingSessionGuard.message(label),
+            )
+            return true
+        }
 
         // Projekti näytetään käyttöliittymässä ja näytteet tallennetaan
         // siihen, joten tunnus varmistetaan myös silloin, kun pilvi ei
@@ -2632,6 +2707,17 @@ class MeasurementViewModel(
      * vielä `null` ja istunnon palautus kaatuisi.
      */
     init {
+        // Pilviyhteyden paluu hakee projektit uudelleen. Käynnistys ilman
+        // SIM-korttia jätti listan tyhjäksi, vaikka yhteys palasi myöhemmin.
+        viewModelScope.launch {
+            _state
+                .map { it.loggedIn && it.cloudConnected }
+                .distinctUntilChanged()
+                .collect { connected ->
+                    if (connected) refreshProjectsNow()
+                }
+        }
+
         _state.value = _state.value.copy(
             // Edellisellä käyttökerralla tallentuneet näytteet näytetään
             // heti: ne lähetetään, kun yhteys palvelimeen palautuu.
@@ -2711,6 +2797,9 @@ class MeasurementViewModel(
 
         /** Sydämentyksen väli millisekunteina. */
         private const val HEARTBEAT_INTERVAL_MS = 45_000L
+
+        /** Projektien haku etualalla. */
+        private const val PROJECT_REFRESH_INTERVAL_MS = 120_000L
 
         /** Analyysin haun väli palvelimelta millisekunteina. */
         private const val ASSESSMENT_INTERVAL_MS = 10_000L

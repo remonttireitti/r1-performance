@@ -50,6 +50,39 @@ Test("Testo candidates show address sensors and version",()=>{
 var time=DateTimeOffset.Parse("2026-11-11T05:00:00Z");
 Test("Stale link, dropout only once and reconnect",()=>{var l=new Link();l.Observe(true,time);l.Expire(time.AddSeconds(16));l.Expire(time.AddSeconds(20));Assert(l.Dropouts==1);Assert(l.Stability(time.AddSeconds(20))=="katkennut");l.Observe(true,time.AddSeconds(21));Assert(l.Reconnects==1);l.Observe(false,time.AddSeconds(22));l.Observe(true,time.AddSeconds(23));Assert(l.Stability(time.AddSeconds(23))=="epävakaa");});
 Test("Invalid packet cannot fabricate zero power",()=>{try{PowerData.Parse("{\"hello\":1}");throw new Exception("accepted unrelated packet");}catch(FormatException){}});
+Test("Pressure-only UDP is accepted and does not invent power",()=>{
+    var parsed=PowerData.Parse("{\"v_supply\":5.012,\"ratio_low\":0.1382,\"ratio_high\":0.4271,\"fault_low\":0,\"fault_high\":0,\"fault_supply\":0,\"offset_low\":-0.12,\"offset_high\":0.04,\"zeroed\":1,\"zero_at\":1731840000,\"p_low\":2.150,\"p_high\":18.400}");
+    Assert(!parsed.HasElectrical,"painepaketti ei ole sähkömittaus");
+    Assert(parsed.HasPressure,"painekentät");
+    Assert(!parsed.Values.ContainsKey("tp"),"nollatehoa ei keksitä");
+    Near(parsed.EspLowBarG,2.150);
+    Near(parsed.EspHighBarG,18.400);
+});
+Test("Faulted ESP pressure is not a usable reading",()=>{
+    var parsed=PowerData.Parse("{\"p_low\":1.0,\"p_high\":20.0,\"v_supply\":3.2,\"fault_low\":1,\"fault_high\":0,\"fault_supply\":1}");
+    Assert(parsed.HasPressure && !parsed.HasElectrical);
+    Assert(parsed.EspLowBarG==null && parsed.EspHighBarG==null,"viallinen kanava ja syöttö");
+});
+Test("Missing ESP pressure is computed from the ratio",()=>{
+    var parsed=PowerData.Parse("{\"ratio_low\":0.5,\"fault_low\":0,\"fault_supply\":0,\"offset_low\":0.0}");
+    Near(parsed.EspLowBarG,22.5,1e-6);
+    Assert(parsed.EspHighBarG==null,"korkeapainetta ei arvata");
+});
+Test("Power packet keeps electrical values when pressure is included",()=>{
+    var parsed=PowerData.Parse("{\"tp\":12.34,\"p\":12.34,\"p1\":4.1,\"p_low\":2.15,\"p_high\":18.4,\"fault_low\":0,\"fault_high\":0,\"fault_supply\":0}");
+    Assert(parsed.HasElectrical);
+    Near(parsed.EffectiveKw(true),12.34);
+    Near(parsed.Values["p1"],4.1);
+    Near(parsed.EspLowBarG,2.15);
+    Near(parsed.EspHighBarG,18.4);
+});
+Test("Another device's open recording blocks a second start",()=>{
+    Assert(RecordingSessionGuard.IsForeign("device-other","device-pc"));
+    Assert(!RecordingSessionGuard.IsForeign("device-pc","device-pc"),"oma jakso jatkuu");
+    Assert(!RecordingSessionGuard.IsForeign(null,"device-pc"),"tuntematon jakso ei ole toisen laitteen");
+    Assert(!RecordingSessionGuard.IsForeign("","device-pc"));
+    Assert(RecordingSessionGuard.Message("PC-varasto")=="Tallennus käynnissä laitteella PC-varasto");
+});
 var power=PowerData.Parse("{\"tp\":3,\"p1\":1,\"p2\":1,\"p3\":1,\"u1\":230}");
 Test("1 phase / 3 phase",()=>{Near(power.EffectiveKw(true),3);Near(power.EffectiveKw(false),1);});
 Test("Clamp power stays one phase and is not multiplied",()=>{
@@ -64,6 +97,19 @@ Test("Clamp power stays one phase and is not multiplied",()=>{
     Near(Measurement.TestoPowerKw(measured,null,false),1);
 });
 var engine=new Measurement();
+Test("ESP pressure fills only the side Testo is not assigned to",()=>{
+    var inputs=EspPressureRelay.Inputs(lowAssigned:false,highAssigned:true,highMeasured:true,lowBarG:2.1,highBarG:30);
+    Assert(inputs.Count==1 && inputs[0].Role=="LowPressure","vain vapaa puoli");
+    Near(inputs[0].Channel.Value,2.1);
+    var none=EspPressureRelay.Inputs(true,true,true,2.1,30);
+    Assert(none.Count==0,"Testo voittaa molemmat");
+    var noHigh=EspPressureRelay.Inputs(false,false,false,2.1,30);
+    Assert(noHigh.Count==1 && noHigh[0].Role=="LowPressure","korkeapainetta ei mitata");
+    var suction=new Input(new Channel("t","T115i","Temperature","1",Kind.Temperature,10,"°C"),"SuctionTemperature",true);
+    var reading=engine.Build("PC-T",inputs.Append(suction),null,false,"R410A",new(),time,out _);
+    Near(reading.payload["p_low_barg"],2.1);
+    Assert(reading.payload["p_high_barg"]==null,"korkeapaine jää Testolle");
+});
 Test("Testo-mittari lähettää virran ja 3-vaiheen arvion",()=>{
     var current=new Channel("t","T770","ClampCurrentAC","1",Kind.Current,4.2,"A");
     var reading=engine.Build("PC-T",new[]{new Input(current,"ElectricalCurrent",true)},null,true,"R410A",new(),time,out _,electricalMeter:"testo");

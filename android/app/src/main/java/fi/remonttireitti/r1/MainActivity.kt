@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
                     onStartMeasurement = viewModel::startMeasurement,
                     onStopMeasurement = viewModel::stopMeasurement,
                     onSelectProject = viewModel::selectProject,
+                    onRefreshProjects = viewModel::refreshProjectsForPicker,
                     onHeatingModeChange = viewModel::setHeatingMode,
                     onStartRecording = viewModel::startRecording,
                     onStopRecording = viewModel::stopRecording,
@@ -137,10 +138,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        viewModel.setAppForeground(true)
         MeasurementKeepAliveService.sync(this, viewModel.state.value.measuring)
     }
 
     override fun onStop() {
+        viewModel.setAppForeground(false)
         super.onStop()
         // Palvelu jää käyntiin, jos mittaus jatkuu: laite on kohteessa
         // ilman ylläpitäjää, joten prosessi ei saa tukehtua.

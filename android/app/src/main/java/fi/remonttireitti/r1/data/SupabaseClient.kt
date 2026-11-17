@@ -378,8 +378,13 @@ class SupabaseClient(
             // Avoin jakso otetaan käyttöön, uutta ei avata. Näin vanhentunut
             // jakso ei lukitse uutta tallennusta, ja sähkökatkon jälkeen
             // mittaus jatkuu samaan jaksoon.
-            val existing = findOpenRecordingSessionId(accessToken, projectId)
-            if (!existing.isNullOrBlank()) return@runCatching existing
+            val existing = findOpenRecordingSession(accessToken, projectId).getOrNull()
+            if (existing != null) {
+                if (RecordingSessionGuard.isForeign(existing.deviceId, deviceId)) {
+                    throw SupabaseException(RecordingSessionGuard.message(deviceLabel(accessToken, existing.deviceId)))
+                }
+                return@runCatching existing.id
+            }
 
             val body = buildJsonObject {
                 put("project_id", projectId)
@@ -393,33 +398,47 @@ class SupabaseClient(
                 body = body,
             )
             if (inserted.code !in 200..299) {
-                // Jakso on voinut avautua samalla hetkellä toisella laitteella:
-                // silloin käytetään sitä eikä mitään ei jää lukkiutumaan.
-                val concurrent = findOpenRecordingSessionId(accessToken, projectId)
-                if (!concurrent.isNullOrBlank()) return@runCatching concurrent
+                // Jakso on voinut avautua samalla hetkellä toisella laitteella.
+                // Omaa jaksoa jatketaan. Toisen laitteen jaksoa ei oteta käyttöön.
+                val concurrent = findOpenRecordingSession(accessToken, projectId).getOrNull()
+                if (concurrent != null) {
+                    if (RecordingSessionGuard.isForeign(concurrent.deviceId, deviceId)) {
+                        throw SupabaseException(RecordingSessionGuard.message(deviceLabel(accessToken, concurrent.deviceId)))
+                    }
+                    return@runCatching concurrent.id
+                }
                 throw SupabaseException("Tallennusjakson aloitus epäonnistui (${inserted.code}).")
             }
-            val id = findOpenRecordingSessionId(accessToken, projectId)
+            val created = findOpenRecordingSession(accessToken, projectId).getOrNull()
+            if (created != null && RecordingSessionGuard.isForeign(created.deviceId, deviceId)) {
+                throw SupabaseException(RecordingSessionGuard.message(deviceLabel(accessToken, created.deviceId)))
+            }
+            val id = created?.id
             if (id.isNullOrBlank()) throw SupabaseException("Tallennusjaksoa ei löytynyt.")
             id
         }
     }
 
     /**
-     * Etsii projektin avoimen tallennusjakson tunnuksen.
+     * Laitteen nimi tallennusviestiin.
      *
-     * @param accessToken käyttäjän access token
-     * @param projectId projekti, jonka jakso haetaan
-     * @return avoimen jakson tunnus tai null, jos jaksoa ei ole auki
+     * Haku käyttää käyttäjän tunnusta. Jos nimeä ei saada, viesti kertoo
+     * vain että tallennus on toisella laitteella.
      */
-    private suspend fun findOpenRecordingSessionId(accessToken: String, projectId: String): String? {
-        val open = request(
+    suspend fun deviceLabel(accessToken: String, deviceId: String?): String = withContext(Dispatchers.IO) {
+        deviceLabelNow(accessToken, deviceId)
+    }
+
+    private fun deviceLabelNow(accessToken: String, deviceId: String?): String {
+        if (deviceId.isNullOrBlank()) return "toinen laite"
+        val response = request(
             method = "GET",
-            path = "/rest/v1/r1_recording_sessions?project_id=eq.$projectId&ended_at=is.null&select=id",
+            path = "/rest/v1/r1_devices?id=eq.${java.net.URLEncoder.encode(deviceId, "UTF-8")}" +
+                "&select=name,hardware_id&limit=1",
             headers = authHeaders(accessToken),
         )
-        if (open.code !in 200..299) return null
-        return Regex("\"id\"\\s*:\\s*\"([^\"]+)\"").find(open.body)?.groupValues?.get(1)
+        if (response.code !in 200..299) return "toinen laite"
+        return DeviceLabelParser.parse(response.body) ?: "toinen laite"
     }
 
     /**
@@ -463,7 +482,7 @@ class SupabaseClient(
             val response = request(
                 method = "GET",
                 path = "/rest/v1/r1_recording_sessions?project_id=eq.$projectId" +
-                    "&ended_at=is.null&select=id,started_at&order=started_at.desc",
+                    "&ended_at=is.null&select=id,started_at,device_id&order=started_at.desc",
                 headers = authHeaders(accessToken),
             )
             if (response.code !in 200..299) {

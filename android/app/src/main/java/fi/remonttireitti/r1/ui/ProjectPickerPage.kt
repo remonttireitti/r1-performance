@@ -77,7 +77,7 @@ fun ProjectPickerPage(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            if (state.loading) {
+            if (state.loading || state.projectsLoading) {
                 Text(
                     "Haetaan projekteja…",
                     style = MaterialTheme.typography.bodySmall,
@@ -90,7 +90,7 @@ fun ProjectPickerPage(
                 Text(message, style = MaterialTheme.typography.bodySmall, color = R1Colors.Danger)
             }
 
-            if (!state.loading && state.projects.isEmpty()) {
+            if (!state.loading && !state.projectsLoading && state.projects.isEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 WebCard(padding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
                     Text(

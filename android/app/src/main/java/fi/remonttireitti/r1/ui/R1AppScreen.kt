@@ -111,6 +111,7 @@ fun R1AppScreen(
     onStartMeasurement: () -> Unit,
     onStopMeasurement: () -> Unit,
     onSelectProject: (String?) -> Unit,
+    onRefreshProjects: () -> Unit = {},
     onHeatingModeChange: (Boolean) -> Unit,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
@@ -170,6 +171,10 @@ fun R1AppScreen(
         if (!logPhReady && resultsPane == ResultsPane.LogPh) resultsPane = ResultsPane.Trend
     }
 
+    LaunchedEffect(showProjectPicker) {
+        if (showProjectPicker) onRefreshProjects()
+    }
+
     if (showProjectPicker) {
         ProjectPickerPage(
             state = state,
@@ -191,6 +196,7 @@ fun R1AppScreen(
         WebTopBar(
             state = state,
             onSelectProject = onSelectProject,
+            onRefreshProjects = onRefreshProjects,
             onToggleRecording = { if (state.recordingActive) onStopRecording() else onStartRecording() },
             onHeatingModeChange = onHeatingModeChange,
             onToggleTheme = {
