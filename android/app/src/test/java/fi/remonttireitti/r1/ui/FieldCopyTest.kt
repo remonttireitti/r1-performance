@@ -2,8 +2,12 @@ package fi.remonttireitti.r1.ui
 
 import fi.remonttireitti.r1.measurement.Assessment
 import fi.remonttireitti.r1.measurement.AssessmentLevel
+import fi.remonttireitti.r1.measurement.ProbeRole
+import fi.remonttireitti.r1.measurement.SensorSnapshot
+import fi.remonttireitti.r1.measurement.SensorStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -176,6 +180,43 @@ class FieldCopyTest {
         val error = friendlyError(text, ErrorPlace.Cloud)
         assertEquals(text, error?.summary)
         assertEquals(text, error?.detail)
+    }
+
+    @Test
+    fun `sahkotehon laatta lukee saman tehon kuin tulostaulu`() {
+        val sensors = SensorSnapshot(electricalPowerKw = 1.0)
+        // Anturikartta ei tunne sähkötehoa. Shellyn kokonaisteho on effectivePowerKw.
+        assertNull(SensorStatus.valueOf(ProbeRole.ElectricalPower, sensors))
+        assertEquals(2.62, liveRoleValue(ProbeRole.ElectricalPower, sensors, 2.62)!!, 1e-9)
+        assertEquals(0.0, liveRoleValue(ProbeRole.ElectricalPower, SensorSnapshot(), 0.0)!!, 0.0)
+        assertNull(liveRoleValue(ProbeRole.ElectricalPower, SensorSnapshot(), null))
+        assertEquals(4.4, liveRoleValue(ProbeRole.LowPressure, SensorSnapshot(pLowBarG = 4.4), 2.62)!!, 1e-9)
+    }
+
+    @Test
+    fun `valmiusrivi sanoo puutteet yhdella rivilla`() {
+        val rows = readiness(
+            projectName = null,
+            loading = false,
+            testoConnected = true,
+            testoStatus = "Yhdistetty",
+            electricalConnected = false,
+            electricalRequired = true,
+            electricalDetail = "Ei yhteyttä",
+            cloudConnected = true,
+        )
+        assertEquals("Puuttuu: Mittausprojekti, Sähkömittari", readinessStripText(rows))
+        val ready = readiness(
+            projectName = "Kohde",
+            loading = false,
+            testoConnected = true,
+            testoStatus = "Yhdistetty",
+            electricalConnected = true,
+            electricalRequired = true,
+            electricalDetail = "Shelly",
+            cloudConnected = true,
+        )
+        assertEquals("Valmis", readinessStripText(ready))
     }
 
     @Test

@@ -201,14 +201,24 @@ fun R1AppScreen(
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                AppTab.Live -> ScrollablePage {
-                    LivePage(
-                        state = state,
-                        onStartRecording = onStartRecording,
-                        onStopRecording = onStopRecording,
-                        onOpenProject = { showProjectPicker = true },
-                        onOpenDevice = { openDeviceCard(it) },
-                        onManualSensorChange = onManualSensorChange,
+                AppTab.Live -> Column(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        LivePage(
+                            state = state,
+                            onOpenProject = { showProjectPicker = true },
+                            onOpenDevice = { openDeviceCard(it) },
+                            onManualSensorChange = onManualSensorChange,
+                        )
+                    }
+                    RecordingActionBar(
+                        recordingActive = state.recordingActive,
+                        caption = state.recordingCaption(),
+                        onStart = onStartRecording,
+                        onStop = onStopRecording,
                     )
                 }
                 AppTab.Results -> ScrollablePage {
@@ -374,6 +384,12 @@ private fun DeviceCards(
                 "Syöttövaihe tulee web-projektista.",
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.TextMuted,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ClampCheckPanel(
+            electrical = state.electrical,
+            threePhase = state.supplyPhase.usesThreeMeters,
+            measuresPhases = state.electricalSource.measuresPhases,
         )
         Spacer(modifier = Modifier.height(8.dp))
         ElectricalPanel(

@@ -37,12 +37,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.MeasurementPositions
 import fi.remonttireitti.r1.measurement.MeasurementSlot
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProjectRequirements
-import fi.remonttireitti.r1.measurement.SensorStatus
+import fi.remonttireitti.r1.measurement.clampCheck
 import fi.remonttireitti.r1.measurement.slotValue
 import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.ui.theme.R1Colors
@@ -59,12 +60,11 @@ import kotlin.math.sin
  * -sovelluksessa. Sen lisäksi näytetään projektin omat mittauspisteet, joten
  * sama sovellus näyttää aina juuri kohteen mittauspisteet.
  *
- * Kaaviota ei ole: kaikki mitattu näkyy suoraan näytöllä. Tallennusjakso
- * aloitetaan ja lopetetaan sivun alareunan napista.
+ * Kaaviota ei ole: kaikki mitattu näkyy suoraan näytöllä, valmius on yksi
+ * rivi mittareiden alla. Tallennusjakso aloitetaan ja lopetetaan sivun
+ * alareunan napista.
  *
  * @param state sovelluksen tila
- * @param onStartRecording tallennuksen aloitus
- * @param onStopRecording tallennuksen lopetus
  * @param onOpenProject mittausprojektin valinta
  * @param onOpenDevice laitekortti, joka korjaa valmiusrivin
  * @param onManualSensorChange käsinarvo puuttuvalle pisteelle
@@ -72,8 +72,6 @@ import kotlin.math.sin
 @Composable
 fun LivePage(
     state: AppState,
-    onStartRecording: () -> Unit,
-    onStopRecording: () -> Unit,
     onOpenProject: () -> Unit,
     onOpenDevice: (DeviceTarget) -> Unit,
     onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
@@ -100,12 +98,17 @@ fun LivePage(
     // Mittauskokoonpano on kokonaisuuden totuus: kun verkkokäyttöliittymä on
     // määritellyt paikat, ne näytetään sellaisinaan käyttäjän nimineen.
     val plan = state.measurementPlan
-    val points = if (plan != null) {
+    val measured = if (plan != null) {
         plan.slots.map { slot ->
+            val role = MeasurementPositions.role(slot.position)
             LivePoint(
-                role = MeasurementPositions.role(slot.position),
+                role = role,
                 label = slot.label,
-                value = slotValue(slot, sensors),
+                value = if (role == ProbeRole.ElectricalPower) {
+                    liveRoleValue(role, sensors, state.effectivePowerKw)
+                } else {
+                    slotValue(slot, sensors)
+                },
                 unit = MeasurementPositions.unit(slot.position),
                 channel = channelLabelForSlot(state, slot),
             )
@@ -115,17 +118,44 @@ fun LivePage(
             LivePoint(
                 role = role,
                 label = requirements.firstOrNull { it.role == role }?.label ?: role.label,
-                value = SensorStatus.valueOf(role, sensors),
+                value = liveRoleValue(role, sensors, state.effectivePowerKw),
                 unit = unitFor(role),
                 channel = channelLabel(state, role),
             )
         }
     }
+    // Sähköteho näytetään aina, kun projekti käyttää sähköä. Kokoonpanon
+    // paikoissa ei ole sähkömittaria, mutta Shellyn tai ESP32:n teho on
+    // silti se, mitä juuri nyt mitataan.
+    val showElectrical = project?.electricalEnabled != false
+    val points = measured.map { point ->
+        if (point.role == ProbeRole.ElectricalPower) point.asElectrical(state) else point
+    }.let { list ->
+        if (showElectrical && list.none { it.role == ProbeRole.ElectricalPower }) {
+            list + LivePoint(
+                role = ProbeRole.ElectricalPower,
+                label = ProbeRole.ElectricalPower.label,
+                value = liveRoleValue(ProbeRole.ElectricalPower, sensors, state.effectivePowerKw),
+                unit = "kW",
+                channel = electricalChannel(state),
+            )
+        } else {
+            list
+        }
+    }
     val gauges = points.filter { it.range() != null }
     val numbers = points.filter { it.range() == null }
+        .sortedBy { if (it.role == ProbeRole.ElectricalPower) 0 else 1 }
     var editing by remember { mutableStateOf<LivePoint?>(null) }
     var manualOpen by remember { mutableStateOf(false) }
+    var readinessOpen by remember { mutableStateOf(false) }
+    var clampOpen by remember { mutableStateOf(false) }
     val rows = state.readinessRows()
+    val clamp = if (state.electricalSource.measuresPhases) {
+        state.electrical?.let { clampCheck(it, state.supplyPhase.usesThreeMeters) }
+    } else {
+        null
+    }
 
     editing?.let { point ->
         val key = manualKeyFor(point.role)
@@ -166,22 +196,6 @@ fun LivePage(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ReadinessChecklist(
-            rows = rows,
-            recordingText = state.recordingCaption(),
-            recordingActive = state.recordingActive,
-            onRow = { row ->
-                when (row.id) {
-                    ReadyId.Project -> onOpenProject()
-                    ReadyId.Testo -> onOpenDevice(DeviceTarget.Testo)
-                    ReadyId.Electrical -> onOpenDevice(DeviceTarget.Electrical)
-                    ReadyId.Cloud -> onOpenDevice(DeviceTarget.Cloud)
-                }
-            },
-            onStart = onStartRecording,
-            onStop = onStopRecording,
-        )
-
         if (gauges.isNotEmpty()) {
             WebCard {
                 WebSectionHead(
@@ -202,9 +216,40 @@ fun LivePage(
                     subtitle = "Lukemat tulevat mittareilta. Napauta pistettä, jos anturi puuttuu.",
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                NumberGrid(points = numbers, onEdit = { editing = it })
+                NumberGrid(
+                    points = numbers,
+                    clampSummary = clamp?.summary,
+                    clampOk = clamp?.ok == true,
+                    clampOpen = clampOpen,
+                    onEdit = { editing = it },
+                    onToggleClamp = { clampOpen = !clampOpen },
+                )
             }
         }
+
+        if (clampOpen) {
+            WebCard {
+                ClampCheckPanel(
+                    electrical = state.electrical,
+                    threePhase = state.supplyPhase.usesThreeMeters,
+                    measuresPhases = state.electricalSource.measuresPhases,
+                )
+            }
+        }
+
+        ReadinessStrip(
+            rows = rows,
+            expanded = readinessOpen,
+            onToggle = { readinessOpen = !readinessOpen },
+            onRow = { row ->
+                when (row.id) {
+                    ReadyId.Project -> onOpenProject()
+                    ReadyId.Testo -> onOpenDevice(DeviceTarget.Testo)
+                    ReadyId.Electrical -> onOpenDevice(DeviceTarget.Electrical)
+                    ReadyId.Cloud -> onOpenDevice(DeviceTarget.Cloud)
+                }
+            },
+        )
 
         WebGhostButton(
             text = "Käsinsyöttö",
@@ -403,9 +448,27 @@ private fun GaugeCard(point: LivePoint, onEdit: () -> Unit, modifier: Modifier =
  * @param points näytettävät pisteet
  */
 @Composable
-private fun NumberGrid(points: List<LivePoint>, onEdit: (LivePoint) -> Unit) {
+private fun NumberGrid(
+    points: List<LivePoint>,
+    clampSummary: String?,
+    clampOk: Boolean,
+    clampOpen: Boolean,
+    onEdit: (LivePoint) -> Unit,
+    onToggleClamp: () -> Unit,
+) {
     WebResponsiveGrid(items = points, minColumnWidth = 132.dp, gap = 10.dp) { point ->
-        NumberCard(point = point, onEdit = { onEdit(point) })
+        val electrical = point.role == ProbeRole.ElectricalPower
+        NumberCard(
+            point = point,
+            onEdit = { if (electrical) onToggleClamp() else onEdit(point) },
+            footer = if (electrical) clampSummary else null,
+            footerOk = clampOk,
+            hint = if (electrical) {
+                if (clampOpen) "Sulje pihtitarkistus" else "Pihtien tarkistus"
+            } else {
+                null
+            },
+        )
     }
 }
 
@@ -416,7 +479,14 @@ private fun NumberGrid(points: List<LivePoint>, onEdit: (LivePoint) -> Unit) {
  * @param modifier asettelu
  */
 @Composable
-private fun NumberCard(point: LivePoint, onEdit: () -> Unit, modifier: Modifier = Modifier) {
+private fun NumberCard(
+    point: LivePoint,
+    onEdit: () -> Unit,
+    modifier: Modifier = Modifier,
+    footer: String? = null,
+    footerOk: Boolean = false,
+    hint: String? = null,
+) {
     Column(
         modifier = modifier
             .heightIn(min = 48.dp)
@@ -461,6 +531,23 @@ private fun NumberCard(point: LivePoint, onEdit: () -> Unit, modifier: Modifier 
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(point.unit, style = MaterialTheme.typography.labelSmall, color = R1Colors.TextMuted)
             }
+        }
+        if (footer != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                footer,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (footerOk) R1Colors.Success else R1Colors.Warning,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (hint != null) {
+            Text(
+                hint,
+                style = MaterialTheme.typography.labelLarge,
+                color = R1Colors.PrimaryText,
+            )
         }
     }
 }
@@ -543,6 +630,30 @@ private fun unitFor(role: ProbeRole): String = when (role) {
  * @param state sovelluksen tila
  * @param role anturin rooli
  */
+/** Sähköteho-laatta käyttää mittarin lähdettä, ei Testo-kanavaa. */
+private fun LivePoint.asElectrical(state: AppState): LivePoint = copy(
+    label = ProbeRole.ElectricalPower.label,
+    value = liveRoleValue(ProbeRole.ElectricalPower, state.effectiveSensors, state.effectivePowerKw),
+    unit = "kW",
+    channel = electricalChannel(state),
+)
+
+/** Mistä sähköteho luetaan. Sama lähde kuin muualla näytöllä. */
+private fun electricalChannel(state: AppState): String = when {
+    state.powerConnected -> "ESP32"
+    state.shellyConnected -> "Shelly"
+    else -> sourceName(state.electricalSource)
+}
+
+/** Projektin sähkölähteen nimi, kun mittari ei ole yhteydessä. */
+private fun sourceName(source: ElectricalSource): String = when (source) {
+    ElectricalSource.Shelly -> "Shelly"
+    ElectricalSource.Esp32 -> "ESP32"
+    ElectricalSource.Testo -> "Testo"
+    ElectricalSource.Manual -> "Käsilukema"
+    ElectricalSource.AirflowEstimate -> "Arvio"
+}
+
 private fun channelLabel(state: AppState, role: ProbeRole): String {
     val key = state.channelRoles.entries.firstOrNull { it.value == role }?.key ?: return ""
     return channelLabelFor(state, key)
