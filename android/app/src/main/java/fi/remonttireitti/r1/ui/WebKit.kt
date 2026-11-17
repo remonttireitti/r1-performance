@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -283,7 +284,7 @@ fun WebPrimaryButton(
             containerColor = if (danger) R1Colors.Danger else R1Colors.Primary,
             contentColor = Color.White,
         ),
-        modifier = modifier.height(48.dp),
+        modifier = modifier.height(56.dp),
     ) {
         Text(text = text, style = MaterialTheme.typography.labelLarge)
     }
@@ -309,7 +310,7 @@ fun WebGhostButton(
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, R1Colors.Border),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = R1Colors.PrimaryText),
-        modifier = modifier.height(46.dp),
+        modifier = modifier.height(48.dp),
     ) {
         Text(text = text, style = MaterialTheme.typography.labelLarge)
     }
@@ -368,10 +369,13 @@ fun WebBottomNav(
             val active = tab == selected
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
                 modifier = Modifier
+                    .heightIn(min = 56.dp)
+                    .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { onSelect(tab) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
             ) {
                 Box(
                     modifier = Modifier
@@ -383,9 +387,8 @@ fun WebBottomNav(
                 Spacer(modifier = Modifier.height(5.dp))
                 Text(
                     text = tab.label,
-                    style = MaterialTheme.typography.labelSmall.copy(
+                    style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        letterSpacing = 0.05f.em,
                     ),
                     color = if (active) R1Colors.PrimaryText else R1Colors.TextMuted,
                 )

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -97,10 +98,9 @@ import java.time.format.DateTimeFormatter
 /**
  * Tablet-sovelluksen päänäkymä.
  *
- * Rakenne on sama kuin R1 Mittari PC -sovelluksessa: yläreuna, välilehdet
- * (MITTAUS, ASETUKSET), mittausnäkymä (laskentatulokset, arvio ja trendi)
- * sekä alapalkki. Piirikaaviota ei ole: kaavio näytetään webissä ja
- * PC-sovelluksessa.
+ * Tabletti on välittäjä mittarien (Testo, Shelly/ESP32) ja bc-smartappin
+ * välillä. Neljä välilehteä: Mittaus, Laitteet, Tulokset ja Asetukset.
+ * Projektin asetukset näytetään lukutilassa. Diagnoosi tulee palvelimelta.
  */
 @Composable
 fun R1AppScreen(
@@ -150,28 +150,38 @@ fun R1AppScreen(
         return
     }
 
-    // Mittausprojekti valitaan ennen sovellukseen siirtymistä: kaikki
-    // mittauspisteet, anturit ja tallennus liittyvät yhteen projektiin.
-    // Valinta muistetaan, joten seuraavalla käynnistyksellä sovellus aukeaa
-    // suoraan valittuun projektiin.
-    if (state.projectId.isNullOrBlank() && state.projects.isNotEmpty()) {
-        ProjectPickerPage(state = state, onSelectProject = onSelectProject)
-        return
-    }
-
     var tab by rememberSaveable { mutableStateOf(AppTab.Live) }
     var settingsTab by rememberSaveable { mutableStateOf(SettingsTab.Measurement) }
+    var showProjectPicker by rememberSaveable { mutableStateOf(false) }
+    var openDeviceName by rememberSaveable { mutableStateOf("") }
+    val openDevice = openDeviceName.takeIf { it.isNotEmpty() }?.let { name ->
+        runCatching { DeviceTarget.valueOf(name) }.getOrNull()
+    }
+    var resultsPane by rememberSaveable { mutableStateOf(ResultsPane.Trend) }
 
-    // Log p - h -kaavio näytetään vasta, kun kaikki sen piirtämiseksi
+    // Log p-h -kaavio näytetään vasta, kun kaikki sen piirtämiseksi
     // tarvittavat mittaukset ovat olemassa. Osittainen kaavio olisi
     // harhaanjohtava.
     val logPhReady = LogPhAvailability.canDraw(state.effectiveSensors)
-    val tabs = remember(logPhReady) {
-        AppTab.entries.filter { it != AppTab.LogPh || logPhReady }
-    }
-    // Jos kaavio ei ole enää piirrettävissä, siirrytään etusivulle.
     LaunchedEffect(logPhReady) {
-        if (!logPhReady && tab == AppTab.LogPh) tab = AppTab.Live
+        if (!logPhReady && resultsPane == ResultsPane.LogPh) resultsPane = ResultsPane.Trend
+    }
+
+    if (showProjectPicker) {
+        ProjectPickerPage(
+            state = state,
+            onSelectProject = { id ->
+                onSelectProject(id)
+                showProjectPicker = false
+            },
+            onBack = { showProjectPicker = false },
+        )
+        return
+    }
+
+    fun openDeviceCard(target: DeviceTarget) {
+        tab = AppTab.Devices
+        openDeviceName = target.name
     }
 
     Column(modifier = Modifier.fillMaxSize().background(R1Colors.BgPage)) {
@@ -184,39 +194,48 @@ fun R1AppScreen(
                 onThemeModeChange(if (state.themeMode.isDark) ThemeMode.LIGHT else ThemeMode.DARK)
             },
             onOpenUpdate = { state.updateAvailable?.let { onOpenUpdate(it.apkUrl) } },
+            onOpenTesto = { openDeviceCard(DeviceTarget.Testo) },
+            onOpenElectrical = { openDeviceCard(DeviceTarget.Electrical) },
+            onOpenCloud = { openDeviceCard(DeviceTarget.Cloud) },
         )
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                // Etusivu: projektin mittauspisteet ja tallennus.
                 AppTab.Live -> ScrollablePage {
                     LivePage(
                         state = state,
                         onStartRecording = onStartRecording,
                         onStopRecording = onStopRecording,
+                        onOpenProject = { showProjectPicker = true },
+                        onOpenDevice = { openDeviceCard(it) },
+                        onManualSensorChange = onManualSensorChange,
                     )
                 }
-                AppTab.Trends -> ScrollablePage {
-                    TrendCombinedChartCard(history = state.history)
+                AppTab.Results -> ScrollablePage {
+                    val panes = buildList {
+                        add(ResultsPane.Trend)
+                        add(ResultsPane.Assessment)
+                        if (logPhReady) add(ResultsPane.LogPh)
+                    }
+                    SegmentStrip(
+                        labels = panes.map { it.label },
+                        selected = panes.indexOf(resultsPane).coerceAtLeast(0),
+                        onSelect = { resultsPane = panes[it] },
+                    )
+                    when (resultsPane) {
+                        ResultsPane.Trend -> TrendCombinedChartCard(history = state.history)
+                        ResultsPane.Assessment -> DiagnosticsView(state = state)
+                        ResultsPane.LogPh -> LogPhPage(state = state)
+                    }
                 }
-                AppTab.LogPh -> ScrollablePage {
-                    LogPhPage(state = state)
-                }
-                AppTab.Assessment -> ScrollablePage {
-                    DiagnosticsView(state = state)
-                }
-                // Laitteet ja anturit: yhteydet, sähkömittari ja anturien
-                // roolit samalla sivulla, jotta mittauksen kannalta olennainen
-                // löytyy yhdestä paikasta.
-                AppTab.Meters -> ScrollablePage {
-                    ConnectionPanel(
+                AppTab.Devices -> ScrollablePage {
+                    DeviceCards(
                         state = state,
+                        open = openDevice,
+                        onOpen = { openDeviceName = it?.name.orEmpty() },
                         onTestoHostChange = onTestoHostChange,
                         onTestoScan = onTestoScan,
                         onTestoCandidateSelect = onTestoCandidateSelect,
-                    )
-                    ElectricalPanel(
-                        state = state,
                         onElectricalSourceChange = onElectricalSourceChange,
                         onManualElectricalChange = onManualElectricalChange,
                         onReferenceCopChange = onReferenceCopChange,
@@ -224,30 +243,25 @@ fun R1AppScreen(
                         onShellySubnetChange = onShellySubnetChange,
                         onScanShelly = onScanShelly,
                         onSaveElectricalMeter = onSaveElectricalMeter,
-                    )
-                    ProbePanel(
-                        state = state,
                         onChannelRoleChange = onChannelRoleChange,
                         onChannelSlotChange = onChannelSlotChange,
                         onAirDuctChange = onAirDuctChange,
-                    )
-                    ProjectPointsPanel(state = state)
-                    // Puuttuvat mittauspisteet täydennetään käsin.
-                    ManualSensorPanel(state = state, onManualSensorChange = onManualSensorChange)
-                    MeasurementActions(
-                        state = state,
-                        onStart = onStartMeasurement,
-                        onStop = onStopMeasurement,
                     )
                 }
                 AppTab.Settings -> ScrollablePage {
                     SettingsTabStrip(selected = settingsTab, onSelect = { settingsTab = it })
                     when (settingsTab) {
                         SettingsTab.Measurement -> {
+                            ProjectFactsCard(state = state)
                             ConfigPanel(
                                 state = state,
                                 onRefrigerantChange = onRefrigerantChange,
                                 onSaveRefrigerant = onSaveRefrigerant,
+                            )
+                            MeasurementActions(
+                                state = state,
+                                onStart = onStartMeasurement,
+                                onStop = onStopMeasurement,
                             )
                         }
                         SettingsTab.Charge -> ChargePanel(
@@ -281,7 +295,162 @@ fun R1AppScreen(
         }
 
         WebStatusStrip(state = state)
-        WebBottomNav(selected = tab, onSelect = { tab = it }, tabs = tabs)
+        WebBottomNav(selected = tab, onSelect = { tab = it })
+    }
+}
+
+/** Tulokset-välilehden osiot. Log p-h vain, kun kaavio on piirrettävissä. */
+private enum class ResultsPane(val label: String) {
+    Trend("Trendi"),
+    Assessment("Arvio"),
+    LogPh("Log p-h"),
+}
+
+/**
+ * Laitteet omina kortteinaan.
+ *
+ * Kiinni oleva kortti näyttää vain nimen ja tilan. Käsinsyöttö on
+ * Mittaus-välilehden pisteissä, ei tässä.
+ */
+@Composable
+private fun DeviceCards(
+    state: AppState,
+    open: DeviceTarget?,
+    onOpen: (DeviceTarget?) -> Unit,
+    onTestoHostChange: (String?) -> Unit,
+    onTestoScan: () -> Unit,
+    onTestoCandidateSelect: (TestoCandidate) -> Unit,
+    onElectricalSourceChange: (ElectricalSource) -> Unit,
+    onManualElectricalChange: (Double?, Double?, Double?, Double?) -> Unit,
+    onReferenceCopChange: (Double) -> Unit,
+    onShellyHostChange: (String) -> Unit,
+    onShellySubnetChange: (String) -> Unit,
+    onScanShelly: () -> Unit,
+    onSaveElectricalMeter: () -> Unit,
+    onChannelRoleChange: (String, ProbeRole) -> Unit,
+    onChannelSlotChange: (String, String?) -> Unit,
+    onAirDuctChange: (String, AirDuct) -> Unit,
+) {
+    fun toggle(target: DeviceTarget) {
+        onOpen(if (open == target) null else target)
+    }
+    CollapsibleDeviceCard(
+        title = "Testo Smart",
+        status = if (state.testoConnected) state.testoStatusText else "Ei yhteyttä",
+        tone = if (state.testoConnected) ReadyTone.Ready else ReadyTone.Missing,
+        expanded = open == DeviceTarget.Testo,
+        onToggle = { toggle(DeviceTarget.Testo) },
+    ) {
+        TestoSourceBlock(
+            state = state,
+            onTestoHostChange = onTestoHostChange,
+            onTestoScan = onTestoScan,
+            onTestoCandidateSelect = onTestoCandidateSelect,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        ProbePanel(
+            state = state,
+            onChannelRoleChange = onChannelRoleChange,
+            onChannelSlotChange = onChannelSlotChange,
+            onAirDuctChange = onAirDuctChange,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        ProjectPointsPanel(state = state)
+    }
+    val meterReady = state.powerConnected || state.shellyConnected
+    CollapsibleDeviceCard(
+        title = "Sähkömittari",
+        status = when {
+            state.powerConnected -> "ESP32-mittasalkku"
+            state.shellyConnected -> "Shelly ${state.shellyHost}".trim()
+            else -> "Ei yhteyttä"
+        },
+        tone = if (meterReady) ReadyTone.Ready else ReadyTone.Missing,
+        expanded = open == DeviceTarget.Electrical,
+        onToggle = { toggle(DeviceTarget.Electrical) },
+    ) {
+        Text(
+            "Lähde, osoite ja haku tallennetaan projektiin, koska web ei ole lähiverkossa. " +
+                "Syöttövaihe tulee web-projektista.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = R1Colors.TextMuted,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ElectricalPanel(
+            state = state,
+            onElectricalSourceChange = onElectricalSourceChange,
+            onManualElectricalChange = onManualElectricalChange,
+            onReferenceCopChange = onReferenceCopChange,
+            onShellyHostChange = onShellyHostChange,
+            onShellySubnetChange = onShellySubnetChange,
+            onScanShelly = onScanShelly,
+            onSaveElectricalMeter = onSaveElectricalMeter,
+        )
+    }
+    CollapsibleDeviceCard(
+        title = "ESP32-lämpöanturit",
+        status = "Ei erillistä yhteyttä",
+        tone = ReadyTone.Idle,
+        expanded = open == DeviceTarget.EspTemp,
+        onToggle = { toggle(DeviceTarget.EspTemp) },
+    ) {
+        Text(
+            "Tässä versiossa lämpötilat luetaan Testo Smart -antureista. " +
+                "Erillistä ESP32-lämpöanturia ei ole kytketty. " +
+                "ESP32-mittasalkku mittaa sähköä ja on Sähkömittari-kortissa.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = R1Colors.TextMuted,
+        )
+    }
+    CollapsibleDeviceCard(
+        title = "Pilvi / bc-smartapp",
+        status = if (state.cloudConnected) {
+            "Yhteydessä"
+        } else if (state.pendingUpload > 0) {
+            "Ei yhteyttä · ${state.pendingUpload} jonossa"
+        } else {
+            "Ei yhteyttä"
+        },
+        tone = if (state.cloudConnected) ReadyTone.Ready else ReadyTone.Missing,
+        expanded = open == DeviceTarget.Cloud,
+        onToggle = { toggle(DeviceTarget.Cloud) },
+    ) {
+        Text(
+            "Tabletti välittää lukemat bc-smartappiin. Tallennus projektiin aloitetaan Mittaus-välilehdeltä. " +
+                "Ilman nettiä lukemat jäävät tablettiin ja lähtevät myöhemmin.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = R1Colors.TextMuted,
+        )
+        if (state.pendingUpload > 0) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                "Jonossa ${state.pendingUpload} näytettä.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = R1Colors.Warning,
+            )
+        }
+        state.lastHeartbeatAt?.let { at ->
+            Text(
+                "Viimeisin yhteys ${formatTime(at)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = R1Colors.TextMuted,
+            )
+        }
+        FriendlyErrorBlock(state.syncError, ErrorPlace.Cloud)
+        FriendlyErrorBlock(state.heartbeatError, ErrorPlace.Cloud)
+        FriendlyErrorBlock(state.deviceError, ErrorPlace.Cloud)
+        state.uploadHint?.let { hint ->
+            Text(hint, style = MaterialTheme.typography.bodyMedium, color = R1Colors.Warning)
+        }
+    }
+    CollapsibleDeviceCard(
+        title = "Taustakäynti",
+        status = "Akun optimointi",
+        tone = ReadyTone.Idle,
+        expanded = open == DeviceTarget.Battery,
+        onToggle = { toggle(DeviceTarget.Battery) },
+    ) {
+        BatteryOptimizationBlock()
     }
 }
 
@@ -342,7 +511,7 @@ private fun MeasurementActions(
     onStart: () -> Unit,
     onStop: () -> Unit,
 ) {
-    PanelCard(title = "Mittaus") {
+    PanelCard(title = "Live-lähetys") {
         val project = state.projects.firstOrNull { it.id == state.projectId }
         // Mittauskokoonpanon ollessa mitattavat paikat ovat sen paikat,
         // muuten mitattavat pisteet tulevat projektin roolilistasta.
@@ -370,9 +539,9 @@ private fun MeasurementActions(
 
         if (state.measuring && !state.hasSensorData) {
             Text(
-                "Ei anturidataa - Testo Smart -yhteyttä ei ole. Mittaus käynnissä, " +
-                    "mutta arvot eivät päivity.",
-                style = MaterialTheme.typography.bodySmall,
+                "Ei anturidataa. Live-lähetys on käynnissä, mutta Testo ei lähetä lukemia. " +
+                    "Tallennus projektiin on eri asia ja näkyy yläreunassa.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = R1Colors.Warning,
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -389,9 +558,9 @@ private fun MeasurementActions(
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (state.measuring) R1Colors.Danger else R1Colors.Primary,
                 ),
-                modifier = Modifier.height(42.dp),
+                modifier = Modifier.height(56.dp),
             ) {
-                Text(if (state.measuring) "Pysäytä mittaus" else "Aloita mittaus")
+                Text(if (state.measuring) "Pysäytä live-lähetys" else "Käynnistä live-lähetys")
             }
 
             state.cop?.warnings?.takeIf { it.isNotEmpty() }?.let { warnings ->
@@ -584,21 +753,8 @@ private fun DeviceInfoCard(
                 },
             )
             // Rekisteröinnin virhe näytetään, jottei virhe jää arvailuun.
-            state.deviceError?.let { deviceError ->
-                Text(
-                    deviceError,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = R1Colors.Danger,
-                )
-            }
-            // Sydämentyksen virhe: laite ei tavoita pilveä.
-            state.heartbeatError?.let { heartbeatError ->
-                Text(
-                    heartbeatError,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = R1Colors.Danger,
-                )
-            }
+            FriendlyErrorBlock(state.deviceError, ErrorPlace.Cloud)
+            FriendlyErrorBlock(state.heartbeatError, ErrorPlace.Cloud)
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -675,98 +831,6 @@ private fun StatusLine(label: String, ok: Boolean, detail: String) {
             style = MaterialTheme.typography.labelSmall,
             color = R1Colors.HeaderSub,
         )
-    }
-}
-
-/** Yhteyksien ja synkin tilan paneeli. */
-@Composable
-private fun ConnectionPanel(
-    state: AppState,
-    onTestoHostChange: (String?) -> Unit,
-    onTestoScan: () -> Unit,
-    onTestoCandidateSelect: (TestoCandidate) -> Unit,
-) {
-    PanelCard(title = "Yhteydet") {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ConnectionTile(
-                title = "Testo Smart",
-                value = state.testoStatusText,
-                detail = state.testoHost?.let { host ->
-                    if (state.testoProbes.isEmpty()) {
-                        host
-                    } else {
-                        "$host · ${state.testoProbes.size} anturia"
-                    }
-                } ?: "Odottaa yhteyttä",
-                ok = state.testoConnected,
-                modifier = Modifier.weight(1f),
-            )
-            ConnectionTile(
-                title = "Sähkömittaus (ESP32)",
-                value = if (state.powerConnected) "Yhdetetty" else "Ei yhteyttä",
-                detail = if (state.powerConnected) {
-                    "PZEM-004T · UDP"
-                } else {
-                    "Odottaa mittasalkkua"
-                },
-                ok = state.powerConnected,
-                modifier = Modifier.weight(1f),
-            )
-            ConnectionTile(
-                title = "Synkki bc-smartappiin",
-                value = if (state.cloudConnected) "Yhdistetty" else "Ei yhteyttä",
-                detail = buildString {
-                    val heartbeat = state.lastHeartbeatAt
-                    val sync = state.lastSyncAt
-                    when {
-                        heartbeat != null && sync != null ->
-                            append("Yhteys ${formatTime(heartbeat)} · mittaus ${formatTime(sync)}")
-                        heartbeat != null -> append("Yhteys ${formatTime(heartbeat)}")
-                        sync != null -> append("Mittaus ${formatTime(sync)}")
-                        else -> append("Odottaa yhteyttä")
-                    }
-                },
-                ok = state.cloudConnected,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (state.pendingUpload > 0) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                "Jonossa ${state.pendingUpload} näytettä - ne säilyvät laitteella ja " +
-                    "lähetetään, kun yhteys palvelimeen palautuu.",
-                style = MaterialTheme.typography.bodySmall,
-                color = R1Colors.Warning,
-            )
-        }
-        if (state.syncError != null) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                state.syncError,
-                style = MaterialTheme.typography.bodySmall,
-                color = R1Colors.Danger,
-            )
-        } else if (state.uploadHint != null) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                state.uploadHint,
-                style = MaterialTheme.typography.bodySmall,
-                color = R1Colors.Warning,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        TestoSourceBlock(
-            state = state,
-            onTestoHostChange = onTestoHostChange,
-            onTestoScan = onTestoScan,
-            onTestoCandidateSelect = onTestoCandidateSelect,
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        BatteryOptimizationBlock()
     }
 }
 
@@ -941,14 +1005,7 @@ private fun TestoSourceBlock(
             }
         }
 
-        state.testoError?.let { error ->
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                error,
-                style = MaterialTheme.typography.bodySmall,
-                color = R1Colors.Warning,
-            )
-        }
+        FriendlyErrorBlock(state.testoError, ErrorPlace.Testo)
 
         // Lähiverkosta löydetyt Testo Smart -sovellukset. Samassa lähiverkossa
         // voi olla kaksi sovellusta, joten käyttäjä valitsee oikean anturien
@@ -988,48 +1045,6 @@ private fun TestoSourceBlock(
                         Text(if (state.testoHost == candidate.host) "Käytössä" else "Yhdistä")
                     }
                 }
-            }
-        }
-    }
-}
-
-/** Yhteystilenetti. */
-@Composable
-private fun ConnectionTile(
-    title: String,
-    value: String,
-    detail: String,
-    ok: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = R1Colors.BgMuted),
-        border = androidx.compose.foundation.BorderStroke(1.dp, R1Colors.Border),
-        modifier = modifier,
-    ) {
-        Row(modifier = Modifier.padding(12.dp)) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (ok) R1Colors.Success else R1Colors.BorderStrong),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = R1Colors.TextSubtle,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(value, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = R1Colors.TextSubtle,
-                )
             }
         }
     }
@@ -1570,7 +1585,11 @@ private fun ElectricalPanel(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onScanShelly, shape = RoundedCornerShape(10.dp)) {
+                Button(
+                    onClick = onScanShelly,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text("Hae lähiverkosta")
                 }
             }
@@ -1614,9 +1633,10 @@ private fun ElectricalPanel(
         Button(
             onClick = onSaveElectricalMeter,
             shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.height(56.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = R1Colors.BgSubtle,
-                contentColor = R1Colors.Text,
+                containerColor = R1Colors.Primary,
+                contentColor = Color.White,
             ),
         ) {
             Text("Tallenna mittari")
@@ -2045,6 +2065,7 @@ private fun PressureChart(points: List<Double>) {
 /** Laitteen ja kylmäaineen asetukset. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@Suppress("UNUSED_PARAMETER")
 private fun ConfigPanel(
     state: AppState,
     onRefrigerantChange: (String) -> Unit,
@@ -2053,8 +2074,11 @@ private fun ConfigPanel(
     var refrigerantExpanded by remember { mutableStateOf(false) }
 
     val refrigerants = listOf("R410A", "R32", "R290", "R134a", "R407C")
+    // Projektin kylmäaine, syöttövaihe ja profiili tulevat webistä.
+    // Paikallinen valinta on vain vara, kun projektia ei ole valittu.
+    if (!state.projectId.isNullOrBlank()) return
 
-    PanelCard(title = "Mittausasetukset") {
+    PanelCard(title = "Paikallinen vara-asetus") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Kylmäaine", style = MaterialTheme.typography.labelSmall)
@@ -2091,27 +2115,13 @@ private fun ConfigPanel(
             }
         }
 
-        // Kylmäaine tallennetaan mittausprojektiin, jotta verkkokäyttöliittymä
-        // näyttää saman kylmäaineen kaikissa sovelluksissa.
         Spacer(modifier = Modifier.height(10.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            OutlinedButton(
-                onClick = onSaveRefrigerant,
-                shape = RoundedCornerShape(10.dp),
-            ) {
-                Text("Tallenna kylmäaine")
-            }
-            state.projectMessage?.let { message ->
-                Text(
-                    message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = R1Colors.TextMuted,
-                )
-            }
-        }
+        Text(
+            "Tämä kylmäaine on vain paikallinen vara, kun mittausprojektia ei ole valittu. " +
+                "Projektin kylmäaine tulee webistä. $WEB_EDIT_HINT.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = R1Colors.TextMuted,
+        )
 
         // Syöttövaihe tulee verkkokäyttöliittymästä, joten sitä vain luetaan.
         Spacer(modifier = Modifier.height(16.dp))

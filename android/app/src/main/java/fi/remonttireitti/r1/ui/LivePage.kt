@@ -3,7 +3,9 @@ package fi.remonttireitti.r1.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -12,12 +14,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.MeasurementPositions
 import fi.remonttireitti.r1.measurement.MeasurementSlot
 import fi.remonttireitti.r1.measurement.ProbeRole
@@ -57,12 +65,18 @@ import kotlin.math.sin
  * @param state sovelluksen tila
  * @param onStartRecording tallennuksen aloitus
  * @param onStopRecording tallennuksen lopetus
+ * @param onOpenProject mittausprojektin valinta
+ * @param onOpenDevice laitekortti, joka korjaa valmiusrivin
+ * @param onManualSensorChange käsinarvo puuttuvalle pisteelle
  */
 @Composable
 fun LivePage(
     state: AppState,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
+    onOpenProject: () -> Unit,
+    onOpenDevice: (DeviceTarget) -> Unit,
+    onManualSensorChange: (ManualSensorKey, Double?) -> Unit,
 ) {
     val project = state.projects.firstOrNull { it.id == state.projectId }
     val requirements = project?.let { ProjectRequirements.required(it) }.orEmpty()
@@ -109,6 +123,42 @@ fun LivePage(
     }
     val gauges = points.filter { it.range() != null }
     val numbers = points.filter { it.range() == null }
+    var editing by remember { mutableStateOf<LivePoint?>(null) }
+    var manualOpen by remember { mutableStateOf(false) }
+    val rows = state.readinessRows()
+
+    editing?.let { point ->
+        val key = manualKeyFor(point.role)
+        ManualPointDialog(
+            label = point.label,
+            unit = point.unit,
+            shownValue = point.value?.let { fiNumber(it, 2) },
+            manualKey = key,
+            initialText = key?.read(state.manualSensors)?.toString().orEmpty(),
+            onDismiss = { editing = null },
+            onSave = onManualSensorChange,
+        )
+    }
+    if (manualOpen) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { manualOpen = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 640.dp)
+                    .clip(WebCardShape)
+                    .background(R1Colors.BgSurface)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                    .padding(12.dp),
+            ) {
+                ManualSensorPanel(state = state, onManualSensorChange = onManualSensorChange)
+                WebGhostButton(
+                    text = "Sulje",
+                    onClick = { manualOpen = false },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -116,43 +166,56 @@ fun LivePage(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        ReadinessChecklist(
+            rows = rows,
+            recordingText = state.recordingCaption(),
+            recordingActive = state.recordingActive,
+            onRow = { row ->
+                when (row.id) {
+                    ReadyId.Project -> onOpenProject()
+                    ReadyId.Testo -> onOpenDevice(DeviceTarget.Testo)
+                    ReadyId.Electrical -> onOpenDevice(DeviceTarget.Electrical)
+                    ReadyId.Cloud -> onOpenDevice(DeviceTarget.Cloud)
+                }
+            },
+            onStart = onStartRecording,
+            onStop = onStopRecording,
+        )
+
         if (gauges.isNotEmpty()) {
             WebCard {
                 WebSectionHead(
                     kicker = "Testo Smart",
                     title = "Painemittarit",
-                    subtitle = "Anturit luetaan Testo Smart -sovelluksen yhteydestä",
+                    subtitle = "Napauta mittaria, jos haluat täydentää puuttuvan lukeman käsin",
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                GaugeGrid(points = gauges)
+                GaugeGrid(points = gauges, onEdit = { editing = it })
             }
         }
 
         if (numbers.isNotEmpty()) {
             WebCard {
                 WebSectionHead(
-                    kicker = "Projektin mittauspisteet",
+                    kicker = "Välitettävät lukemat",
                     title = project?.name ?: "Mittauspisteet",
-                    subtitle = "Lukemat tulevat projektin kokoonpanosta",
+                    subtitle = "Lukemat tulevat mittareilta. Napauta pistettä, jos anturi puuttuu.",
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                NumberGrid(points = numbers)
+                NumberGrid(points = numbers, onEdit = { editing = it })
             }
         }
 
-        // Tulokset: COP, lämpötehot ja kylmäaineen tila.
-        ResultsPanel(state = state)
-
-        WebPrimaryButton(
-            text = if (state.recordingActive) "LOPETA TALLENNUS" else "ALOITA TALLENNUS",
-            onClick = { if (state.recordingActive) onStopRecording() else onStartRecording() },
-            danger = state.recordingActive,
-            modifier = Modifier.fillMaxWidth().height(58.dp),
+        WebGhostButton(
+            text = "Käsinsyöttö",
+            onClick = { manualOpen = true },
+            modifier = Modifier.fillMaxWidth(),
         )
 
-        state.recordingError?.let { message ->
-            Text(message, style = MaterialTheme.typography.bodySmall, color = R1Colors.Danger)
-        }
+        // Tulokset: vain rivit, joilla on lukema.
+        ResultsPanel(state = state)
+
+        FriendlyErrorBlock(raw = state.recordingError, place = ErrorPlace.Cloud)
     }
 }
 
@@ -165,9 +228,9 @@ fun LivePage(
  * @param points näytettävät painepisteet
  */
 @Composable
-private fun GaugeGrid(points: List<LivePoint>) {
+private fun GaugeGrid(points: List<LivePoint>, onEdit: (LivePoint) -> Unit) {
     WebResponsiveGrid(items = points, minColumnWidth = 158.dp, gap = 10.dp) { point ->
-        GaugeCard(point = point)
+        GaugeCard(point = point, onEdit = { onEdit(point) })
     }
 }
 
@@ -191,7 +254,7 @@ private val GaugeSizeMax = 168.dp
  * @param modifier asettelu
  */
 @Composable
-private fun GaugeCard(point: LivePoint, modifier: Modifier = Modifier) {
+private fun GaugeCard(point: LivePoint, onEdit: () -> Unit, modifier: Modifier = Modifier) {
     val range = point.range() ?: return
     val fraction = if (range.second > range.first) {
         ((point.value ?: range.first) - range.first) / (range.second - range.first)
@@ -215,9 +278,11 @@ private fun GaugeCard(point: LivePoint, modifier: Modifier = Modifier) {
         val gaugeSize = (maxWidth - 26.dp).coerceIn(GaugeSizeMin, GaugeSizeMax)
         Column(
             modifier = Modifier
+                .heightIn(min = 48.dp)
                 .clip(WebCardShape)
                 .background(R1Colors.BgSurface)
                 .border(1.dp, R1Colors.Border, WebCardShape)
+                .clickable(onClick = onEdit)
                 .padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -244,7 +309,15 @@ private fun GaugeCard(point: LivePoint, modifier: Modifier = Modifier) {
                 modifier = Modifier.size(gaugeSize),
                 contentAlignment = Alignment.Center,
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
+                if (!hasValue) {
+                    Text(
+                        text = "Odottaa anturia",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = R1Colors.TextMuted,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                if (hasValue) Canvas(modifier = Modifier.fillMaxSize()) {
                     val stroke = 12.dp.toPx()
                     val inset = stroke / 2f
                     val arcSize = Size(size.width - stroke, size.height - stroke)
@@ -262,7 +335,7 @@ private fun GaugeCard(point: LivePoint, modifier: Modifier = Modifier) {
                         size = arcSize,
                         style = Stroke(width = stroke, cap = StrokeCap.Round),
                     )
-                    if (hasValue && shown > 0.002f) {
+                    if (shown > 0.002f) {
                         drawArc(
                             color = accent,
                             startAngle = 135f,
@@ -282,11 +355,11 @@ private fun GaugeCard(point: LivePoint, modifier: Modifier = Modifier) {
                         drawCircle(color = accent, radius = stroke * 0.36f, center = knob)
                     }
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (hasValue) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = point.value?.let { fiNumber(it, 2) } ?: "—",
+                        text = fiNumber(point.value!!, 2),
                         style = MaterialTheme.typography.headlineSmall,
-                        color = if (hasValue) R1Colors.Text else R1Colors.TextSubtle,
+                        color = R1Colors.Text,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,
                     )
@@ -299,6 +372,7 @@ private fun GaugeCard(point: LivePoint, modifier: Modifier = Modifier) {
                     }
                 }
             }
+            if (hasValue) {
             Spacer(modifier = Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -318,6 +392,7 @@ private fun GaugeCard(point: LivePoint, modifier: Modifier = Modifier) {
                     textAlign = TextAlign.End,
                 )
             }
+            }
         }
     }
 }
@@ -328,9 +403,9 @@ private fun GaugeCard(point: LivePoint, modifier: Modifier = Modifier) {
  * @param points näytettävät pisteet
  */
 @Composable
-private fun NumberGrid(points: List<LivePoint>) {
+private fun NumberGrid(points: List<LivePoint>, onEdit: (LivePoint) -> Unit) {
     WebResponsiveGrid(items = points, minColumnWidth = 132.dp, gap = 10.dp) { point ->
-        NumberCard(point = point)
+        NumberCard(point = point, onEdit = { onEdit(point) })
     }
 }
 
@@ -341,12 +416,14 @@ private fun NumberGrid(points: List<LivePoint>) {
  * @param modifier asettelu
  */
 @Composable
-private fun NumberCard(point: LivePoint, modifier: Modifier = Modifier) {
+private fun NumberCard(point: LivePoint, onEdit: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(WebCardShape)
             .background(R1Colors.BgSurface)
             .border(1.dp, R1Colors.Border, WebCardShape)
+            .clickable(onClick = onEdit)
             .padding(12.dp),
     ) {
         Text(
@@ -371,16 +448,16 @@ private fun NumberCard(point: LivePoint, modifier: Modifier = Modifier) {
             // Puuttuvan arvon korvike on pienempi, jotta yksikkö ei jää
             // irtolukuisesti arvon alle.
             Text(
-                point.value?.let { fiNumber(it, 2) } ?: "—",
+                point.value?.let { fiNumber(it, 2) } ?: "Odottaa anturia",
                 style = if (point.value == null) {
-                    MaterialTheme.typography.titleLarge
+                    MaterialTheme.typography.titleSmall
                 } else {
                     MaterialTheme.typography.headlineSmall
                 },
-                color = if (point.value == null) R1Colors.TextSubtle else R1Colors.Text,
-                fontFamily = FontFamily.Monospace,
+                color = if (point.value == null) R1Colors.TextMuted else R1Colors.Text,
+                fontFamily = if (point.value == null) FontFamily.Default else FontFamily.Monospace,
             )
-            if (point.unit.isNotBlank()) {
+            if (point.value != null && point.unit.isNotBlank()) {
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(point.unit, style = MaterialTheme.typography.labelSmall, color = R1Colors.TextMuted)
             }
@@ -415,6 +492,21 @@ private data class LivePoint(
         ProbeRole.VacuumPressure -> -1.0 to 0.0
         else -> null
     }
+}
+
+/**
+ * Käsin täydennettävä piste, jos tabletilla on sille oma kenttä.
+ *
+ * Muut pisteet tulevat mittarilta tai web-projektin käsinarvoista.
+ */
+private fun manualKeyFor(role: ProbeRole?): ManualSensorKey? = when (role) {
+    ProbeRole.LowPressure -> ManualSensorKey.LowPressure
+    ProbeRole.HighPressure -> ManualSensorKey.HighPressure
+    ProbeRole.SuctionTemperature -> ManualSensorKey.Suction
+    ProbeRole.DischargeTemperature -> ManualSensorKey.Discharge
+    ProbeRole.LiquidTemperature -> ManualSensorKey.Liquid
+    ProbeRole.ExpansionOutTemperature -> ManualSensorKey.ExpansionOut
+    else -> null
 }
 
 /**

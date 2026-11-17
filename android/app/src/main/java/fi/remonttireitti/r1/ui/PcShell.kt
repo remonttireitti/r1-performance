@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,28 +62,22 @@ import java.util.Locale
 /**
  * Sovelluksen päänäkymät.
  *
- * Jokainen sivu sisältää vain oman aiheensa. Etusivulla ovat mittauspisteet
- * ja tallennusnapit, trendit, log p-h -kaavio, arvio ja diagnoosi, mittarit
- * sekä asetukset omilla sivullaan. Kaaviota ei ole.
+ * Neljä välilehteä kenttäkäyttöön: mittaus (live ja tallennus), laitteet,
+ * tulokset (trendi ja arvio) sekä asetukset. Log p-h -kaavio on tulosten
+ * sisällä, kun sen piirtämiseen tarvittavat lukemat ovat olemassa.
  */
 enum class AppTab(val label: String) {
-    /** Etusivu: projektin mittauspisteet ja tallennuksen aloitus. */
-    Live("LIVE"),
+    /** Live-lukemat, valmius ja tallennus. */
+    Live("Mittaus"),
 
-    /** Trendikaavio omana sivunaan. */
-    Trends("TRENDIT"),
+    /** Mittarien yhteydet, omina kortteinaan. */
+    Devices("Laitteet"),
 
-    /** Log p-h -kaavio omana sivunaan. */
-    LogPh("LOG P-H"),
+    /** Trendi, laskennan yhteenveto ja palvelimen arvio. */
+    Results("Tulokset"),
 
-    /** Arvio ja diagnoosi omana sivunaan. */
-    Assessment("ARVIO"),
-
-    /** Laitteet ja anturit omana sivunaan. */
-    Meters("LAITTEET"),
-
-    /** Asetukset: mittaus, kylmäaine, raportit ja käyttäjä. */
-    Settings("ASETUKSET"),
+    /** Kylmäaine lukutilassa, raportit, käyttäjä ja live-lähetys. */
+    Settings("Asetukset"),
 }
 
 /**
@@ -159,10 +154,11 @@ fun SettingsTabStrip(selected: SettingsTab, onSelect: (SettingsTab) -> Unit) {
                 ),
                 color = if (active) R1Colors.PrimaryText else R1Colors.TextMuted,
                 modifier = Modifier
+                    .heightIn(min = 48.dp)
                     .clip(CircleShape)
                     .background(if (active) R1Colors.BgSurface else Color.Transparent)
                     .clickable { onSelect(entry) }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
             )
         }
     }
@@ -209,64 +205,56 @@ private fun TabButton(label: String, active: Boolean, onClick: () -> Unit) {
  */
 @Composable
 fun ResultsPanel(state: AppState, modifier: Modifier = Modifier) {
-    val cop = state.cop
-    // Sähköteho: mitattu tai käsinsyötetty. COP: kylmäaineen tilasta laskettu
-    // arvo tai lämpötehosta laskettu arvo.
-    val powerKw = state.effectivePowerKw
-    val sideCop = if (state.heatingMode) state.condSideCop else state.sideCop
-    val effectiveCop = cop?.cop ?: sideCop
-    val rows = listOf(
-        "Sähköteho" to (powerKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
-        "COP" to (effectiveCop?.let { fiNumber(it, 2) + if (cop == null) " (lämpötehosta)" else "" } ?: "—"),
-        "Tulistus" to (cop?.superheatK?.let { "${fiNumber(it, 2)} K" } ?: "—"),
-        "Alijäähdytys" to (cop?.subcoolingK?.let { "${fiNumber(it, 2)} K" } ?: "—"),
-        "Höyrystyminen" to (cop?.evaporationTempC?.let { "${fiNumber(it, 2)} °C" } ?: "—"),
-        "Lauhtuminen" to (cop?.condensingTempC?.let { "${fiNumber(it, 2)} °C" } ?: "—"),
-        "Massavirta" to (cop?.massFlowKgS?.let { "${fiNumber(it, 4)} kg/s" } ?: "—"),
-        "Kylmäteho" to (cop?.coolingCapacityKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
-        "Ilmapuolen teho" to (state.evapCapacityKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
-        "Ilmapuolen COP" to (state.sideCop?.let { fiNumber(it, 2) } ?: "—"),
-        "Lauhdutinpuolen teho" to (state.condCapacityKw?.let { "${fiNumber(it, 2)} kW" } ?: "—"),
-        "Lähestymislämpö höyrystin" to
-            (state.analysis.approach.evaporatorK?.let { "${fiNumber(it, 1)} K" } ?: "—"),
-        "Lähestymislämpö lauhdutin" to
-            (state.analysis.approach.condenserK?.let { "${fiNumber(it, 1)} K" } ?: "—"),
-        "Energiatasapainon poikkeama" to
-            (state.analysis.balance.deviationPct?.let { "${fiNumber(it, 1)} %" } ?: "—"),
-        "Energiatasapaino (kylmäaine / liuos)" to energyBalanceText(state),
-        "Kylmäainemäärä" to chargeText(state),
-    )
+    val lines = state.metricLines()
+    val subtitle = listOfNotNull(
+        state.evapCapacityMethod?.let { "Höyrystin: $it" },
+        state.condCapacityMethod?.let { "Lauhdutin: $it" },
+    ).joinToString(" · ").ifBlank { "Vain mitatut luvut. Tyhjiä rivejä ei näytetä." }
 
     WebCard(modifier = modifier) {
         WebSectionHead(
             kicker = "Laskenta",
             title = "Laskentatulokset",
-            subtitle = state.evapCapacityMethod?.let { "Höyrystin: $it" }?.plus(
-                state.condCapacityMethod?.let { " · Lauhdutin: $it" } ?: "",
-            ),
+            subtitle = subtitle,
         )
         Spacer(modifier = Modifier.height(8.dp))
-        rows.forEach { (label, value) ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        if (lines.isEmpty()) {
+            Text(
+                EMPTY_READINGS_HINT,
+                style = MaterialTheme.typography.bodyLarge,
+                color = R1Colors.TextMuted,
+            )
+        } else {
+            lines.groupBy { it.group }.forEach { (group, rows) ->
                 Text(
-                    label,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = R1Colors.TextMuted,
-                    modifier = Modifier.weight(1.5f),
+                    group.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = R1Colors.PrimaryText,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                 )
-                Text(
-                    value,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = R1Colors.Text,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                )
+                rows.forEach { line ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            line.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = R1Colors.TextMuted,
+                            modifier = Modifier.weight(1.5f),
+                        )
+                        Text(
+                            line.value,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = R1Colors.Text,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.weight(1f),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        )
+                    }
+                }
             }
         }
         // Antureiden luotettavuus: Testo-lämpötiloilla tulos on yli 80 %.
@@ -274,37 +262,11 @@ fun ResultsPanel(state: AppState, modifier: Modifier = Modifier) {
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 ReliabilityNotice.TESTO,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = R1Colors.TextMuted,
             )
         }
     }
-}
-
-/**
- * Energiatasapainon lämpötehot tulostusnäkymässä.
- *
- * Kylmäainepuolen ja liuospuolen lämpöteho rinnakkain, kuten PC-sovelluksessa.
- *
- * @param state sovelluksen tila
- */
-private fun energyBalanceText(state: AppState): String {
-    val balance = state.analysis.balance
-    val refrigerant = balance.refrigerantKw
-    val fluid = balance.fluidKw
-    if (refrigerant == null || fluid == null) return "—"
-    return "${fiNumber(refrigerant, 2)} kW / ${fiNumber(fluid, 2)} kW"
-}
-
-/**
- * Kylmäaineen määrän tila tulostusnäkymässä.
- *
- * @param state sovelluksen tila
- */
-private fun chargeText(state: AppState): String = when {
-    state.analysis.charge.undercharged -> "liian vähän"
-    state.analysis.charge.overcharged -> "liikaa"
-    else -> "—"
 }
 
 /**
@@ -324,22 +286,45 @@ fun DiagnosticsPanel(
     source: String = "",
     modifier: Modifier = Modifier,
 ) {
+    val view = presentAssessments(assessments, source)
     Column(modifier = modifier) {
         WebSectionHead(
-            kicker = "Arvio",
+            kicker = if (view.quickLook) "Pikakatsaus" else "Arvio",
             title = "Arvio ja diagnoosi",
             subtitle = "Suuntaa antava · ei valmistajan säätö- tai täyttöohje",
         )
-        if (source.isNotBlank()) {
+        if (view.banner.isNotBlank()) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                source,
-                style = MaterialTheme.typography.labelSmall,
-                color = R1Colors.TextMuted,
+                view.banner,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (view.quickLook) R1Colors.Warning else R1Colors.TextMuted,
             )
         }
+        if (view.missing.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(WebCardShape)
+                    .background(R1Colors.BgMuted)
+                    .padding(14.dp),
+            ) {
+                Text(
+                    "Puuttuu",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = R1Colors.Text,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    view.missing.joinToString(", "),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = R1Colors.TextMuted,
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(10.dp))
-        assessments.forEach { assessment ->
+        view.cards.forEach { assessment ->
             val accent = parseHex(assessment.accent)
             // Havainto näytetään verkkosivun tapaan: kortti, jonka vasemmalla
             // reunalla on havainnon tason väri.

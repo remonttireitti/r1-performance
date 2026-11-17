@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,6 +64,9 @@ import fi.remonttireitti.r1.ui.theme.R1Colors
  * @param onHeatingModeChange lämmitystoiminnon valinta
  * @param onToggleTheme teeman vaihto
  * @param onOpenUpdate uuden version lataus
+ * @param onOpenTesto Testo-kortti Laitteet-välilehdellä
+ * @param onOpenElectrical sähkömittarin kortti
+ * @param onOpenCloud pilvikortti
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -73,6 +77,9 @@ fun WebTopBar(
     onHeatingModeChange: (Boolean) -> Unit = {},
     onToggleTheme: () -> Unit = {},
     onOpenUpdate: () -> Unit = {},
+    onOpenTesto: () -> Unit = {},
+    onOpenElectrical: () -> Unit = {},
+    onOpenCloud: () -> Unit = {},
 ) {
     val project = state.projects.firstOrNull { it.id == state.projectId }
     Column(
@@ -112,8 +119,8 @@ fun WebTopBar(
             ThemeToggleButton(dark = state.themeMode.isDark, onToggle = onToggleTheme)
             Spacer(modifier = Modifier.width(8.dp))
             HeaderChip(
-                label = if (state.recordingActive) "TALLENNUS" else "EI TALLENNETA",
-                detail = if (state.recordingActive) elapsedText(state.recordingStartedAt) else "aloita",
+                label = state.recordingCaption(),
+                detail = "",
                 ok = state.recordingActive,
                 onClick = onToggleRecording,
             )
@@ -133,7 +140,12 @@ fun WebTopBar(
                     onClick = { onHeatingModeChange(!state.heatingMode) },
                 )
             }
-            HeaderChip(label = "TESTO", detail = state.testoStatusText, ok = state.testoConnected)
+            HeaderChip(
+                label = "TESTO",
+                detail = state.testoStatusText,
+                ok = state.testoConnected,
+                onClick = onOpenTesto,
+            )
             HeaderChip(
                 label = "SÄHKÖ",
                 detail = when {
@@ -142,11 +154,13 @@ fun WebTopBar(
                     else -> "ei yhteyttä"
                 },
                 ok = state.powerConnected || state.shellyConnected,
+                onClick = onOpenElectrical,
             )
             HeaderChip(
                 label = "PILVI",
                 detail = if (state.cloudConnected) "yhteydessä" else "ei yhteyttä",
                 ok = state.cloudConnected,
+                onClick = onOpenCloud,
             )
             // Saatavilla oleva päivitys näkyy yläreunassa, jotta käyttäjä
             // löytää sen ilman asetuksia.
@@ -172,7 +186,7 @@ fun WebTopBar(
 private fun ThemeToggleButton(dark: Boolean, onToggle: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .background(R1Colors.BgSubtle)
             .clickable { onToggle() },
@@ -207,7 +221,8 @@ private fun HeaderChip(
             .clip(CircleShape)
             .background(if (ok) R1Colors.OkBg else R1Colors.BgSubtle)
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -311,12 +326,12 @@ fun WebStatusStrip(state: AppState) {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f),
         ) {
-            WebDot(state.measuring, size = 8)
+            WebDot(state.recordingActive, size = 8)
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = if (state.measuring) "Mittaus käynnissä" else "Ei mittausta",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (state.measuring) R1Colors.Success else R1Colors.TextMuted,
+                text = state.recordingCaption(),
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (state.recordingActive) R1Colors.Success else R1Colors.TextMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
