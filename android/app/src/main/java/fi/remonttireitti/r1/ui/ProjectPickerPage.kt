@@ -33,11 +33,13 @@ import fi.remonttireitti.r1.ui.theme.R1Colors
  *
  * @param state sovelluksen tila
  * @param onSelectProject projektin valinta
+ * @param onBack paluu mittausnäkymään, kun valinta avattiin valmiuslistasta
  */
 @Composable
 fun ProjectPickerPage(
     state: AppState,
     onSelectProject: (String?) -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -68,6 +70,10 @@ fun ProjectPickerPage(
                 subtitle = "Sovellus näyttää projektin mittauspisteet ja tallentaa mittauksen siihen. " +
                     "Projektit luodaan bc-smartappin verkkosivustolla.",
             )
+            if (onBack != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                WebGhostButton(text = "Takaisin", onClick = onBack, modifier = Modifier.fillMaxWidth())
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
 
