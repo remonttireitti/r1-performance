@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -60,6 +61,7 @@ import fi.remonttireitti.r1.ui.theme.R1Colors
  *
  * @param state sovelluksen tila
  * @param onSelectProject mittausprojektin valinta
+ * @param onRefreshProjects projektivalitsimen avaus hakee listan uudelleen
  * @param onToggleRecording tallennuksen aloitus tai lopetus
  * @param onHeatingModeChange lämmitystoiminnon valinta
  * @param onToggleTheme teeman vaihto
@@ -73,6 +75,7 @@ import fi.remonttireitti.r1.ui.theme.R1Colors
 fun WebTopBar(
     state: AppState,
     onSelectProject: (String?) -> Unit = {},
+    onRefreshProjects: () -> Unit = {},
     onToggleRecording: () -> Unit = {},
     onHeatingModeChange: (Boolean) -> Unit = {},
     onToggleTheme: () -> Unit = {},
@@ -98,7 +101,9 @@ fun WebTopBar(
                 ProjectTitle(
                     projects = state.projects,
                     selectedId = state.projectId,
+                    loading = state.projectsLoading,
                     onSelect = onSelectProject,
+                    onOpen = onRefreshProjects,
                 )
                 val details = listOfNotNull(
                     project?.siteLabel?.takeIf { it.isNotBlank() },
@@ -252,13 +257,17 @@ private fun HeaderChip(
  *
  * @param projects käyttäjän mittausprojektit
  * @param selectedId valittu projekti
+ * @param loading haetaanko projektit juuri nyt
  * @param onSelect valinnan vaihto
+ * @param onOpen valitsimen avaus
  */
 @Composable
 private fun ProjectTitle(
     projects: List<R1Project>,
     selectedId: String?,
+    loading: Boolean,
     onSelect: (String?) -> Unit,
+    onOpen: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val selected = projects.firstOrNull { it.id == selectedId }
@@ -266,7 +275,10 @@ private fun ProjectTitle(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
-                .clickable { open = true }
+                .clickable {
+                    open = true
+                    onOpen()
+                }
                 .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -286,7 +298,25 @@ private fun ProjectTitle(
             )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (projects.isEmpty()) {
+            if (loading) {
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Text("Haetaan projekteja…")
+                        }
+                    },
+                    onClick = {},
+                    enabled = false,
+                )
+            }
+            if (!loading && projects.isEmpty()) {
                 DropdownMenuItem(
                     text = { Text("Ei avoimia mittausprojekteja") },
                     onClick = { open = false },

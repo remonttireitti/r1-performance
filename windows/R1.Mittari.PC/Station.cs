@@ -113,6 +113,8 @@ public sealed class Station : Notify, IDisposable {
     private string? recordingSessionId;
     /// Onko pilvessä tälle projektille auki oleva tallennusjakso.
     private bool cloudSessionOpen;
+    /// Toisen laitteen nimi, jos sillä on tähän projektiin auki oleva jakso.
+    private string? foreignRecordingLabel;
     /// Onko tallennus käynnissä.
     public bool RecordingActive{get=>recordingActive;private set=>Set(ref recordingActive,value);}
     /// Tallennuksen tila käyttöliittymää varten.
@@ -121,7 +123,9 @@ public sealed class Station : Notify, IDisposable {
     public string RecordingButtonLabel=>recordingActive?"Lopeta tallennus":"Aloita tallennus";
     public string RecordingDetail=>recordingActive
         ?"Lukemat tallentuvat tähän projektiin. Lopeta tallennus, kun mittaus on riittävä."
-        :cloudSessionOpen
+        :foreignRecordingLabel is {} other
+            ?RecordingSessionGuard.Message(other)
+            :cloudSessionOpen
             ?"Pilvessä on tälle projektille auki oleva tallennusjakso, mutta PC ei lähetä lukemia tallennettavaksi. Aloita tallennus painikkeella."
             :"Ennen tallennuksen aloittamista mittaus näkyy vain livenä eikä lukemia tallenneta.";
     /// Voiko tallennuksen aloittaa.
@@ -181,23 +185,42 @@ public sealed class Station : Notify, IDisposable {
         if(recordingActive)return;
         try {
             var token=await AccessToken();
-            // Auki oleva jakso otetaan käyttöön, uutta ei avata turhaan.
-            var sessionId=await OpenSessionId(project.Id,token);
+            // Oma auki oleva jakso jatketaan. Toisen laitteen jakso estää toisen tallennuksen.
+            var open=await OpenCloudSession(project.Id,token);
+            if(open!=null && RecordingSessionGuard.IsForeign(open.DeviceId,secrets.DeviceId)) {
+                await BlockForeignRecording(open.DeviceId,token);
+                return;
+            }
+            var sessionId=open?.Id;
             if(sessionId==null) {
                 try {
                     await cloud.Request(HttpMethod.Post,"/rest/v1/r1_recording_sessions",new {project_id=project.Id,device_id=secrets.DeviceId,started_at=DateTimeOffset.UtcNow.ToString("O")},token,ct:life.Token);
                 } catch(Exception) {
-                    // Jakso on voinut avautua toisella laitteella: käytetään sitä.
+                    // Jakso on voinut avautua samalla hetkellä toisella laitteella.
                 }
-                sessionId=await OpenSessionId(project.Id,token);
+                open=await OpenCloudSession(project.Id,token);
+                if(open!=null && RecordingSessionGuard.IsForeign(open.DeviceId,secrets.DeviceId)) {
+                    await BlockForeignRecording(open.DeviceId,token);
+                    return;
+                }
+                sessionId=open?.Id;
             }
             if(sessionId==null)throw new InvalidOperationException("Tallennusjaksoa ei voitu avata pilveen.");
+            foreignRecordingLabel=null;
             recordingSessionId=sessionId;
             RecordingActive=true;cloudSessionOpen=true;
             // Merkki levylle: sähkökatkon jälkeen asema tietää jatkavansa samaa mittausta.
             Store.SaveRecordingMarker(new RecordingMarker(project.Id,recordingSessionId,DateTimeOffset.UtcNow));
             Message="Tallennus aloitettu. Lukemat tallentuvat, kunnes lopetat tallennuksen.";
         } catch(Exception e){RecordingActive=false;Message="Tallennuksen aloitus epäonnistui: "+e.Message;}
+        Refresh();
+    }
+    /// Näyttää toisen laitteen käynnissä olevan tallennuksen eikä aloita toista.
+    private async Task BlockForeignRecording(string? deviceId,string token) {
+        var label=await RecordingDeviceLabel(deviceId,token);
+        foreignRecordingLabel=label;
+        RecordingActive=false;recordingSessionId=null;cloudSessionOpen=true;
+        Message=RecordingSessionGuard.Message(label);
         Refresh();
     }
     /// Lopettaa käynnissä olevan tallennusjakson.
@@ -223,12 +246,35 @@ public sealed class Station : Notify, IDisposable {
         }
         Refresh();
     }
-    /// Käynnissä olevan jakson tunnus (tyhjä, jos jakkoa ei ole).
-    private async Task<string?> OpenSessionId(string projectId,string token) {
-        var rows=await cloud.Request(HttpMethod.Get,$"/rest/v1/r1_recording_sessions?project_id=eq.{projectId}&ended_at=is.null&select=id",token:token,ct:life.Token);
+    /// Auki oleva tallennusjakso ja sen laite. Tyhjä, jos jaksoa ei ole.
+    private async Task<CloudSession?> OpenCloudSession(string projectId,string token) {
+        var rows=await cloud.Request(HttpMethod.Get,$"/rest/v1/r1_recording_sessions?project_id=eq.{Uri.EscapeDataString(projectId)}&ended_at=is.null&select=id,device_id&order=started_at.desc&limit=1",token:token,ct:life.Token);
         if(rows.ValueKind!=System.Text.Json.JsonValueKind.Array||rows.GetArrayLength()==0)return null;
-        return rows[0].GetProperty("id").GetString();
+        var row=rows[0];
+        var id=row.TryGetProperty("id",out var idRow)&&idRow.ValueKind==System.Text.Json.JsonValueKind.String?idRow.GetString():null;
+        if(string.IsNullOrEmpty(id))return null;
+        var device=row.TryGetProperty("device_id",out var deviceRow)&&deviceRow.ValueKind==System.Text.Json.JsonValueKind.String?deviceRow.GetString():null;
+        return new CloudSession(id,device);
     }
+    /// Laitteen nimi tallennusviestiin. Nimi, muuten laitetunnus, muuten "toinen laite".
+    private async Task<string> RecordingDeviceLabel(string? deviceId,string token) {
+        if(string.IsNullOrWhiteSpace(deviceId))return "toinen laite";
+        var known=Devices.FirstOrDefault(d=>d.id==deviceId);
+        if(!string.IsNullOrWhiteSpace(known?.name))return known!.name!;
+        if(!string.IsNullOrWhiteSpace(known?.hardware_id))return known!.hardware_id;
+        try {
+            var rows=await cloud.Request(HttpMethod.Get,$"/rest/v1/r1_devices?id=eq.{Uri.EscapeDataString(deviceId)}&select=name,hardware_id&limit=1",token:token,ct:life.Token);
+            if(rows.ValueKind==System.Text.Json.JsonValueKind.Array&&rows.GetArrayLength()>0) {
+                var row=rows[0];
+                var name=row.TryGetProperty("name",out var nameRow)&&nameRow.ValueKind==System.Text.Json.JsonValueKind.String?nameRow.GetString():null;
+                if(!string.IsNullOrWhiteSpace(name))return name!;
+                var hardware=row.TryGetProperty("hardware_id",out var hardwareRow)&&hardwareRow.ValueKind==System.Text.Json.JsonValueKind.String?hardwareRow.GetString():null;
+                if(!string.IsNullOrWhiteSpace(hardware))return hardware!;
+            }
+        } catch { }
+        return "toinen laite";
+    }
+    private sealed record CloudSession(string Id,string? DeviceId);
     /// Päivittää tallennuksen tilan valitulle projektille.
     ///
     /// Käynnistys ei aloita tallennusta: pilvessä oleva auki oleva jakso vain
@@ -238,7 +284,15 @@ public sealed class Station : Notify, IDisposable {
         if(project==null||!HasUser){RecordingActive=false;cloudSessionOpen=false;Refresh();return;}
         try {
             var token=await AccessToken();
-            recordingSessionId=await OpenSessionId(project.Id,token);
+            var open=await OpenCloudSession(project.Id,token);
+            if(open!=null && RecordingSessionGuard.IsForeign(open.DeviceId,secrets.DeviceId)) {
+                foreignRecordingLabel=await RecordingDeviceLabel(open.DeviceId,token);
+                recordingSessionId=null;cloudSessionOpen=true;
+                if(recordingActive){RecordingActive=false;Store.ClearRecordingMarker();Message=RecordingSessionGuard.Message(foreignRecordingLabel);}
+                Refresh();return;
+            }
+            foreignRecordingLabel=null;
+            recordingSessionId=open?.Id;
             cloudSessionOpen=recordingSessionId!=null;
             if(recordingActive&&recordingSessionId==null){RecordingActive=false;Message="Tallennusjakso sulkeutui pilvessä. Tallennus lopetettu.";}
         } catch(Exception e){sessionError=e.Message;}
@@ -272,9 +326,18 @@ public sealed class Station : Notify, IDisposable {
             await LoadProjectConfiguration(match.Id);
             project=match;
         }
-        string? openId=null;
-        try { openId=await OpenSessionId(project.Id,await AccessToken()); }
+        CloudSession? open=null;
+        try { open=await OpenCloudSession(project.Id,await AccessToken()); }
         catch(Exception e){sessionError="Tallennusjakson tarkistus: "+e.Message;}
+        if(open!=null && RecordingSessionGuard.IsForeign(open.DeviceId,secrets.DeviceId)) {
+            var label=await RecordingDeviceLabel(open.DeviceId,await AccessToken());
+            foreignRecordingLabel=label;
+            RecordingActive=false;recordingSessionId=null;cloudSessionOpen=true;
+            Store.ClearRecordingMarker();
+            Message=RecordingSessionGuard.Message(label);
+            Refresh();return;
+        }
+        var openId=open?.Id;
         var decision=RecordingContinuity.Decide(new(true,ChosenMeasurement!=null,true,openId,recordingSessionId));
         if(!decision.ResumeMeasurement)return;
         recordingSessionId=decision.RecordingSessionId??openId;
@@ -283,7 +346,12 @@ public sealed class Station : Notify, IDisposable {
             try {
                 var token=await AccessToken();
                 await cloud.Request(HttpMethod.Post,"/rest/v1/r1_recording_sessions",new {project_id=project.Id,device_id=secrets.DeviceId,started_at=DateTimeOffset.UtcNow.ToString("O")},token,ct:life.Token);
-                recordingSessionId=await OpenSessionId(project.Id,token);
+                var created=await OpenCloudSession(project.Id,token);
+                if(created!=null && RecordingSessionGuard.IsForeign(created.DeviceId,secrets.DeviceId)) {
+                    await BlockForeignRecording(created.DeviceId,token);
+                    return;
+                }
+                recordingSessionId=created?.Id;
             } catch(Exception e){sessionError="Tallennusjakson avaus: "+e.Message;}
         }
         RecordingActive=true;cloudSessionOpen=recordingSessionId!=null;
@@ -321,7 +389,7 @@ public sealed class Station : Notify, IDisposable {
     /// Live-lähetyksen väli tallennusjakson ulkopuolella.
     private const int LiveIntervalSeconds=3;
     private readonly bool diagnostics; private bool suspended; private readonly DateTimeOffset startedAt=DateTimeOffset.UtcNow; private int successfulUploads,acceptedSamples,capturedSamples; private readonly Queue<string> recentSamples=new(); private const int UploadIntervalSeconds=10;
-    private PowerData? power;private string? powerRemote;private string? testoVersion;private string? testoError;
+    private PowerData? power;private PowerData? espPressure;private DateTimeOffset? lastEspPressure;private string? powerRemote;private string? testoVersion;private string? testoError;
     private ShellyData? shelly;private DateTimeOffset? lastShelly;private string? shellyError;
     private bool started,editing,sending,authenticating;
     /// <summary>Jonoista hylättyjen lukemien määrä.</summary>
@@ -530,7 +598,7 @@ public sealed class Station : Notify, IDisposable {
     private string subnet="";public string Subnet {get=>subnet;set=>Set(ref subnet,value);}
     private Device? selectedDevice;public Device? SelectedDevice {get=>selectedDevice;set{Set(ref selectedDevice,value);Refresh();}}
     private Project? selectedProject;public Project? SelectedProject {get=>selectedProject;set{Set(ref selectedProject,value);Refresh();}}
-    public string ProjectInfo=>SelectedProject is {} p ? $"Projekti: {p.name} · {p.id}\n"+(p.device_id==secrets.DeviceId ? "Projekti on linkitetty tähän PC-laitteeseen." : "Projekti ei ole tämän PC:n linkki. Tarkista laite webissä.") : "Kirjautuminen lataa oman käyttäjäsi näkyvissä olevat projektit ja laitteet (RLS).";
+    public string ProjectInfo=>SelectedProject is {} p ? $"Projekti: {p.name} · {p.id}" : "Kirjautuminen lataa oman käyttäjäsi näkyvissä olevat projektit ja laitteet (RLS).";
     public string HardwareId {get;}
     public string Host {get=>Settings.Host;set{Settings.Host=value;Changed();}}
     private string activeHost;
@@ -628,7 +696,7 @@ public sealed class Station : Notify, IDisposable {
     public string VolumetricEfficiencyLabel=>Settings.Compressor.VolumetricEfficiency.ToString("0.00",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" · "+CompressorTypes.Label(Settings.Compressor.Type);
     public bool IsPaired=>!string.IsNullOrWhiteSpace(secrets.DeviceKey);
     public bool HasSourceData=>HasFreshSource;
-    private bool HasFreshSource=>MeterFresh || Rows.Any(r=>r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow));
+    private bool HasFreshSource=>MeterFresh || EspPressureFresh || Rows.Any(r=>r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow));
     /// <summary>
     /// Onko mittaus käynnissä.
     ///
@@ -894,6 +962,25 @@ public sealed class Station : Notify, IDisposable {
             Save();
         } finally{editing=false;}
     }
+    /// Onko ESP32-paine tuore ja käyttökelpoinen.
+    private bool EspPressureFresh=>lastEspPressure is {} seen && DateTimeOffset.UtcNow-seen<TimeSpan.FromSeconds(15) && espPressure is {} parsed && (parsed.EspLowBarG!=null || parsed.EspHighBarG!=null);
+    /// Teston painekanava tai sidottu painepaikka voittaa ESP32:n samalla puolella.
+    private bool TestoPressureAssigned(string role) {
+        if(Rows.Any(r=>r.Role==role && r.Channel.Kind==Kind.Pressure)) return true;
+        var position=role=="LowPressure"?"pressure_low":role=="HighPressure"?"pressure_high":null;
+        var setup=SelectedProjectConfiguration?.Setup;
+        if(position==null||setup==null) return false;
+        foreach(var slot in setup.Slots) {
+            if(slot.Position!=position) continue;
+            if(slotStore.TryGet(slot.Id,out var bound)&&bound!=null) return true;
+        }
+        return false;
+    }
+    /// ESP32:n paineet mittaukseksi, kun Testo ei mittaa kyseistä puolta.
+    private IEnumerable<Input> EspPressureInputs(DateTimeOffset now) {
+        if(lastEspPressure is not {} seen || now-seen>TimeSpan.FromSeconds(15) || espPressure==null) return Array.Empty<Input>();
+        return EspPressureRelay.Inputs(TestoPressureAssigned("LowPressure"),TestoPressureAssigned("HighPressure"),MeasuresHighPressure,espPressure.EspLowBarG,espPressure.EspHighBarG);
+    }
     private async Task ListenPower() {
         try {
             udp=new UdpClient(AddressFamily.InterNetwork);udp.Client.SetSocketOption(SocketOptionLevel.Socket,SocketOptionName.ReuseAddress,true);udp.Client.Bind(new IPEndPoint(IPAddress.Any,47811));
@@ -902,7 +989,14 @@ public sealed class Station : Notify, IDisposable {
                 // Restrict the listener to private LAN/loopback senders and small telemetry packets.
                 try {TestoClient.ValidateHost(packet.RemoteEndPoint.Address.ToString());}catch(FormatException){continue;}
                 if(packet.Buffer.Length>8192)continue;
-                try {power=PowerData.Parse(Encoding.UTF8.GetString(packet.Buffer));lastPower=DateTimeOffset.UtcNow;powerRemote=packet.RemoteEndPoint.Address.ToString();powerError="";}
+                try {
+                    var parsed=PowerData.Parse(Encoding.UTF8.GetString(packet.Buffer));
+                    // Sähkö ja paine voivat tulla eri lähettäjiltä samaan porttiin.
+                    // Painepaketti ei korvaa tehomittarin lukemaa eikä päinvastoin.
+                    if(parsed.HasElectrical){power=parsed;lastPower=DateTimeOffset.UtcNow;powerRemote=packet.RemoteEndPoint.Address.ToString();}
+                    if(parsed.HasPressure){espPressure=parsed;lastEspPressure=DateTimeOffset.UtcNow;}
+                    powerError="";
+                }
                 catch(Exception e) when(e is JsonException or FormatException){powerError="Virheellinen ESP32:n UDP-paketti; odotetaan uutta.";}
             }
         }catch(OperationCanceledException){}catch(ObjectDisposedException){}catch(Exception e){powerError="UDP-kuuntelu epäonnistui: "+e.Message;}
@@ -951,14 +1045,15 @@ public sealed class Station : Notify, IDisposable {
         var mediumOverrides=SelectedProjectConfiguration?.MediumOverrides??MediumOverrides.Default;
         var meterFactor=SelectedProjectConfiguration?.ElectricalMeterFactor??1;
         foreach(var r in Rows){r.Link.Expire(now);r.Refresh();}
-        Current=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)),ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor);analysisReading=Current;
+        var measured=Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)).Concat(EspPressureInputs(now)).ToArray();
+        Current=engine.Build(HardwareId,measured,ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor);analysisReading=Current;
         var manual=ActiveManualInputs.ToArray();var manualCalculated=ActiveManualCalculated.ToArray();
         // Käsinarvot koskevat vain analyysiä. Lähetettava näyte (Current) pidetään
         // puhtaana, jotta käsinarvo ei päätyisi anturimittauksena pilveen.
         // Projektin käsin tallennetut arvot täydentävät antureita: ne tulevat
         // ensin, joten käyttäjän sovellukseen syöttämä arvo voittaa ne.
         var projectManual=ProjectManualInputs(now);projectInputs=projectManual;
-        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,Rows.Where(r=>(ElectricalEnabled||r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)).Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&MeterFresh&&(!HasProject||SupplyPhase!=null)?EffectivePower:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor);
+        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,measured.Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&MeterFresh&&(!HasProject||SupplyPhase!=null)?EffectivePower:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor);
         if(manualCalculated.Length>0)ManualCalculated.Apply(analysisReading,manualCalculated.ToDictionary(m=>m.Key,m=>m.Value));
         // Lähetettävä näyte ei saa käsinarvoja payloadiin, mutta lasketut
         // kentät tulevat samasta analyysistä. Muuten pilvi näkee tulistuksen
@@ -1494,7 +1589,8 @@ public sealed class Station : Notify, IDisposable {
         foreach(var d in JsonSerializer.Deserialize<List<Device>>(devices.GetRawText())??new())Devices.Add(d);
         SelectedDevice=Devices.FirstOrDefault(d=>d.hardware_id==HardwareId);
         if(SelectedDevice!=null && secrets.DeviceId!=SelectedDevice.id){secrets.DeviceId=SelectedDevice.id;Store.SaveSecrets(secrets);}
-        SelectedProject=Projects.FirstOrDefault(p=>p.device_id==secrets.DeviceId);Refresh();
+        var savedProject=measurementSelection.ProjectId;
+        SelectedProject=string.IsNullOrWhiteSpace(savedProject)?null:Projects.FirstOrDefault(p=>p.id==savedProject);Refresh();
     }
     public void ImportCompressor(string path) {
         var c=JsonSerializer.Deserialize<Compressor>(File.ReadAllText(path),Storage.Json)??throw new FormatException("JSON ei sisällä kompressoria.");

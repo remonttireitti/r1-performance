@@ -102,15 +102,82 @@ public sealed class Link {
     public string Stability(DateTimeOffset now) => !Fresh(now) ? "katkennut" : Dropouts>=2 ? "epävakaa" : "vakaa";
 }
 public record PowerData(Dictionary<string,double?> Values) {
+    /// <summary>Paketissa oli sähköteho (p tai tp). Painepaketti ei keksi nollatehoa.</summary>
+    public bool HasElectrical {get;init;}
+    /// <summary>Paketissa oli ESP32-paineanturin kenttiä.</summary>
+    public bool HasPressure {get;init;}
+    /// <summary>Käyttökelpoinen matalapaine, bar(g). Null, kun kanava tai syöttö on vialla.</summary>
+    public double? EspLowBarG {get;init;}
+    /// <summary>Käyttökelpoinen korkeapaine, bar(g).</summary>
+    public double? EspHighBarG {get;init;}
     public double? EffectiveKw(bool threePhase) => Values.GetValueOrDefault(threePhase ? "tp" : "p1");
     public static PowerData Parse(string body) {
         using var doc=JsonDocument.Parse(body); var root=doc.RootElement;
         if(root.ValueKind != JsonValueKind.Object) throw new FormatException("UDP ei ole JSON-objekti.");
-        double? Num(string key) => root.TryGetProperty(key,out var x) && double.TryParse(x.ToString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var n) && double.IsFinite(n) ? n : null;
-        // Do not turn an unrelated/malformed packet into a plausible zero-power measurement.
-        var total=Num("tp") ?? Num("p"); if(total==null) throw new FormatException("UDP-teho p/tp puuttuu.");
+        double? Num(string key) {
+            if(!root.TryGetProperty(key,out var x) || x.ValueKind is JsonValueKind.Null or JsonValueKind.Object or JsonValueKind.Array) return null;
+            return double.TryParse(x.ToString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var n) && double.IsFinite(n) ? n : null;
+        }
+        bool Flag(string key) {
+            if(!root.TryGetProperty(key,out var x)) return false;
+            if(x.ValueKind==JsonValueKind.True) return true;
+            if(x.ValueKind==JsonValueKind.False || x.ValueKind==JsonValueKind.Null) return false;
+            if(x.ValueKind==JsonValueKind.Number && x.TryGetDouble(out var number)) return number!=0;
+            var text=x.ToString();
+            if(text.Equals("true",StringComparison.OrdinalIgnoreCase)) return true;
+            return double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out var parsed) && parsed!=0;
+        }
+        double? ChannelBar(string key,string ratioKey,string offsetKey,bool fault) {
+            if(fault) return null;
+            var direct=Num(key);
+            if(direct!=null) return direct;
+            var ratio=Num(ratioKey);
+            if(ratio==null) return null;
+            return EspPressureMath.BarFromRatio(ratio.Value,Num(offsetKey)??0);
+        }
+        // Sähkö ja paine voivat tulla samasta tai eri UDP-paketista. Pelkkä
+        // painepaketti ei ole tehomittaus, eikä tuntematon JSON ole kumpaakaan.
+        var total=Num("tp") ?? Num("p");
+        var hasPressure=EspPressureMath.Keys.Any(key=>root.TryGetProperty(key,out _));
+        if(total==null && !hasPressure) throw new FormatException("UDP-teho p/tp puuttuu.");
         var values=new Dictionary<string,double?>();
-        foreach(var k in new[]{"tp","p","p1","p2","p3","u1","u2","u3","i1","i2","i3","pf1","pf2","pf3","e"}) values[k]=Num(k);
-        values["tp"]=total; return new(values);
+        if(total!=null) {
+            foreach(var k in new[]{"tp","p","p1","p2","p3","u1","u2","u3","i1","i2","i3","pf1","pf2","pf3","e"}) values[k]=Num(k);
+            values["tp"]=total;
+        }
+        var supplyFault=Flag("fault_supply");
+        var low=hasPressure?ChannelBar("p_low","ratio_low","offset_low",Flag("fault_low")||supplyFault):null;
+        var high=hasPressure?ChannelBar("p_high","ratio_high","offset_high",Flag("fault_high")||supplyFault):null;
+        return new(values){HasElectrical=total!=null,HasPressure=hasPressure,EspLowBarG=low,EspHighBarG=high};
+    }
+}
+/// <summary>
+/// ESP32-paineanturin ratiometrinen muunnos.
+///
+/// Sama kaava kuin tabletilla ja firmwaressa: 10–90 % syötöstä on 0–45 bar(g).
+/// </summary>
+public static class EspPressureMath {
+    public static readonly string[] Keys={"p_low","p_high","v_supply","ratio_low","ratio_high","fault_low","fault_high","fault_supply","offset_low","offset_high","zeroed","zero_at"};
+    public static double BarFromRatio(double ratio,double offsetBar) {
+        var raw=(ratio-0.1)/0.8*45.0+offsetBar;
+        if(raw<-1) return -1;
+        if(raw>50) return 50;
+        return raw;
+    }
+}
+/// <summary>
+/// ESP32-paine täydentää Teston, kun matala- tai korkeapainetta ei ole sidottu.
+///
+/// Testoon sidottu puoli jää Testolle. Puoli, jota Testo ei mittaa, tulee
+/// ESP32:lta. Korkeapainetta ei täytetä, jos mittausprofiili jättää sen pois.
+/// </summary>
+public static class EspPressureRelay {
+    public static List<Input> Inputs(bool lowAssigned,bool highAssigned,bool highMeasured,double? lowBarG,double? highBarG) {
+        var list=new List<Input>();
+        if(!lowAssigned && lowBarG is {} low && double.IsFinite(low))
+            list.Add(new Input(new Channel("ESP32","ESP32","p_low","p_low",Kind.Pressure,low,"bar"),"LowPressure",true));
+        if(!highAssigned && highMeasured && highBarG is {} high && double.IsFinite(high))
+            list.Add(new Input(new Channel("ESP32","ESP32","p_high","p_high",Kind.Pressure,high,"bar"),"HighPressure",true));
+        return list;
     }
 }

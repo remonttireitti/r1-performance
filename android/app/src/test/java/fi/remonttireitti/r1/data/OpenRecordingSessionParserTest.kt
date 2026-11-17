@@ -1,8 +1,10 @@
 package fi.remonttireitti.r1.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -55,6 +57,30 @@ class OpenRecordingSessionParserTest {
         assertNotNull(session)
         assertEquals("jakso-1", session?.id)
         assertNull(session?.startedAtMillis)
+    }
+
+    @Test
+    fun `toisen laitteen tunnus luetaan jaksosta`() {
+        val body = """[{"id":"jakso-1","device_id":"laite-2","started_at":"2026-11-14T12:00:00.000Z"}]"""
+
+        val session = OpenRecordingSessionParser.parse(body)
+
+        assertEquals("laite-2", session?.deviceId)
+        assertTrue(RecordingSessionGuard.isForeign(session?.deviceId, "laite-1"))
+        assertFalse(RecordingSessionGuard.isForeign(session?.deviceId, "laite-2"))
+        assertEquals(
+            "Tallennus käynnissä laitteella PC-varasto",
+            RecordingSessionGuard.message("PC-varasto"),
+        )
+    }
+
+    @Test
+    fun `laitteen nimi tulee nimesta tai laitetunnuksesta`() {
+        assertEquals("Varaston PC", DeviceLabelParser.parse("""[{"name":"Varaston PC","hardware_id":"PC-1"}]"""))
+        assertEquals("PC-1", DeviceLabelParser.parse("""[{"name":"","hardware_id":"PC-1"}]"""))
+        assertNull(DeviceLabelParser.parse("""[{"name":null}]"""))
+        assertFalse(RecordingSessionGuard.isForeign(null, "laite-1"))
+        assertFalse(RecordingSessionGuard.isForeign("", "laite-1"))
     }
 
     @Test

@@ -17,6 +17,8 @@ import java.util.TimeZone
 data class OpenRecordingSession(
     val id: String,
     val startedAtMillis: Long?,
+    /** Jakson laite. Null, jos rivi ei kerro laitetta. */
+    val deviceId: String? = null,
 )
 
 /**
@@ -44,7 +46,13 @@ object OpenRecordingSessionParser {
             ?.groupValues
             ?.get(1)
             ?.let { parseIso(it) }
-        return OpenRecordingSession(id = id, startedAtMillis = startedAt)
+        val deviceId = Regex("\"device_id\"\\s*:\\s*\"([^\"]+)\"")
+            .find(body)
+            ?.groupValues
+            ?.get(1)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        return OpenRecordingSession(id = id, startedAtMillis = startedAt, deviceId = deviceId)
     }
 
     /**
@@ -61,4 +69,43 @@ object OpenRecordingSessionParser {
         format.timeZone = TimeZone.getTimeZone("UTC")
         format.parse(value)?.time
     }.getOrNull()
+}
+
+/**
+ * Estää toisen tallennuksen, kun projektiin on jo auki jakso toiselta laitteelta.
+ *
+ * Sama laite jatkaa omaa jaksoaan. Jakso ilman laitetunnusta ei ole toisen
+ * laitteen jakso, joten sitä jatketaan eikä uutta riviä avata.
+ */
+object RecordingSessionGuard {
+    fun isForeign(sessionDeviceId: String?, localDeviceId: String?): Boolean {
+        val session = sessionDeviceId?.trim().orEmpty()
+        if (session.isEmpty()) return false
+        return session != localDeviceId?.trim().orEmpty()
+    }
+
+    fun message(deviceLabel: String): String = "Tallennus käynnissä laitteella $deviceLabel"
+}
+
+/**
+ * Laitteen näyttönimi `r1_devices`-rivistä.
+ *
+ * Nimi on ensisijainen. Jos nimeä ei ole, käytetään laitetunnusta.
+ */
+object DeviceLabelParser {
+    fun parse(body: String): String? {
+        val name = text(body, "name")
+        if (!name.isNullOrBlank()) return name
+        val hardware = text(body, "hardware_id")
+        if (!hardware.isNullOrBlank()) return hardware
+        return null
+    }
+
+    private fun text(body: String, key: String): String? =
+        Regex("\"$key\"\\s*:\\s*\"([^\"]*)\"")
+            .find(body)
+            ?.groupValues
+            ?.get(1)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
 }
