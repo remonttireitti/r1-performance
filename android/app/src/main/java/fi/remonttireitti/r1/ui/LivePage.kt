@@ -110,7 +110,7 @@ fun LivePage(
                     slotValue(slot, sensors)
                 },
                 unit = MeasurementPositions.unit(slot.position),
-                channel = channelLabelForSlot(state, slot),
+                channel = pressureChannel(state, role).ifBlank { channelLabelForSlot(state, slot) },
             )
         }
     } else {
@@ -120,7 +120,7 @@ fun LivePage(
                 label = requirements.firstOrNull { it.role == role }?.label ?: role.label,
                 value = liveRoleValue(role, sensors, state.effectivePowerKw),
                 unit = unitFor(role),
-                channel = channelLabel(state, role),
+                channel = pressureChannel(state, role).ifBlank { channelLabel(state, role) },
             )
         }
     }
@@ -630,6 +630,17 @@ private fun unitFor(role: ProbeRole): String = when (role) {
  * @param state sovelluksen tila
  * @param role anturin rooli
  */
+/**
+ * Painemittarin lähde, samaan tapaan kuin Sähköteho-laatan ESP32 tai Testo.
+ *
+ * Tyhjä merkkijono jättää Testo-kanavan nimen näkyviin.
+ */
+private fun pressureChannel(state: AppState, role: ProbeRole?): String = when (role) {
+    ProbeRole.LowPressure -> state.lowPressureSource
+    ProbeRole.HighPressure -> state.highPressureSource
+    else -> ""
+}
+
 /** Sähköteho-laatta käyttää mittarin lähdettä, ei Testo-kanavaa. */
 private fun LivePoint.asElectrical(state: AppState): LivePoint = copy(
     label = ProbeRole.ElectricalPower.label,

@@ -6,8 +6,11 @@ import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.SensorSnapshot
 import fi.remonttireitti.r1.measurement.SensorStatus
+import fi.remonttireitti.r1.power.Esp32Protocol
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Tabletin kenttäkäytön tekstit.
@@ -44,6 +47,7 @@ enum class ReadyId {
 enum class DeviceTarget {
     Testo,
     Electrical,
+    EspPressure,
     EspTemp,
     Cloud,
     Battery,
@@ -244,6 +248,50 @@ fun AppState.readinessRows(): List<ReadyRow> {
         electricalDetail = detail,
         cloudConnected = cloudConnected,
     )
+}
+
+/**
+ * ESP32-paineanturin tila Laitteet-kortin otsikossa.
+ *
+ * Yhdistetty kortti näyttää syöttöjännitteen. Vika ja katkos erottuvat.
+ */
+fun espPressureStatus(reading: Esp32Protocol.Esp32Pressure?, connected: Boolean): String {
+    if (!connected || reading == null) return "Ei yhteyttä"
+    val fault = reading.lowFault || reading.highFault || reading.supplyFault
+    if (fault) return "Vika"
+    val volts = reading.supplyVolts?.let { "${fiNumber(it, 2)} V" } ?: return "Yhdistetty"
+    return "Yhdistetty · $volts"
+}
+
+/** Vian tarkennus avatussa kortissa. */
+fun espPressureFaultText(reading: Esp32Protocol.Esp32Pressure): String {
+    val parts = buildList {
+        if (reading.lowFault) add("matalapaine")
+        if (reading.highFault) add("korkeapaine")
+        if (reading.supplyFault) add("syöttöjännite")
+    }
+    return if (parts.isEmpty()) "Ei vikaa" else "Vika: ${parts.joinToString(", ")}"
+}
+
+/** Syöttöjännite avatussa kortissa. */
+fun espSupplyText(volts: Double?): String =
+    if (volts == null) "Syöttöjännite: —" else "Syöttöjännite: ${fiNumber(volts, 2)} V"
+
+/**
+ * Ilmanpainenollauksen tila.
+ *
+ * Muoto on `Nollattu pp.kk. hh:mm` tai `Ei nollattu`.
+ */
+fun pressureZeroLabel(
+    zeroed: Boolean,
+    zeroAtEpochSeconds: Long?,
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    if (!zeroed || zeroAtEpochSeconds == null || zeroAtEpochSeconds <= 0L) return "Ei nollattu"
+    val text = DateTimeFormatter.ofPattern("dd.MM. HH:mm")
+        .withZone(zone)
+        .format(Instant.ofEpochSecond(zeroAtEpochSeconds))
+    return "Nollattu $text"
 }
 
 /** Rivien nimet, jotka vielä puuttuvat. Harmaita rivejä ei lueta puutteeksi. */

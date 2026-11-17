@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 
 /**
  * ESP32-mittasalkun sähkömittausdata UDP:lla.
@@ -46,7 +47,15 @@ class PowerMeterUdpClient {
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
 
+    /** Viimeisin painepaketti. Tehopaketti ei tyhjennä tätä. */
+    private val _pressure = MutableStateFlow<Esp32Protocol.Esp32Pressure?>(null)
+    val pressure: StateFlow<Esp32Protocol.Esp32Pressure?> = _pressure.asStateFlow()
+
     private var listenJob: Job? = null
+
+    /** Painepaketin lähettäjä. Nollauskomento menee tähän, ei sähkömittarille. */
+    @Volatile
+    private var pressureRemote: InetSocketAddress? = null
 
     /** Onko mittausdataa saatu. */
     val hasData: Boolean get() = _state.value is State.Connected
@@ -63,17 +72,28 @@ class PowerMeterUdpClient {
 
         listenJob = scope.launch(Dispatchers.IO) {
             try {
-                DatagramSocket().use { socket ->
+                DatagramSocket(null).use { socket ->
+                    socket.reuseAddress = true
                     socket.broadcast = true
                     socket.soTimeout = SOCKET_TIMEOUT_MS
-                    val buffer = ByteArray(1024)
+                    socket.bind(InetSocketAddress(port))
+                    val buffer = ByteArray(1500)
 
                     while (isActive) {
                         val packet = DatagramPacket(buffer, buffer.size)
                         try {
                             socket.receive(packet)
                             val json = String(packet.data, 0, packet.length, Charsets.UTF_8)
-                            parse(json)?.let { reading ->
+                            val telemetry = Esp32Protocol.parseTelemetry(json) ?: continue
+                            // Paine ja teho päivittyvät erikseen: painepaketti ei
+                            // saa nollata sähkötehoa eikä toisin päin.
+                            telemetry.pressure?.let { reading ->
+                                pressureRemote = InetSocketAddress(packet.address, packet.port)
+                                _pressure.value = reading.copy(
+                                    receivedAtMillis = System.currentTimeMillis(),
+                                )
+                            }
+                            telemetry.electrical?.let { reading ->
                                 _state.value = State.Connected(reading)
                             }
                         } catch (e: java.net.SocketTimeoutException) {
@@ -96,10 +116,28 @@ class PowerMeterUdpClient {
     }
 
     /**
-     * Jäsentää mittasalkun JSON-viestin.
+     * Lähettää ilmanpainenollauksen sille ESP32:lle, josta paine viimeksi tuli.
      *
-     * @return lukema, tai null jos viesti ei ollut kelvollinen
+     * Komento menee paketin lähdeporttiin. Vastaus luetaan samasta socketista,
+     * koska ESP32 vastaa lähettäjälle eikä porttiin 47811.
      */
+    suspend fun zeroPressure(unixSeconds: Long): Esp32Protocol.ZeroAck? = withContext(Dispatchers.IO) {
+        val remote = pressureRemote ?: return@withContext null
+        runCatching {
+            DatagramSocket().use { socket ->
+                socket.soTimeout = ZERO_TIMEOUT_MS
+                val payload = Esp32Protocol.zeroCommand(unixSeconds)
+                val bytes = payload.toByteArray(Charsets.UTF_8)
+                socket.send(DatagramPacket(bytes, bytes.size, remote.address, remote.port))
+                val buffer = ByteArray(512)
+                val reply = DatagramPacket(buffer, buffer.size)
+                socket.receive(reply)
+                val text = String(reply.data, 0, reply.length, Charsets.UTF_8)
+                Esp32Protocol.parseZeroAck(text)
+            }
+        }.getOrNull()
+    }
+
     fun parse(json: String): ThreePhaseElectrical? = runCatching {
         val obj = kotlinx.serialization.json.Json.parseToJsonElement(json)
             .jsonObject
@@ -158,5 +196,8 @@ class PowerMeterUdpClient {
 
         /** Socket-aikakatkais. */
         private const val SOCKET_TIMEOUT_MS = 3000
+
+        /** Nollaus kestää firmwaressa noin 2 s. */
+        private const val ZERO_TIMEOUT_MS = 5000
     }
 }
