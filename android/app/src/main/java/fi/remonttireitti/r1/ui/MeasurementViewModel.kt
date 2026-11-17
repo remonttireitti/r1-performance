@@ -37,6 +37,8 @@ import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.MeasurementEngine
 import fi.remonttireitti.r1.measurement.MeasurementPlan
 import fi.remonttireitti.r1.measurement.PerformanceAnalysis
+import fi.remonttireitti.r1.measurement.PressureRelay
+import fi.remonttireitti.r1.measurement.PressureSource
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProbeRoles
 import fi.remonttireitti.r1.measurement.R1_VOLTAGE_SINGLE_PHASE
@@ -54,6 +56,7 @@ import fi.remonttireitti.r1.measurement.parseMeasurementPlan
 import fi.remonttireitti.r1.measurement.partialUploadHint
 import fi.remonttireitti.r1.measurement.projectManualValues
 import fi.remonttireitti.r1.testo.TestoChannelKeys
+import fi.remonttireitti.r1.power.Esp32Protocol
 import fi.remonttireitti.r1.power.PowerMeterUdpClient
 import fi.remonttireitti.r1.power.ShellyClient
 import fi.remonttireitti.r1.report.ReportCalculator
@@ -178,6 +181,27 @@ data class AppState(
 
     /** ESP32-mittasalkun yhteyden tila. */
     val powerConnected: Boolean = false,
+
+    /** Painelukeman lähde, kun Testo-paineanturi on paikallaan. */
+    val pressureSource: PressureSource = PressureSource.Testo,
+
+    /** ESP32-paineanturi on lähettänyt tuoreen paketin. */
+    val espPressureConnected: Boolean = false,
+
+    /** Viimeisin ESP32-painelukema. */
+    val espPressure: Esp32Protocol.Esp32Pressure? = null,
+
+    /** Matalapaineen lähde mittaritaulussa: Testo tai ESP32. */
+    val lowPressureSource: String = "",
+
+    /** Korkeapaineen lähde mittaritaulussa: Testo tai ESP32. */
+    val highPressureSource: String = "",
+
+    /** Ilmanpainenollaus on kesken. */
+    val espZeroing: Boolean = false,
+
+    /** Nollauksen tulos. Tyhjä, kun viimeisin yritys onnistui tai sitä ei ole tehty. */
+    val espZeroMessage: String? = null,
 
     /** Anturikanavien roolit (avain: `sarja#kanava`). */
     val channelRoles: Map<String, ProbeRole> = emptyMap(),
@@ -508,8 +532,14 @@ class MeasurementViewModel(
         viewModelScope.launch { deviceStore.saveLastTestoHost(host) }
     }
 
-    /** ESP32-mittasalkun UDP-asiakas. */
+    /** ESP32-mittasalkun UDP-asiakas. Sama socket kuulee myös paineanturit. */
     val powerMeter = PowerMeterUdpClient()
+
+    /** Viimeisin Testo-lukema ennen ESP32-paineiden yhdistämistä. */
+    private var lastTestoSnapshot = SensorSnapshot()
+
+    /** Viimeisin ESP32-painelukema, myös vanhentuneena. */
+    private var lastEspPressure: Esp32Protocol.Esp32Pressure? = null
 
     /** Shelly EM3 / Pro 3EM -mittarin lähiverkko-asiakas. */
     private val shelly = ShellyClient()
@@ -1141,6 +1171,15 @@ class MeasurementViewModel(
         _state.value = _state.value.copy(shellyHost = host, shellySubnet = subnet)
         if (subnet != stored) deviceStore.setShellySubnet(subnet)
         if (host.isNotBlank()) startShellyPolling()
+    }
+
+    /** Palauttaa painelähteen valinnan. */
+    private suspend fun restorePressureSource() {
+        val stored = deviceStore.pressureSource.firstOrNull()
+        val source = PressureSource.fromName(stored)
+        if (source != _state.value.pressureSource) {
+            _state.value = _state.value.copy(pressureSource = source)
+        }
     }
 
     /** Palauttaa tallennetut kanavakohtaiset roolit. */
@@ -1906,15 +1945,19 @@ class MeasurementViewModel(
         } else {
             "Ei jaa tietoja"
         }
-        if (current.testoStatusText == status.text &&
-            current.testoConnected == status.connected &&
-            current.channelQuality == quality &&
-            current.clockText == clock &&
-            current.shareStatusText == shareText
+        if (lastEspPressure != null && freshEspPressure() == null && current.espPressureConnected) {
+            publishPressures()
+        }
+        val latest = _state.value
+        if (latest.testoStatusText == status.text &&
+            latest.testoConnected == status.connected &&
+            latest.channelQuality == quality &&
+            latest.clockText == clock &&
+            latest.shareStatusText == shareText
         ) {
             return
         }
-        _state.value = current.copy(
+        _state.value = latest.copy(
             testoStatusText = status.text,
             testoConnected = status.connected,
             channelQuality = quality,
@@ -2297,7 +2340,7 @@ class MeasurementViewModel(
             }
         }
 
-        // ESP32-mittasalkun sähkömittaus.
+        // ESP32-mittasalkun sähkömittaus ja ESP32-paineanturit samassa portissa.
         powerMeter.start(viewModelScope)
         viewModelScope.launch {
             powerMeter.state.collect { powerState ->
@@ -2310,6 +2353,90 @@ class MeasurementViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            powerMeter.pressure.collect { reading ->
+                if (reading == null) return@collect
+                lastEspPressure = reading
+                publishPressures()
+            }
+        }
+    }
+
+    /** Asettaa painelähteen ja yhdistää lukemat uudelleen. */
+    fun setPressureSource(value: PressureSource) {
+        _state.value = _state.value.copy(pressureSource = value)
+        viewModelScope.launch { deviceStore.setPressureSource(value.name) }
+        publishPressures()
+    }
+
+    /**
+     * Nollaa ESP32-paineanturit ilmanpaineessa.
+     *
+     * Komento lähtee sille laitteelle, josta painepaketit tulevat.
+     * Hylätty nollaus ei muuta tallennettua korjausta.
+     */
+    fun zeroEspPressure() {
+        if (_state.value.espZeroing) return
+        val unixSeconds = System.currentTimeMillis() / 1000L
+        _state.value = _state.value.copy(espZeroing = true, espZeroMessage = "Nollataan…")
+        viewModelScope.launch {
+            val ack = powerMeter.zeroPressure(unixSeconds)
+            val message = when {
+                ack == null -> "ESP32 ei vastannut"
+                ack.rejected -> "Nollaus hylätty – anturi paineessa?"
+                ack.ok -> null
+                else -> "Nollaus epäonnistui"
+            }
+            if (ack != null && ack.ok) {
+                lastEspPressure = lastEspPressure?.copy(
+                    offsetLowBar = ack.offsetLowBar,
+                    offsetHighBar = ack.offsetHighBar,
+                    zeroed = true,
+                    zeroAtEpochSeconds = ack.zeroAtEpochSeconds,
+                )
+                publishPressures()
+            }
+            _state.value = _state.value.copy(espZeroing = false, espZeroMessage = message)
+        }
+    }
+
+    /**
+     * Yhdistää Teston ja ESP32:n paineet ja päivittää mittauksen.
+     *
+     * Muut Testo-kentät säilyvät. Vanhentunut ESP32-paketti ei jää voimaan.
+     */
+    private fun publishPressures() {
+        val current = _state.value
+        val esp = freshEspPressure()
+        val configured = PressureRelay.configuredRoles(
+            probes = current.testoProbes,
+            roles = current.channelRoles,
+            slots = current.channelSlots,
+            plan = current.measurementPlan,
+        )
+        val choice = PressureRelay.merge(
+            testo = lastTestoSnapshot,
+            configured = configured,
+            source = current.pressureSource,
+            espConnected = esp != null,
+            espLowBarG = esp?.usableLowBarG,
+            espHighBarG = esp?.usableHighBarG,
+        )
+        engine.updateSensors(choice.sensors)
+        _state.value = _state.value.copy(
+            espPressure = esp,
+            espPressureConnected = esp != null,
+            lowPressureSource = choice.lowLabel,
+            highPressureSource = choice.highLabel,
+        )
+        syncEngineState()
+    }
+
+    /** ESP32-paine on tuore, kun paketti on alle 15 sekuntia vanha. */
+    private fun freshEspPressure(): Esp32Protocol.Esp32Pressure? {
+        val reading = lastEspPressure ?: return null
+        val age = System.currentTimeMillis() - reading.receivedAtMillis
+        return reading.takeIf { age in 0..ESP_PRESSURE_STALE_MS }
     }
 
     /**
@@ -2341,9 +2468,9 @@ class MeasurementViewModel(
             probe.channels.map { TestoChannelKeys.key(probe.serial, it.name) }
         }.toSet()
         sensorLinks.observe(presentKeys = present, knownKeys = known)
-        engine.updateSensors(snapshot)
-        syncEngineState()
-        recordReportPoint(snapshot, probes)
+        lastTestoSnapshot = snapshot
+        publishPressures()
+        recordReportPoint(_state.value.sensors, probes)
     }
 
     /** Kopioi moottorin arvot käyttöliittymän tilaan. */
@@ -2531,6 +2658,7 @@ class MeasurementViewModel(
             restoreChannelSlots()
             restoreThemeMode()
             restoreShelly()
+            restorePressureSource()
             // Sähkökatkon jälkeen käynnissä ollut tallennusjakso
             // palautetaan, jotta mittaus jatkuu katkaisematta.
             restoreRecordingSession()
@@ -2571,6 +2699,9 @@ class MeasurementViewModel(
 
         /** Yhteyden tilan päivitysväli millisekunteina. */
         private const val STATUS_INTERVAL_MS = 1_000L
+
+        /** ESP32-paine katsotaan katkenneeksi, kun pakettia ei ole tullut näin pitkään aikaan. */
+        private const val ESP_PRESSURE_STALE_MS = 15_000L
 
         /** Automaattisen päivityksen tarkistuksen viive millisekunteina. */
         private const val UPDATE_CHECK_DELAY_MS = 2_000L

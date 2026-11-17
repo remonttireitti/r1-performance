@@ -128,6 +128,8 @@ class MainActivity : ComponentActivity() {
                     onExportReport = { report -> shareReport(viewModel.exportReportPdf(report)) },
                     onCheckUpdate = viewModel::checkForUpdate,
                     onOpenUpdate = { url -> openUpdate(url) },
+                    onPressureSourceChange = viewModel::setPressureSource,
+                    onZeroEspPressure = viewModel::zeroEspPressure,
                 )
             }
         }

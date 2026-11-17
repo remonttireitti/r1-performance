@@ -64,6 +64,7 @@ import fi.remonttireitti.r1.measurement.AirFlowDirection
 import fi.remonttireitti.r1.measurement.AirFlowShape
 import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.ElectricalSource
+import fi.remonttireitti.r1.measurement.PressureSource
 import fi.remonttireitti.r1.measurement.LogPhAvailability
 import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.MeasurementPositions
@@ -142,6 +143,8 @@ fun R1AppScreen(
     onExportReport: (ServiceReport) -> Unit,
     onOpenUpdate: (String) -> Unit,
     onCheckUpdate: () -> Unit,
+    onPressureSourceChange: (PressureSource) -> Unit,
+    onZeroEspPressure: () -> Unit,
 ) {
     // Sovellusta voi käyttää vain kirjautuneena: näytteet tallentuvat
     // bc-smartappiin ja laite liitetään yrityksen laitteeksi.
@@ -256,6 +259,8 @@ fun R1AppScreen(
                         onChannelRoleChange = onChannelRoleChange,
                         onChannelSlotChange = onChannelSlotChange,
                         onAirDuctChange = onAirDuctChange,
+                        onPressureSourceChange = onPressureSourceChange,
+                        onZeroEspPressure = onZeroEspPressure,
                     )
                 }
                 AppTab.Settings -> ScrollablePage {
@@ -340,6 +345,8 @@ private fun DeviceCards(
     onChannelRoleChange: (String, ProbeRole) -> Unit,
     onChannelSlotChange: (String, String?) -> Unit,
     onAirDuctChange: (String, AirDuct) -> Unit,
+    onPressureSourceChange: (PressureSource) -> Unit,
+    onZeroEspPressure: () -> Unit,
 ) {
     fun toggle(target: DeviceTarget) {
         onOpen(if (open == target) null else target)
@@ -401,6 +408,25 @@ private fun DeviceCards(
             onShellySubnetChange = onShellySubnetChange,
             onScanShelly = onScanShelly,
             onSaveElectricalMeter = onSaveElectricalMeter,
+        )
+    }
+    val pressureReading = state.espPressure
+    val pressureFault = pressureReading?.let { it.lowFault || it.highFault || it.supplyFault } == true
+    CollapsibleDeviceCard(
+        title = "ESP32-paineanturit",
+        status = espPressureStatus(pressureReading, state.espPressureConnected),
+        tone = when {
+            state.espPressureConnected && !pressureFault -> ReadyTone.Ready
+            state.espPressureConnected -> ReadyTone.Missing
+            else -> ReadyTone.Missing
+        },
+        expanded = open == DeviceTarget.EspPressure,
+        onToggle = { toggle(DeviceTarget.EspPressure) },
+    ) {
+        EspPressureCard(
+            state = state,
+            onPressureSourceChange = onPressureSourceChange,
+            onZeroEspPressure = onZeroEspPressure,
         )
     }
     CollapsibleDeviceCard(
@@ -468,6 +494,102 @@ private fun DeviceCards(
     ) {
         BatteryOptimizationBlock()
     }
+}
+
+/**
+ * ESP32-paineanturit: yhteys, syöttö, vika ja ilmanpainenollaus.
+ *
+ * Nollaus ei lähde käyntiin itsestään. Käyttäjä vahvistaa, että anturit
+ * ovat irti ja ilmanpaineessa.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EspPressureCard(
+    state: AppState,
+    onPressureSourceChange: (PressureSource) -> Unit,
+    onZeroEspPressure: () -> Unit,
+) {
+    var confirm by remember { mutableStateOf(false) }
+    var sourceOpen by remember { mutableStateOf(false) }
+    val reading = state.espPressure
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Nollaa anturit") },
+            text = { Text("Varmista, että anturit ovat irti ja ilmanpaineessa") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirm = false
+                        onZeroEspPressure()
+                    },
+                ) { Text("Nollaa") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) { Text("Peruuta") }
+            },
+        )
+    }
+    Text(
+        "Jos Testo-paineanturi on paikallaan, käytetään valittua lähdettä. " +
+            "Muuten matala- ja korkeapaine tulevat ESP32:sta.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = R1Colors.TextMuted,
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Text("Lähde", style = MaterialTheme.typography.labelSmall)
+    ExposedDropdownMenuBox(expanded = sourceOpen, onExpandedChange = { sourceOpen = it }) {
+        OutlinedTextField(
+            value = state.pressureSource.label,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().menuAnchor(),
+        )
+        ExposedDropdownMenu(expanded = sourceOpen, onDismissRequest = { sourceOpen = false }) {
+            PressureSource.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    onClick = {
+                        onPressureSourceChange(option)
+                        sourceOpen = false
+                    },
+                )
+            }
+        }
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        espSupplyText(reading?.supplyVolts),
+        style = MaterialTheme.typography.bodyMedium,
+        color = R1Colors.Text,
+    )
+    if (reading != null) {
+        Text(
+            espPressureFaultText(reading),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (reading.lowFault || reading.highFault || reading.supplyFault) {
+                R1Colors.Warning
+            } else {
+                R1Colors.TextMuted
+            },
+        )
+    }
+    Text(
+        pressureZeroLabel(reading?.zeroed == true, reading?.zeroAtEpochSeconds),
+        style = MaterialTheme.typography.bodyMedium,
+        color = R1Colors.Text,
+    )
+    state.espZeroMessage?.let { message ->
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = R1Colors.Warning)
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    WebGhostButton(
+        text = "Nollaa anturit",
+        onClick = { confirm = true },
+        enabled = state.espPressureConnected && !state.espZeroing,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /**

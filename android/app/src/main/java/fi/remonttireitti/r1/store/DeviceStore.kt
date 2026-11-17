@@ -43,6 +43,7 @@ class DeviceStore(private val context: Context) : SessionStore {
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val shellyHostKey = stringPreferencesKey("shelly_host")
     private val shellySubnetKey = stringPreferencesKey("shelly_subnet")
+    private val pressureSourceKey = stringPreferencesKey("pressure_source")
     private val activeMeasurementKey = booleanPreferencesKey("active_measurement")
 
     /** Onko käyttäjä kirjautunut. */
@@ -103,6 +104,20 @@ class DeviceStore(private val context: Context) : SessionStore {
         context.deviceDataStore.edit { prefs ->
             val cleaned = host?.trim()?.takeIf { it.isNotEmpty() }
             if (cleaned == null) prefs.remove(shellyHostKey) else prefs[shellyHostKey] = cleaned
+        }
+    }
+
+    /**
+     * Painelähde, kun Testo-paineanturi on paikallaan.
+     *
+     * Arvo on `Testo` tai `Esp32`.
+     */
+    val pressureSource: Flow<String?> = context.deviceDataStore.data.map { it[pressureSourceKey] }
+
+    /** Tallentaa painelähteen. */
+    suspend fun setPressureSource(name: String) {
+        context.deviceDataStore.edit { prefs ->
+            prefs[pressureSourceKey] = name
         }
     }
 

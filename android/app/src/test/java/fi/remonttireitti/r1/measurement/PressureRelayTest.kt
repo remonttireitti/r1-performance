@@ -1,0 +1,102 @@
+package fi.remonttireitti.r1.measurement
+
+import fi.remonttireitti.r1.testo.TestoChannelKeys
+import fi.remonttireitti.r1.testo.TestoLiveParser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Teston ja ESP32:n paineen valinta.
+ */
+class PressureRelayTest {
+
+    private val probes = TestoLiveParser.parse(
+        """
+        {
+          "1": {"DeviceId":"T549i","Serial":"1","PressureT549i":"18.4bar"},
+          "2": {"DeviceId":"T115i","Serial":"2","Temperature":"10°C"}
+        }
+        """.trimIndent(),
+    ).probes
+
+    private val testo = SensorSnapshot(pLowBarG = 3.2, pHighBarG = 18.4, tSuctionC = 10.0)
+
+    @Test
+    fun `549i is a configured high pressure probe`() {
+        val roles = PressureRelay.configuredRoles(probes, emptyMap())
+        assertEquals(setOf(ProbeRole.HighPressure), roles)
+    }
+
+    @Test
+    fun `explicit low role replaces the guess`() {
+        val roles = mapOf(TestoChannelKeys.key("1", "PressureT549i") to ProbeRole.LowPressure)
+        val configured = PressureRelay.configuredRoles(probes, roles)
+        assertEquals(setOf(ProbeRole.LowPressure), configured)
+    }
+
+    @Test
+    fun `without testo pressure the esp32 values are used`() {
+        val choice = PressureRelay.merge(
+            testo = SensorSnapshot(tSuctionC = 8.0),
+            configured = emptySet(),
+            source = PressureSource.Testo,
+            espConnected = true,
+            espLowBarG = 2.1,
+            espHighBarG = 16.0,
+        )
+        assertEquals(2.1, choice.sensors.pLowBarG!!, 1e-9)
+        assertEquals(16.0, choice.sensors.pHighBarG!!, 1e-9)
+        assertEquals(8.0, choice.sensors.tSuctionC!!, 1e-9)
+        assertEquals("ESP32", choice.lowLabel)
+        assertEquals("ESP32", choice.highLabel)
+    }
+
+    @Test
+    fun `configured testo channel wins and the other side comes from esp32`() {
+        val choice = PressureRelay.merge(
+            testo = testo,
+            configured = setOf(ProbeRole.HighPressure),
+            source = PressureSource.Testo,
+            espConnected = true,
+            espLowBarG = 2.1,
+            espHighBarG = 30.0,
+        )
+        assertEquals(2.1, choice.sensors.pLowBarG!!, 1e-9)
+        assertEquals(18.4, choice.sensors.pHighBarG!!, 1e-9)
+        assertEquals("ESP32", choice.lowLabel)
+        assertEquals("Testo", choice.highLabel)
+    }
+
+    @Test
+    fun `esp32 source overrides testo when probes are present`() {
+        val choice = PressureRelay.merge(
+            testo = testo,
+            configured = setOf(ProbeRole.LowPressure, ProbeRole.HighPressure),
+            source = PressureSource.Esp32,
+            espConnected = true,
+            espLowBarG = 4.0,
+            espHighBarG = 22.0,
+        )
+        assertEquals(4.0, choice.sensors.pLowBarG!!, 1e-9)
+        assertEquals(22.0, choice.sensors.pHighBarG!!, 1e-9)
+        assertEquals("ESP32", choice.lowLabel)
+        assertTrue(choice.sensors.tSuctionC == 10.0)
+    }
+
+    @Test
+    fun `disconnected esp32 does not fill a missing testo channel`() {
+        val choice = PressureRelay.merge(
+            testo = testo.copy(pLowBarG = null),
+            configured = setOf(ProbeRole.HighPressure),
+            source = PressureSource.Testo,
+            espConnected = false,
+            espLowBarG = 2.1,
+            espHighBarG = 30.0,
+        )
+        assertNull(choice.sensors.pLowBarG)
+        assertEquals(18.4, choice.sensors.pHighBarG!!, 1e-9)
+        assertEquals("", choice.lowLabel)
+    }
+}

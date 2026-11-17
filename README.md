@@ -32,6 +32,7 @@ discovery-broadcastista tai käsin annetulla IP-osoitteella.
 | `android/app/` | Tablet-sovellus, moderni versio (Kotlin + Jetpack Compose, Android 8+) |
 | `android/legacy/` | Legacy-versio vanhoille laitteille (Android 4.4, Galaxy Tab 3) |
 | `firmware/power_meter/` | ESP32-mittasalkun firmware (3 × PZEM-004T v3.0) |
+| `firmware/pressure/` | ESP32 + ADS1015 -paineanturit (Carel SPKT00B6P0) |
 | `worker/` | Cloudflare Worker + D1 -backend (erillinen pilvipalvelin) |
 | `web/` | Cloudflare Pages -web-UI |
 | `docs/` | API-sopimus ja suunnitteludokumentit |
@@ -159,6 +160,11 @@ arvot **Unicode-miinuksella** (U+2212) ja suomeksi pilkkudesimaalilla.
 **ESP32 → UDP.** Mittasalkku (ESP32 Mini + 3 × PZEM-004T v3.0 Modbus
 RTU -ketjutus) liittyy 4G-modeemin WiFi-verkkoon ja lähettää
 mittausarvot UDP-datagrammeina porttiin `47811`.
+
+**ESP32-paine → sama UDP.** Erillinen ESP32 + ADS1015 lukee kaksi
+Carel-painelähetintä ja lisää samaan protokollaan kentät `p_low`,
+`p_high`, syöttöjännitteen ja vikatilan. Tehokentät säilyvät ennallaan.
+Ks. [`firmware/pressure/README.md`](firmware/pressure/README.md).
 
 ### COP-laskenta
 
