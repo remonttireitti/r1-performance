@@ -639,7 +639,14 @@ private fun LivePoint.asElectrical(state: AppState): LivePoint = copy(
 )
 
 /** Mistä sähköteho luetaan. Sama lähde kuin muualla näytöllä. */
-private fun electricalChannel(state: AppState): String = when (state.electricalSource) {
+private fun electricalChannel(state: AppState): String = when {
+    state.powerConnected -> "ESP32"
+    state.shellyConnected -> "Shelly"
+    else -> sourceName(state.electricalSource)
+}
+
+/** Projektin sähkölähteen nimi, kun mittari ei ole yhteydessä. */
+private fun sourceName(source: ElectricalSource): String = when (source) {
     ElectricalSource.Shelly -> "Shelly"
     ElectricalSource.Esp32 -> "ESP32"
     ElectricalSource.Testo -> "Testo"
