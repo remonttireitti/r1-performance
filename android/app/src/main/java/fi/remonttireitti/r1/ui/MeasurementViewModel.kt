@@ -1127,8 +1127,10 @@ class MeasurementViewModel(
     /** Palauttaa tallennetut Shelly-asetukset. */
     private suspend fun restoreShelly() {
         val host = deviceStore.shellyHost.firstOrNull().orEmpty()
-        val subnet = deviceStore.shellySubnet.firstOrNull().orEmpty().ifEmpty { "192.168.50" }
+        val stored = deviceStore.shellySubnet.firstOrNull().orEmpty().ifEmpty { "192.168.50" }
+        val subnet = currentLanSubnet() ?: stored
         _state.value = _state.value.copy(shellyHost = host, shellySubnet = subnet)
+        if (subnet != stored) deviceStore.setShellySubnet(subnet)
         if (host.isNotBlank()) startShellyPolling()
     }
 
@@ -1323,12 +1325,32 @@ class MeasurementViewModel(
     }
 
     /**
+     * Palauttaa tabletin nykyisen lähiverkon alkuosan (esim. `192.168.1`)
+     * WiFi-liitännän IPv4-osoitteesta, tai null jos verkkoa ei löydy.
+     */
+    private fun currentLanSubnet(): String? = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .sortedByDescending { it.name.startsWith("wlan") }
+            .flatMap { it.inetAddresses.toList() }
+            .mapNotNull { (it as? java.net.Inet4Address)?.takeIf { a -> a.isSiteLocalAddress } }
+            .firstOrNull()?.hostAddress?.substringBeforeLast('.')
+    }.getOrNull()
+
+    /**
      * Etsii Shelly-mittareita lähiverkosta.
      *
      * Haku kysyy jokaiselta osoitteelta ensin Gen2-rajapintaa ja tarvittaessa
      * Gen1-rajapintaa. Vain laite, joka vastaa kolmella vaiheella, hyväksytään.
      */
     fun scanShelly() {
+        // Lähiverkko luetaan aina tabletin nykyisestä WiFistä, jotta haku ei jää
+        // edellisen kohteen (esim. kotiverkon) verkkoon.
+        val detected = currentLanSubnet()
+        if (detected != null && detected != _state.value.shellySubnet) {
+            _state.value = _state.value.copy(shellySubnet = detected)
+            viewModelScope.launch { deviceStore.setShellySubnet(detected) }
+        }
         val subnet = _state.value.shellySubnet
         _state.value = _state.value.copy(
             shellyHosts = emptyList(),
