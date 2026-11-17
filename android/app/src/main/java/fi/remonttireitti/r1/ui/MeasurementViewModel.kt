@@ -48,6 +48,7 @@ import fi.remonttireitti.r1.measurement.SensorLinkTracker
 import fi.remonttireitti.r1.measurement.SensorSnapshot
 import fi.remonttireitti.r1.measurement.SensorStatus
 import fi.remonttireitti.r1.measurement.SupplyPhase
+import fi.remonttireitti.r1.measurement.ThreePhaseElectrical
 import fi.remonttireitti.r1.measurement.hasData
 import fi.remonttireitti.r1.measurement.parseMeasurementPlan
 import fi.remonttireitti.r1.measurement.partialUploadHint
@@ -264,6 +265,14 @@ data class AppState(
 
     /** Laskennassa käytettävä sähköteho (kW): mitattu tai käsinsyötetty. */
     val effectivePowerKw: Double? = null,
+
+    /**
+     * Viimeisin Shelly- tai ESP32-lukema.
+     *
+     * Sama olio, josta kokonaisteho ja vaiheet lähtevät bc-smartappiin.
+     * Näyttö lukee sen. Laskentaa ja payloadia ei muuteta.
+     */
+    val electrical: ThreePhaseElectrical? = null,
 
     /** Vertailu-COP sähkötehon arviointiin. */
     val referenceCop: Double = MeasurementStateDefaults.REFERENCE_COP,
@@ -2354,6 +2363,7 @@ class MeasurementViewModel(
             sideCop = engineState.sideCop,
             condSideCop = engineState.condSideCop,
             effectivePowerKw = engine.effectivePowerKw(engineState, engineState.sensors),
+            electrical = engineState.electrical,
             scale = engineState.scale,
             history = engine.history.points(),
             analysis = currentAnalysis(),

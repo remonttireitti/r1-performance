@@ -55,88 +55,133 @@ fun readyColor(tone: ReadyTone): Color = when (tone) {
 }
 
 /**
- * Valmiuslista Mittaus-välilehden yläreunassa.
+ * Valmius yhtenä rivinä mittausarvojen yhteydessä.
  *
- * Tallennuksen aikana lista tiivistyy yhdeksi riviksi. Aloitus on sallittu,
- * vaikka jokin kohta puuttuisi: puutteet sanotaan napin yläpuolella.
+ * Rivi näyttää tilapisteet ja puutelistan. Napautus avaa rivit, joista
+ * pääsee laitekorttiin. Tallennusnappi on sivun alareunassa, jotta se ei
+ * työnnä mittareita alas.
  */
 @Composable
-fun ReadinessChecklist(
+fun ReadinessStrip(
     rows: List<ReadyRow>,
-    recordingText: String,
-    recordingActive: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
     onRow: (ReadyRow) -> Unit,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
 ) {
-    if (recordingActive) {
+    val text = readinessStripText(rows)
+    val tone = if (missingReadyTitles(rows).isEmpty()) ReadyTone.Ready else ReadyTone.Missing
+    WebCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(WebCardShape)
-                .background(R1Colors.OkBg)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onToggle),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            StatusDot(ReadyTone.Ready)
+            rows.forEach { row ->
+                StatusDot(row.tone)
+                Spacer(modifier = Modifier.width(6.dp))
+            }
             Text(
-                recordingText,
-                style = MaterialTheme.typography.titleMedium,
-                color = R1Colors.Success,
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = readyColor(tone),
                 modifier = Modifier.weight(1f),
             )
-            WebPrimaryButton(
-                text = "Lopeta tallennus",
-                onClick = onStop,
-                danger = true,
-                modifier = Modifier.height(56.dp),
+            Text(
+                if (expanded) "Sulje" else "Avaa",
+                style = MaterialTheme.typography.labelLarge,
+                color = R1Colors.PrimaryText,
             )
         }
-        return
-    }
-
-    val missing = missingReadyTitles(rows)
-    WebCard {
-        WebSectionHead(
-            kicker = "Ennen tallennusta",
-            title = "Valmius",
-            subtitle = "Tabletti välittää lukemat mittareilta bc-smartappiin. " +
-                "Tallennus voidaan aloittaa, vaikka jokin kohta puuttuisi.",
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        rows.forEach { row ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onRow(row) }
-                    .padding(horizontal = 4.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                StatusDot(row.tone)
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(row.title, style = MaterialTheme.typography.titleSmall, color = R1Colors.Text)
-                    Text(row.status, style = MaterialTheme.typography.bodyMedium, color = R1Colors.TextMuted)
+        if (expanded) {
+            Text(
+                "Tabletti välittää lukemat mittareilta bc-smartappiin. " +
+                    "Tallennus voidaan aloittaa, vaikka jokin kohta puuttuisi.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = R1Colors.TextMuted,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+            rows.forEach { row ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onRow(row) }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusDot(row.tone)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(row.title, style = MaterialTheme.typography.titleSmall, color = R1Colors.Text)
+                        Text(row.status, style = MaterialTheme.typography.bodyMedium, color = R1Colors.TextMuted)
+                    }
                 }
             }
         }
-        if (missing.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                "Puuttuu vielä: ${missing.joinToString(", ")}.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = R1Colors.Warning,
-            )
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        WebPrimaryButton(
-            text = "Aloita tallennus",
-            onClick = onStart,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
+    }
+}
+
+/**
+ * Tallennuksen aloitus ja lopetus sivun alareunassa.
+ *
+ * Nappi pysyy näkyvissä, kun mittaukset vieritetään. Se ei ole mittareiden
+ * yläpuolella.
+ */
+@Composable
+fun RecordingActionBar(
+    recordingActive: Boolean,
+    caption: String,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(R1Colors.BgPage),
+    ) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(R1Colors.Border),
         )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (recordingActive) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        caption,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = R1Colors.Success,
+                        modifier = Modifier.weight(1f),
+                    )
+                    WebPrimaryButton(
+                        text = "Lopeta tallennus",
+                        onClick = onStop,
+                        danger = true,
+                    )
+                }
+            } else {
+                WebPrimaryButton(
+                    text = "Aloita tallennus",
+                    onClick = onStart,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 

@@ -3,6 +3,9 @@ package fi.remonttireitti.r1.ui
 import fi.remonttireitti.r1.measurement.Assessment
 import fi.remonttireitti.r1.measurement.AssessmentLevel
 import fi.remonttireitti.r1.measurement.ElectricalSource
+import fi.remonttireitti.r1.measurement.ProbeRole
+import fi.remonttireitti.r1.measurement.SensorSnapshot
+import fi.remonttireitti.r1.measurement.SensorStatus
 import java.time.Duration
 import java.time.Instant
 
@@ -246,6 +249,34 @@ fun AppState.readinessRows(): List<ReadyRow> {
 /** Rivien nimet, jotka vielä puuttuvat. Harmaita rivejä ei lueta puutteeksi. */
 fun missingReadyTitles(rows: List<ReadyRow>): List<String> =
     rows.filter { it.tone == ReadyTone.Missing }.map { it.title }
+
+/**
+ * Tiiviin valmiusrivin teksti.
+ *
+ * Puutteet sanotaan yhdellä rivillä. Kun mikään ei puutu, rivi ei keksi
+ * puutelistaa. Tallennuksen kello on erillään, jotta puutelista pysyy näkyvissä.
+ */
+fun readinessStripText(rows: List<ReadyRow>): String {
+    val missing = missingReadyTitles(rows)
+    return if (missing.isEmpty()) "Valmis" else "Puuttuu: ${missing.joinToString(", ")}"
+}
+
+/**
+ * Live-laatan lukema.
+ *
+ * Sähköteho luetaan samasta arvosta kuin tulostaulun Sähköteho
+ * (Shellyn tai ESP32:n kokonaisteho, Testo tai käsilukema).
+ * Anturitilan kartta ei sisällä sähkötehoa, joten laatta ei saa lukea sitä sieltä:
+ * muuten Shelly näyttää "Odottaa anturia", vaikka kokonaisteho on jo tiedossa.
+ */
+fun liveRoleValue(
+    role: ProbeRole,
+    sensors: SensorSnapshot,
+    effectivePowerKw: Double?,
+): Double? = when (role) {
+    ProbeRole.ElectricalPower -> effectivePowerKw
+    else -> SensorStatus.valueOf(role, sensors)
+}
 
 /**
  * Mittausprofiilin nimi PC-sovelluksen säännöllä, kun web-profiilin
