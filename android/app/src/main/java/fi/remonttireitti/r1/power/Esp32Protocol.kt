@@ -40,6 +40,10 @@ object Esp32Protocol {
      * @param tDischargeC kuumakaasun lämpötila, °C
      * @param tExpansionOutC lämpötila paisuntaventtiilin jälkeen, °C
      * @param tLiquidC nesteputken lämpötila, °C
+     * @param tEvapInC höyrystimen väliaine sisään, °C
+     * @param tEvapOutC höyrystimen väliaine ulos, °C
+     * @param tCondInC lauhduttimen väliaine sisään, °C
+     * @param tCondOutC lauhduttimen väliaine ulos, °C
      * @param receivedAtMillis milloin tabletti vastaanotti paketin
      */
     data class Esp32Pressure(
@@ -59,6 +63,10 @@ object Esp32Protocol {
         val tDischargeC: Double? = null,
         val tExpansionOutC: Double? = null,
         val tLiquidC: Double? = null,
+        val tEvapInC: Double? = null,
+        val tEvapOutC: Double? = null,
+        val tCondInC: Double? = null,
+        val tCondOutC: Double? = null,
         val receivedAtMillis: Long = 0L,
     ) {
         /** Matalapaine vain, jos kanava ja syöttö ovat kunnossa. */
@@ -167,6 +175,10 @@ object Esp32Protocol {
             tDischargeC = number(obj, "t_discharge"),
             tExpansionOutC = number(obj, "t_expansion"),
             tLiquidC = number(obj, "t_liquid"),
+            tEvapInC = number(obj, "t_evap_in"),
+            tEvapOutC = number(obj, "t_evap_out"),
+            tCondInC = number(obj, "t_cond_in"),
+            tCondOutC = number(obj, "t_cond_out"),
         )
     }
 

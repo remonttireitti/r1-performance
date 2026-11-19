@@ -168,4 +168,29 @@ object ProjectRequirements {
         }
         R1SideType.Direct -> emptyList()
     }
+
+    /**
+     * Saako rooli näkyä anturivalikossa tämän väliaineen mukaan.
+     *
+     * Suora kylmäaine piilottaa puolen väliaineen tulo- ja lähtölämpötilat.
+     * Neste- tai ilmakanavat näkyvät vain, kun puolen väliaine on se.
+     * Ilman projektia kaikki roolit jäävät valittaviksi.
+     */
+    fun allowsRole(role: ProbeRole, evap: R1SideType?, cond: R1SideType?): Boolean {
+        if (evap == null || cond == null) return true
+        return when (role) {
+            ProbeRole.EvapInTemperature, ProbeRole.EvapOutTemperature -> mediumInOutIsLiquid(evap)
+            ProbeRole.EvapAirInTemperature, ProbeRole.EvapAirOutTemperature -> mediumInOutIsAir(evap)
+            ProbeRole.CondInTemperature, ProbeRole.CondOutTemperature -> mediumInOutIsLiquid(cond)
+            ProbeRole.CondAirInTemperature, ProbeRole.CondAirOutTemperature -> mediumInOutIsAir(cond)
+            else -> true
+        }
+    }
+
+    /** Neste-, vesi- tai keruupuolen tulo/lähtö. */
+    fun mediumInOutIsLiquid(side: R1SideType): Boolean =
+        side == R1SideType.Water || side == R1SideType.Glycol || side == R1SideType.Brine
+
+    /** Ilmapuolen tulo/lähtö. Suora kylmäaine ei ole ilmamittaus. */
+    fun mediumInOutIsAir(side: R1SideType): Boolean = side == R1SideType.Air
 }

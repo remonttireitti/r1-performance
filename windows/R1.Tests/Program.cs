@@ -110,6 +110,30 @@ Test("ESP pressure fills only the side Testo is not assigned to",()=>{
     Near(reading.payload["p_low_barg"],2.1);
     Assert(reading.payload["p_high_barg"]==null,"korkeapaine jää Testolle");
 });
+Test("ESP temperatures parse and fill unassigned points",()=>{
+    var parsed=PowerData.Parse("{\"p_low\":2.15,\"p_high\":18.4,\"fault_low\":0,\"fault_high\":0,\"fault_supply\":0,\"t_suction\":8.25,\"t_discharge\":78.1,\"t_expansion\":6.5,\"t_liquid\":null,\"t_evap_in\":7.1,\"t_evap_out\":4.2,\"t_cond_in\":30.0,\"t_cond_out\":0}");
+    Near(parsed.EspSuctionC,8.25);
+    Near(parsed.EspDischargeC,78.1);
+    Near(parsed.EspExpansionOutC,6.5);
+    Assert(parsed.EspLiquidC==null,"puuttuva lämpö ei ole nolla");
+    Near(parsed.EspEvapInC,7.1);
+    Near(parsed.EspCondOutC,0);
+    var temps=EspPressureRelay.TemperatureInputs(role=>role=="SuctionTemperature","brine","water",parsed.EspSuctionC,parsed.EspDischargeC,parsed.EspExpansionOutC,parsed.EspLiquidC,parsed.EspEvapInC,parsed.EspEvapOutC,parsed.EspCondInC,parsed.EspCondOutC);
+    Assert(!temps.Any(i=>i.Role=="SuctionTemperature"),"Testo voittaa imun");
+    Assert(temps.Any(i=>i.Role=="DischargeTemperature"),"kuumakaasu ESP32:lta");
+    Assert(temps.Any(i=>i.Role=="EvapInTemperature"),"keruu neste sisään");
+    Assert(!temps.Any(i=>i.Role=="EvapAirInTemperature"),"ei ilmapistettä nesteelle");
+    Near(temps.First(i=>i.Role=="EvapOutTemperature").Channel.Value,4.2);
+    Near(temps.First(i=>i.Role=="CondOutTemperature").Channel.Value,0);
+    var air=EspPressureRelay.TemperatureInputs(_=>false,"air","air",null,null,null,null,7.1,4.2,30,35.5);
+    Assert(air.Any(i=>i.Role=="EvapAirInTemperature")&&air.Any(i=>i.Role=="CondAirOutTemperature"),"ilmapuolet");
+    Assert(!air.Any(i=>i.Role=="EvapInTemperature"),"neste piilossa ilmalta");
+    var direct=EspPressureRelay.TemperatureInputs(_=>false,"direct","water",null,null,null,null,7.1,4.2,30,35.5);
+    Assert(!direct.Any(i=>i.Role is "EvapInTemperature" or "EvapAirInTemperature" or "EvapOutTemperature" or "EvapAirOutTemperature"),"suora kylmäaine piilottaa höyrystimen väliaineen");
+    Assert(direct.Any(i=>i.Role=="CondInTemperature"),"lauhduttimen neste jää");
+    Assert(EspPressureRelay.MediumRole("Evap","direct",true)==null);
+    Assert(EspPressureRelay.MediumRole("Cond",null,true)=="CondInTemperature","ilman projektia neste");
+});
 Test("Testo-mittari lähettää virran ja 3-vaiheen arvion",()=>{
     var current=new Channel("t","T770","ClampCurrentAC","1",Kind.Current,4.2,"A");
     var reading=engine.Build("PC-T",new[]{new Input(current,"ElectricalCurrent",true)},null,true,"R410A",new(),time,out _,electricalMeter:"testo");

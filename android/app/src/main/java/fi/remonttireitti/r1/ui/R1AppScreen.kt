@@ -85,6 +85,7 @@ import fi.remonttireitti.r1.report.ReportConfig
 import fi.remonttireitti.r1.report.ReportKind
 import fi.remonttireitti.r1.report.ServiceReport
 import fi.remonttireitti.r1.data.R1Customer
+import fi.remonttireitti.r1.data.R1SideType
 import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.testo.MeasuredChannel
 import fi.remonttireitti.r1.testo.TestoCandidate
@@ -445,6 +446,10 @@ private fun DeviceCards(
                     pressureReading?.tDischargeC,
                     pressureReading?.tExpansionOutC,
                     pressureReading?.tLiquidC,
+                    pressureReading?.tEvapInC,
+                    pressureReading?.tEvapOutC,
+                    pressureReading?.tCondInC,
+                    pressureReading?.tCondOutC,
                 ).any { it != null } -> ReadyTone.Ready
             state.espPressureConnected -> ReadyTone.Missing
             else -> ReadyTone.Missing
@@ -453,7 +458,7 @@ private fun DeviceCards(
         onToggle = { toggle(DeviceTarget.EspTemp) },
     ) {
         Text(
-            "Samassa ESP32:ssa kuin paineanturit. Neljä PT1000-anturia MAX31865-moduuleilla.",
+            "Samassa UDP-paketissa kuin paineet: kylmäaineen PT1000-anturit ja etäsolmujen väliaineen tulo ja lähtö.",
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.TextMuted,
         )
@@ -475,6 +480,26 @@ private fun DeviceCards(
         )
         Text(
             espTempLine("Nesteputki", pressureReading?.tLiquidC),
+            style = MaterialTheme.typography.bodyMedium,
+            color = R1Colors.Text,
+        )
+        Text(
+            espTempLine("Höyrystin sisään", pressureReading?.tEvapInC),
+            style = MaterialTheme.typography.bodyMedium,
+            color = R1Colors.Text,
+        )
+        Text(
+            espTempLine("Höyrystin ulos", pressureReading?.tEvapOutC),
+            style = MaterialTheme.typography.bodyMedium,
+            color = R1Colors.Text,
+        )
+        Text(
+            espTempLine("Lauhdutin sisään", pressureReading?.tCondInC),
+            style = MaterialTheme.typography.bodyMedium,
+            color = R1Colors.Text,
+        )
+        Text(
+            espTempLine("Lauhdutin ulos", pressureReading?.tCondOutC),
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )
@@ -1250,6 +1275,9 @@ private fun ProbePanel(
     // Mittauskokoonpano tulee verkkokäyttöliittymästä: kun se on määritelty,
     // valitseva mittauspaikka korvaa roolivalinnan.
     val plan = state.measurementPlan
+    val project = state.projects.firstOrNull { it.id == state.projectId }
+    val evapSide = project?.let { R1SideType.fromValue(it.evapSideType) }
+    val condSide = project?.let { R1SideType.fromValue(it.condSideType) }
 
     PanelCard(title = "Anturit") {
         Text(
@@ -1285,6 +1313,8 @@ private fun ProbePanel(
                         plan?.slotById(slotId)
                     },
                     plan = plan,
+                    evapSide = evapSide,
+                    condSide = condSide,
                     duct = state.airDucts[key],
                     quality = state.channelQuality[key],
                     expanded = openKey == key,
@@ -1312,6 +1342,8 @@ private fun ChannelRow(
     role: ProbeRole?,
     slot: MeasurementSlot?,
     plan: MeasurementPlan?,
+    evapSide: R1SideType?,
+    condSide: R1SideType?,
     duct: AirDuct?,
     quality: SensorLinkStatus? = null,
     expanded: Boolean,
@@ -1323,8 +1355,11 @@ private fun ChannelRow(
     var ductOpen by remember { mutableStateOf(false) }
     var roleOpen by remember { mutableStateOf(false) }
 
-    // Roolit rajataan kanavan tyypin mukaan.
-    val options = ProbeRole.entries.filter { it == ProbeRole.None || it.kind == channel.kind }
+    // Roolit rajataan kanavan tyypin ja projektin väliaineen mukaan.
+    val options = ProbeRole.entries.filter {
+        (it == ProbeRole.None || it.kind == channel.kind) &&
+            ProjectRequirements.allowsRole(it, evapSide, condSide)
+    }
     // Mittauspaikat rajataan samalla tavalla: paineanturiin ei voi valita
     // lämpötilapaikkaa.
     val slotOptions = plan?.slots.orEmpty()

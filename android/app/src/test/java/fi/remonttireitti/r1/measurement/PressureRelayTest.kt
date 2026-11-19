@@ -146,4 +146,49 @@ class PressureRelayTest {
         assertEquals("ESP32", choice.dischargeLabel)
         assertEquals("", choice.liquidLabel)
     }
+
+    @Test
+    fun `esp32 medium temperatures fill liquid points that testo does not measure`() {
+        val choice = PressureRelay.merge(
+            testo = SensorSnapshot(evapInC = 8.0),
+            configured = emptySet(),
+            source = PressureSource.Testo,
+            espConnected = true,
+            espLowBarG = 2.1,
+            espHighBarG = 16.0,
+            espEvapInC = 7.1,
+            espEvapOutC = 4.2,
+            espCondInC = 30.0,
+            espCondOutC = 35.5,
+        )
+        assertEquals(7.1, choice.sensors.evapInC!!, 1e-9)
+        assertEquals(4.2, choice.sensors.evapOutC!!, 1e-9)
+        assertEquals(30.0, choice.sensors.condInC!!, 1e-9)
+        assertEquals(35.5, choice.sensors.condOutC!!, 1e-9)
+        assertEquals("ESP32", choice.evapInLabel)
+        assertEquals("ESP32", choice.condOutLabel)
+    }
+
+    @Test
+    fun `configured testo medium temperature wins and missing esp32 does not clear testo`() {
+        val choice = PressureRelay.merge(
+            testo = SensorSnapshot(evapInC = 8.0, evapOutC = 4.0, evapAirInC = 12.0),
+            configured = emptySet(),
+            source = PressureSource.Testo,
+            espConnected = true,
+            espLowBarG = 2.1,
+            espHighBarG = 16.0,
+            temperatureRoles = setOf(ProbeRole.EvapInTemperature),
+            espEvapInC = 1.0,
+            espEvapOutC = 5.5,
+            espEvapAirInC = 11.0,
+            espCondInC = null,
+        )
+        assertEquals(8.0, choice.sensors.evapInC!!, 1e-9)
+        assertEquals(5.5, choice.sensors.evapOutC!!, 1e-9)
+        assertEquals(11.0, choice.sensors.evapAirInC!!, 1e-9)
+        assertNull(choice.sensors.condInC)
+        assertEquals("Testo", choice.evapInLabel)
+        assertEquals("ESP32", choice.evapOutLabel)
+    }
 }

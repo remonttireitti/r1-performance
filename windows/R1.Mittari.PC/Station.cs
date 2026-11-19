@@ -426,8 +426,15 @@ public sealed class Station : Notify, IDisposable {
     /// voi sen lisäksi jättää korkeapaineen pois, kun profiili on sellainen,
     /// jossa korkeapainetta ei mitata.
     /// </summary>
-    private bool IsRoleRelevant(string role)=>(SelectedProjectConfiguration?.IsRelevantRole(role)??true)
-        &&(role!="HighPressure"||(ChosenMeasurementProfile?.HighPressure??true));
+    private bool IsRoleRelevant(string role) {
+        if(!(SelectedProjectConfiguration?.IsRelevantRole(role)??true))return false;
+        if(role=="HighPressure"&&!(ChosenMeasurementProfile?.HighPressure??true))return false;
+        var evap=SelectedProjectConfiguration?.EvapSide;
+        var cond=SelectedProjectConfiguration?.CondSide;
+        if(evap=="direct" && role is "EvapInTemperature" or "EvapOutTemperature" or "EvapAirInTemperature" or "EvapAirOutTemperature")return false;
+        if(cond=="direct" && role is "CondInTemperature" or "CondOutTemperature" or "CondAirInTemperature" or "CondAirOutTemperature")return false;
+        return true;
+    }
     /// <summary>
     /// Onko sähkömittarilta tullut käyttökelpoinen lukema.
     ///
@@ -862,7 +869,7 @@ public sealed class Station : Notify, IDisposable {
                 var stored=roleStore.RoleFor(c); var role=stored ?? c.DefaultRole; if(stored==null && role=="None") role=TestoElectricalRole(c)??"None"; if(stored==null && roleStore.IsRoleAssigned(role)) role="None";
                 if(!Roles.All.Any(r=>r.Id==role && (r.Id=="None" || r.Kind==c.Kind)))role="None";
                 if(role!="None" && Rows.Any(r=>r.Role==role)) { if(stored==null)role="None"; else {editing=true;try{foreach(var other in Rows.Where(r=>r.Role==role))other.Role="None";}finally{editing=false;}} }
-                row=new SensorRow(c,role,Settings.Areas.GetValueOrDefault(c.Key,""),OnEdit);Rows.Add(row);
+                row=new SensorRow(c,role,Settings.Areas.GetValueOrDefault(c.Key,""),OnEdit){RoleAllowed=IsRoleRelevant};Rows.Add(row);
                 // Default roles only fill unowned slots; never overwrite another serial.
                 if(stored==null && role!="None")roleStore.Assign(c,role);
             } else if(row.Role=="None" && roleStore.RoleFor(c)==null) {
@@ -976,10 +983,31 @@ public sealed class Station : Notify, IDisposable {
         }
         return false;
     }
-    /// ESP32:n paineet mittaukseksi, kun Testo ei mittaa kyseistä puolta.
+    /// Teston lämpötilakanava tai sidottu paikka voittaa ESP32:n samassa pisteessä.
+    private bool TestoTemperatureAssigned(string role) {
+        if(Rows.Any(r=>r.Role==role && r.Channel.Kind==Kind.Temperature)) return true;
+        var positions=role switch {
+            "SuctionTemperature"=>new[]{"suction_line","suction_header"},
+            "DischargeTemperature"=>new[]{"discharge_line"},
+            "LiquidTemperature"=>new[]{"liquid_line"},
+            "EvapInTemperature" or "EvapAirInTemperature"=>new[]{"evap_in"},
+            "EvapOutTemperature" or "EvapAirOutTemperature"=>new[]{"evap_out"},
+            _=>Array.Empty<string>()
+        };
+        var setup=SelectedProjectConfiguration?.Setup;
+        if(positions.Length==0||setup==null) return false;
+        foreach(var slot in setup.Slots) {
+            if(!positions.Contains(slot.Position)) continue;
+            if(slotStore.TryGet(slot.Id,out var bound)&&bound!=null) return true;
+        }
+        return false;
+    }
+    /// ESP32:n paineet ja lämpötilat mittaukseksi, kun Testo ei mittaa kyseistä pistettä.
     private IEnumerable<Input> EspPressureInputs(DateTimeOffset now) {
         if(lastEspPressure is not {} seen || now-seen>TimeSpan.FromSeconds(15) || espPressure==null) return Array.Empty<Input>();
-        return EspPressureRelay.Inputs(TestoPressureAssigned("LowPressure"),TestoPressureAssigned("HighPressure"),MeasuresHighPressure,espPressure.EspLowBarG,espPressure.EspHighBarG);
+        var pressures=EspPressureRelay.Inputs(TestoPressureAssigned("LowPressure"),TestoPressureAssigned("HighPressure"),MeasuresHighPressure,espPressure.EspLowBarG,espPressure.EspHighBarG);
+        var temps=EspPressureRelay.TemperatureInputs(TestoTemperatureAssigned,SelectedProjectConfiguration?.EvapSide,SelectedProjectConfiguration?.CondSide,espPressure.EspSuctionC,espPressure.EspDischargeC,espPressure.EspExpansionOutC,espPressure.EspLiquidC,espPressure.EspEvapInC,espPressure.EspEvapOutC,espPressure.EspCondInC,espPressure.EspCondOutC);
+        return pressures.Concat(temps);
     }
     private async Task ListenPower() {
         try {

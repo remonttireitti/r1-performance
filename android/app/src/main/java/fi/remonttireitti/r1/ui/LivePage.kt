@@ -643,6 +643,10 @@ private fun sourceChannel(state: AppState, role: ProbeRole?): String = when (rol
     ProbeRole.DischargeTemperature -> state.dischargeTempSource
     ProbeRole.ExpansionOutTemperature -> state.expansionTempSource
     ProbeRole.LiquidTemperature -> state.liquidTempSource
+    ProbeRole.EvapInTemperature, ProbeRole.EvapAirInTemperature -> state.evapInTempSource
+    ProbeRole.EvapOutTemperature, ProbeRole.EvapAirOutTemperature -> state.evapOutTempSource
+    ProbeRole.CondInTemperature, ProbeRole.CondAirInTemperature -> state.condInTempSource
+    ProbeRole.CondOutTemperature, ProbeRole.CondAirOutTemperature -> state.condOutTempSource
     else -> ""
 }
 
