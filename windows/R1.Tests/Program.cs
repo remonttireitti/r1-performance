@@ -110,6 +110,30 @@ Test("ESP pressure fills only the side Testo is not assigned to",()=>{
     Near(reading.payload["p_low_barg"],2.1);
     Assert(reading.payload["p_high_barg"]==null,"korkeapaine jää Testolle");
 });
+Test("ESP temperatures parse and fill unassigned points",()=>{
+    var parsed=PowerData.Parse("{\"p_low\":2.15,\"p_high\":18.4,\"fault_low\":0,\"fault_high\":0,\"fault_supply\":0,\"t_suction\":8.25,\"t_discharge\":78.1,\"t_expansion\":6.5,\"t_liquid\":null,\"t_evap_in\":7.1,\"t_evap_out\":4.2,\"t_cond_in\":30.0,\"t_cond_out\":0}");
+    Near(parsed.EspSuctionC,8.25);
+    Near(parsed.EspDischargeC,78.1);
+    Near(parsed.EspExpansionOutC,6.5);
+    Assert(parsed.EspLiquidC==null,"puuttuva lämpö ei ole nolla");
+    Near(parsed.EspEvapInC,7.1);
+    Near(parsed.EspCondOutC,0);
+    var temps=EspPressureRelay.TemperatureInputs(role=>role=="SuctionTemperature","brine","water",parsed.EspSuctionC,parsed.EspDischargeC,parsed.EspExpansionOutC,parsed.EspLiquidC,parsed.EspEvapInC,parsed.EspEvapOutC,parsed.EspCondInC,parsed.EspCondOutC);
+    Assert(!temps.Any(i=>i.Role=="SuctionTemperature"),"Testo voittaa imun");
+    Assert(temps.Any(i=>i.Role=="DischargeTemperature"),"kuumakaasu ESP32:lta");
+    Assert(temps.Any(i=>i.Role=="EvapInTemperature"),"keruu neste sisään");
+    Assert(!temps.Any(i=>i.Role=="EvapAirInTemperature"),"ei ilmapistettä nesteelle");
+    Near(temps.First(i=>i.Role=="EvapOutTemperature").Channel.Value,4.2);
+    Near(temps.First(i=>i.Role=="CondOutTemperature").Channel.Value,0);
+    var air=EspPressureRelay.TemperatureInputs(_=>false,"air","air",null,null,null,null,7.1,4.2,30,35.5);
+    Assert(air.Any(i=>i.Role=="EvapAirInTemperature")&&air.Any(i=>i.Role=="CondAirOutTemperature"),"ilmapuolet");
+    Assert(!air.Any(i=>i.Role=="EvapInTemperature"),"neste piilossa ilmalta");
+    var direct=EspPressureRelay.TemperatureInputs(_=>false,"direct","water",null,null,null,null,7.1,4.2,30,35.5);
+    Assert(!direct.Any(i=>i.Role is "EvapInTemperature" or "EvapAirInTemperature" or "EvapOutTemperature" or "EvapAirOutTemperature"),"suora kylmäaine piilottaa höyrystimen väliaineen");
+    Assert(direct.Any(i=>i.Role=="CondInTemperature"),"lauhduttimen neste jää");
+    Assert(EspPressureRelay.MediumRole("Evap","direct",true)==null);
+    Assert(EspPressureRelay.MediumRole("Cond",null,true)=="CondInTemperature","ilman projektia neste");
+});
 Test("Testo-mittari lähettää virran ja 3-vaiheen arvion",()=>{
     var current=new Channel("t","T770","ClampCurrentAC","1",Kind.Current,4.2,"A");
     var reading=engine.Build("PC-T",new[]{new Input(current,"ElectricalCurrent",true)},null,true,"R410A",new(),time,out _,electricalMeter:"testo");
@@ -285,7 +309,23 @@ Test("Schematic saturation excludes out-of-table pressure instead of clamping",(
 Test("Project configuration owns refrigerant/circuit; absent phase and compressor stay unknown",()=>{using var json=JsonDocument.Parse("{\"id\":\"p\",\"name\":\"Test\",\"refrigerant\":\"R32\",\"equipment_type\":\"air_to_air_hp\",\"circuit\":{\"version\":1,\"nodes\":[{\"id\":\"v\",\"kind\":\"expansion_valve\",\"variant\":\"eev\",\"leg\":\"liquid\",\"order\":40},{\"id\":\"d\",\"kind\":\"filter_drier\",\"leg\":\"liquid\",\"order\":20}]}}");var p=ProjectConfiguration.Parse(json.RootElement);Assert(p.Fluid=="R32"&&p.SupplyPhase==null&&p.Compressor.Manufacturer=="");Assert(p.Nodes.Count==5&&p.Nodes.Any(n=>n.Kind=="expansion_valve"&&n.Variant=="eev")&&p.Nodes.Any(n=>n.Kind=="compressor"));});
 Test("Null project circuit produces the same four-node default loop as web",()=>{using var json=JsonDocument.Parse("{\"id\":\"p\",\"refrigerant\":\"R410A\",\"circuit\":null,\"supply_phase\":3}");var p=ProjectConfiguration.Parse(json.RootElement);Assert(p.Nodes.Count==4&&p.SupplyPhase==3);});
 Test("Open projects provider uses saved user bearer and read-only RLS REST",()=>{using var cloud=new Cloud(new StubHandler(req=>{Assert(req.Method==HttpMethod.Get);Assert(req.RequestUri!.AbsolutePath=="/rest/v1/r1_projects");Assert(req.RequestUri.Query.Contains("status=eq.active"));Assert(req.Headers.Authorization?.Parameter=="saved-test-session");Assert(!req.Headers.Contains("x-device-key"));return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent("[{\"id\":\"p\",\"name\":\"Mittaus\",\"site_label\":\"Kohde\",\"equipment_type\":\"air_to_air_hp\",\"customers\":{\"name\":\"Asiakas\"}}]")});}));IOpenMeasurementProvider provider=new UserOpenMeasurementProvider(cloud,()=>Task.FromResult("saved-test-session"));var list=provider.ListAsync("PC-T").GetAwaiter().GetResult();Assert(list.Count==1&&list[0].Customer=="Asiakas");});
-Test("Equipment visibility: ILP hides water/brine, MLP hides air, VILP has no brine",()=>{Assert(EquipmentSides.Resolve("air_to_air_hp","brine","water")==("air","air"));Assert(EquipmentSides.Resolve("ground_source_hp","air","air")==("brine","water"));Assert(EquipmentSides.Resolve("air_to_water_hp","brine","brine")==("air","water"));Assert(EquipmentSides.Resolve("water_to_air_hp","air","water")==("air","water"));Assert(EquipmentSides.Resolve("water_to_air_hp","brine","brine")==("water","air"));});
+Test("Equipment side presets apply only when a side is not stored",()=>{
+    Assert(EquipmentSides.Resolve("air_to_air_hp","","")==("air","air"));
+    Assert(EquipmentSides.Resolve("ground_source_hp","","")==("brine","water"));
+    Assert(EquipmentSides.Resolve("air_to_water_hp","","")==("air","water"));
+    Assert(EquipmentSides.Resolve("chiller","","")==("water","water"));
+    Assert(EquipmentSides.Resolve("cold_room","","")==("air","air"));
+    Assert(EquipmentSides.Resolve("freezer","","")==("air","air"));
+    Assert(EquipmentSides.Resolve("air_conditioner","","")==("direct","water"));
+    Assert(EquipmentSides.Resolve("water_to_air_hp","","")==("water","air"));
+    Assert(EquipmentSides.Resolve("air_to_air_hp","brine","water")==("brine","water"),"tallennettu puoli säilyy");
+    Assert(EquipmentSides.Resolve("ground_source_hp","air","air")==("air","air"));
+    Assert(EquipmentSides.Resolve("air_to_water_hp","brine","brine")==("brine","brine"));
+    Assert(EquipmentSides.Resolve("water_to_air_hp","air","water")==("air","water"));
+    Assert(EquipmentSides.Resolve("chiller","water","air")==("water","air"),"lauhdutin saa olla ilma");
+    Assert(EquipmentSides.Resolve("cold_room","air","water")==("air","water"),"lauhdutin saa olla neste");
+    Assert(EquipmentSides.Resolve("air_conditioner","water","air")==("water","air"),"VIK ei pakota puolia");
+});
 Test("Separate evaporator/condenser coil roles retain independent measured values",()=>{var inputs=new[]{new Input(new Channel("e","T115i","Temperature","1",Kind.Temperature,1,"°C"),"EvapCoilTemperature",true),new Input(new Channel("c","T115i","Temperature","40",Kind.Temperature,40,"°C"),"CondCoilTemperature",true)};var reading=engine.Build("PC-T",inputs,null,true,"R410A",new(),time,out _);Near(reading.payload["evap_coil_c"],1);Near(reading.payload["cond_coil_c"],40);Assert(reading.payload.Count<=64);});
 Test("PZEM energy contract is Wh and all per-phase values remain available",()=>{var p=PowerData.Parse("{\"tp\":1.2,\"e\":145230,\"u1\":231,\"i1\":2,\"pf1\":0.94}");Near(p.Values["e"]/1000,145.23);Near(p.Values["u1"],231);Near(p.Values["i1"],2);Near(p.Values["pf1"],.94);Assert(p.Values["u2"]==null);});Test("Partial circuit still calculates measurable saturation and superheat",()=>{var r=new Thermo().Calculate("R410A",new(){["LowPressure"]=4.4,["SuctionTemperature"]=18.4},null,new(),out _);Assert(r["evap_saturation_c"]!=null&&r["superheat_c"]>0&&r["cond_saturation_c"]==null&&!r.ContainsKey("cop"));});// Independent CoolProp 8.0.0 / Tillner-Roth & Yokozeki EOS: 5.42325 bar(a) -> -12.0492694 °C.
 Test("R32 4.41 barg adds atmosphere once and interpolates, not the 5 bara grid floor",()=>{var t=new Thermo();var r=t.Calculate("R32",new(){["LowPressure"]=4.41,["HighPressure"]=20,["SuctionTemperature"]=18.4,["DischargeTemperature"]=60,["LiquidTemperature"]=25},null,new(),out _);Near(r["evap_saturation_c"],-12.0492694,.05);Near(r["superheat_c"],30.4492694,.05);Assert(Math.Abs(r["evap_saturation_c"]!.Value-t.SaturationAtGauge("R410A",4.41,false)!.Value)>.4);Assert(Math.Abs(r["evap_saturation_c"]!.Value-(-14.3306))>2);});

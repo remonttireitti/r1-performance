@@ -296,21 +296,19 @@ public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> a
 public static class EquipmentSides {
     public static bool IsAir(string side)=>side is "air" or "direct";
     public static (string Evap,string Cond) Resolve(string equipment,string evap,string cond) {
-        string Pick(string value,string[] allowed,string fallback)=>allowed.Contains(value)?value:IsAir(value)&&allowed.Contains("air")?"air":fallback;
-        var liquid=new[]{"water","glycol"};var air=new[]{"air"};var mixed=new[]{"air","water","glycol"};var all=new[]{"air","direct","water","glycol","brine"};
+        // Tallennettu puoli säilyy aina. Oletus käytetään vain, kun arvo puuttuu.
+        string Use(string value,string fallback)=>value is "air" or "direct" or "water" or "glycol" or "brine"?value:fallback;
         return equipment switch {
-            "air_to_air_hp"=>("air","air"),
-            // Vanha tallennusarvo: sama laite kuin VILP.
-            "air_to_water_hp"=>("air",Pick(cond,liquid,"water")),
-            "exhaust_air_hp"=>("direct",Pick(cond,liquid,"water")),
-            "ground_source_hp"=>(Pick(evap,new[]{"brine","glycol","water"},"brine"),Pick(cond,liquid,"water")),
-            "water_to_water_hp"=>(Pick(evap,liquid,"water"),Pick(cond,liquid,"water")),
-            // VILP: sama laite kuin vanha "ilma-vesi", joten molemmat puolet
-            // voivat olla vettä tai ilmaa.
-            "water_to_air_hp"=>(Pick(evap,mixed,"water"),Pick(cond,mixed,"air")),
-            "chiller"=>(Pick(evap,liquid,"water"),Pick(cond,mixed,"air")),
-            "cold_room" or "freezer" or "air_conditioner"=>("air",Pick(cond,mixed,"air")),
-            _=>(Pick(evap,all,"air"),Pick(cond,all,"water"))
+            "air_to_air_hp"=>(Use(evap,"air"),Use(cond,"air")),
+            "air_to_water_hp"=>(Use(evap,"air"),Use(cond,"water")),
+            "exhaust_air_hp"=>(Use(evap,"direct"),Use(cond,"water")),
+            "ground_source_hp"=>(Use(evap,"brine"),Use(cond,"water")),
+            "water_to_water_hp"=>(Use(evap,"water"),Use(cond,"water")),
+            "water_to_air_hp"=>(Use(evap,"water"),Use(cond,"air")),
+            "chiller"=>(Use(evap,"water"),Use(cond,"water")),
+            "cold_room" or "freezer"=>(Use(evap,"air"),Use(cond,"air")),
+            "air_conditioner"=>(Use(evap,"direct"),Use(cond,"water")),
+            _=>(Use(evap,"air"),Use(cond,"water"))
         };
     }
 }

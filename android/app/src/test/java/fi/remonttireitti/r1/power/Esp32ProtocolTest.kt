@@ -112,13 +112,18 @@ class Esp32ProtocolTest {
             {"v_supply":5.012,"ratio_low":0.1382,"ratio_high":0.4271,
              "fault_low":0,"fault_high":0,"fault_supply":0,
              "p_low":2.150,"p_high":18.400,
-             "t_suction":8.25,"t_discharge":78.10,"t_expansion":6.50,"t_liquid":null}
+             "t_suction":8.25,"t_discharge":78.10,"t_expansion":6.50,"t_liquid":null,
+             "t_evap_in":7.10,"t_evap_out":4.20,"t_cond_in":30.00,"t_cond_out":null}
         """.trimIndent()
         val pressure = Esp32Protocol.parseTelemetry(body)!!.pressure!!
         assertEquals(8.25, pressure.tSuctionC!!, 1e-9)
         assertEquals(78.10, pressure.tDischargeC!!, 1e-9)
         assertEquals(6.50, pressure.tExpansionOutC!!, 1e-9)
         assertNull(pressure.tLiquidC)
+        assertEquals(7.10, pressure.tEvapInC!!, 1e-9)
+        assertEquals(4.20, pressure.tEvapOutC!!, 1e-9)
+        assertEquals(30.00, pressure.tCondInC!!, 1e-9)
+        assertNull(pressure.tCondOutC)
         assertEquals(2.150, pressure.usableLowBarG!!, 1e-9)
     }
 
@@ -136,13 +141,18 @@ class Esp32ProtocolTest {
         assertNull(pressure.tDischargeC)
         assertNull(pressure.tExpansionOutC)
         assertNull(pressure.tLiquidC)
+        assertNull(pressure.tEvapInC)
+        assertNull(pressure.tEvapOutC)
+        assertNull(pressure.tCondInC)
+        assertNull(pressure.tCondOutC)
     }
 
     @Test
     fun `zero celsius is a valid temperature`() {
-        val body = """{"p_low":1.0,"t_suction":0.0,"t_discharge":0}"""
+        val body = """{"p_low":1.0,"t_suction":0.0,"t_discharge":0,"t_evap_in":0}"""
         val pressure = Esp32Protocol.parseTelemetry(body)!!.pressure!!
         assertEquals(0.0, pressure.tSuctionC!!, 1e-9)
         assertEquals(0.0, pressure.tDischargeC!!, 1e-9)
+        assertEquals(0.0, pressure.tEvapInC!!, 1e-9)
     }
 }

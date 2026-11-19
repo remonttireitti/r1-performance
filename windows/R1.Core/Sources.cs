@@ -110,6 +110,22 @@ public record PowerData(Dictionary<string,double?> Values) {
     public double? EspLowBarG {get;init;}
     /// <summary>Käyttökelpoinen korkeapaine, bar(g).</summary>
     public double? EspHighBarG {get;init;}
+    /// <summary>Imuputken lämpötila, °C. Null, kun kenttä puuttuu tai on vialla.</summary>
+    public double? EspSuctionC {get;init;}
+    /// <summary>Kuumakaasun lämpötila, °C.</summary>
+    public double? EspDischargeC {get;init;}
+    /// <summary>Lämpötila paisuntaventtiilin jälkeen, °C.</summary>
+    public double? EspExpansionOutC {get;init;}
+    /// <summary>Nesteputken lämpötila, °C.</summary>
+    public double? EspLiquidC {get;init;}
+    /// <summary>Höyrystimen väliaine sisään, °C.</summary>
+    public double? EspEvapInC {get;init;}
+    /// <summary>Höyrystimen väliaine ulos, °C.</summary>
+    public double? EspEvapOutC {get;init;}
+    /// <summary>Lauhduttimen väliaine sisään, °C.</summary>
+    public double? EspCondInC {get;init;}
+    /// <summary>Lauhduttimen väliaine ulos, °C.</summary>
+    public double? EspCondOutC {get;init;}
     public double? EffectiveKw(bool threePhase) => Values.GetValueOrDefault(threePhase ? "tp" : "p1");
     public static PowerData Parse(string body) {
         using var doc=JsonDocument.Parse(body); var root=doc.RootElement;
@@ -148,7 +164,7 @@ public record PowerData(Dictionary<string,double?> Values) {
         var supplyFault=Flag("fault_supply");
         var low=hasPressure?ChannelBar("p_low","ratio_low","offset_low",Flag("fault_low")||supplyFault):null;
         var high=hasPressure?ChannelBar("p_high","ratio_high","offset_high",Flag("fault_high")||supplyFault):null;
-        return new(values){HasElectrical=total!=null,HasPressure=hasPressure,EspLowBarG=low,EspHighBarG=high};
+        return new(values){HasElectrical=total!=null,HasPressure=hasPressure,EspLowBarG=low,EspHighBarG=high,EspSuctionC=Num("t_suction"),EspDischargeC=Num("t_discharge"),EspExpansionOutC=Num("t_expansion"),EspLiquidC=Num("t_liquid"),EspEvapInC=Num("t_evap_in"),EspEvapOutC=Num("t_evap_out"),EspCondInC=Num("t_cond_in"),EspCondOutC=Num("t_cond_out")};
     }
 }
 /// <summary>
@@ -179,5 +195,37 @@ public static class EspPressureRelay {
         if(!highAssigned && highMeasured && highBarG is {} high && double.IsFinite(high))
             list.Add(new Input(new Channel("ESP32","ESP32","p_high","p_high",Kind.Pressure,high,"bar"),"HighPressure",true));
         return list;
+    }
+
+    /// <summary>
+    /// ESP32-lämpötilat täydentävät Testoa, kun kanavaa ei ole sidottu.
+    ///
+    /// Väliaineen tulo ja lähtö kytketään neste- tai ilmapisteisiin projektin
+    /// puolen mukaan. Suora kylmäaine jättää väliainepisteet pois.
+    /// Ilman projektia käytetään nestepisteitä.
+    /// </summary>
+    public static List<Input> TemperatureInputs(Func<string,bool> testoAssigned,string? evapSide,string? condSide,double? suctionC,double? dischargeC,double? expansionC,double? liquidC,double? evapInC,double? evapOutC,double? condInC,double? condOutC) {
+        var list=new List<Input>();
+        void Add(string? role,double? value) {
+            if(role==null||testoAssigned(role)||value is not {} temp||!double.IsFinite(temp))return;
+            list.Add(new Input(new Channel("ESP32","ESP32",role,role,Kind.Temperature,temp,"°C"),role,true));
+        }
+        Add("SuctionTemperature",suctionC);
+        Add("DischargeTemperature",dischargeC);
+        Add("ExpansionOutTemperature",expansionC);
+        Add("LiquidTemperature",liquidC);
+        Add(MediumRole("Evap",evapSide,true),evapInC);
+        Add(MediumRole("Evap",evapSide,false),evapOutC);
+        Add(MediumRole("Cond",condSide,true),condInC);
+        Add(MediumRole("Cond",condSide,false),condOutC);
+        return list;
+    }
+
+    /// <summary>Väliaineen tulo- tai lähtörooli puolen tyypin mukaan. Null = piilossa.</summary>
+    public static string? MediumRole(string prefix,string? side,bool inlet) {
+        if(side=="direct")return null;
+        var air=side=="air";
+        if(air)return prefix+(inlet?"AirInTemperature":"AirOutTemperature");
+        return prefix+(inlet?"InTemperature":"OutTemperature");
     }
 }

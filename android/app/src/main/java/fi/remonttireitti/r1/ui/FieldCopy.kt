@@ -289,8 +289,12 @@ fun espTempStatus(reading: Esp32Protocol.Esp32Pressure?, connected: Boolean): St
         reading.tDischargeC,
         reading.tExpansionOutC,
         reading.tLiquidC,
+        reading.tEvapInC,
+        reading.tEvapOutC,
+        reading.tCondInC,
+        reading.tCondOutC,
     ).count { it != null }
-    return if (count == 0) "Yhdistetty · ei lämpötiloja" else "Yhdistetty · $count/4"
+    return if (count == 0) "Yhdistetty · ei lämpötiloja" else "Yhdistetty · $count lämpötilaa"
 }
 
 /** Yhden PT1000-kanavan rivi avatussa kortissa. */

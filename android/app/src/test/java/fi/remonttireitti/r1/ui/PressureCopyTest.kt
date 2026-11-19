@@ -66,7 +66,7 @@ class PressureCopyTest {
         assertEquals("Yhdistetty · ei lämpötiloja", espTempStatus(none, true))
         assertEquals("Imuputki: —", espTempLine("Imuputki", null))
         val some = none.copy(tSuctionC = 0.0, tDischargeC = 78.1)
-        assertEquals("Yhdistetty · 2/4", espTempStatus(some, true))
+        assertEquals("Yhdistetty · 2 lämpötilaa", espTempStatus(some, true))
         assertEquals("Imuputki: 0,00 °C", espTempLine("Imuputki", 0.0))
         assertEquals("Kuumakaasu: 78,10 °C", espTempLine("Kuumakaasu", 78.1))
     }

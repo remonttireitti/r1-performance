@@ -126,4 +126,27 @@ class ProjectRequirementsTest {
 
         assertTrue(missing.any { it.role == ProbeRole.LowPressure })
     }
+
+    @Test
+    fun `direct side hides medium in and out options`() {
+        val evap = fi.remonttireitti.r1.data.R1SideType.Direct
+        val cond = fi.remonttireitti.r1.data.R1SideType.Water
+        assertFalse(ProjectRequirements.allowsRole(ProbeRole.EvapInTemperature, evap, cond))
+        assertFalse(ProjectRequirements.allowsRole(ProbeRole.EvapAirInTemperature, evap, cond))
+        assertTrue(ProjectRequirements.allowsRole(ProbeRole.CondInTemperature, evap, cond))
+        assertFalse(ProjectRequirements.allowsRole(ProbeRole.CondAirInTemperature, evap, cond))
+        assertTrue(ProjectRequirements.allowsRole(ProbeRole.SuctionTemperature, evap, cond))
+        val required = ProjectRequirements.required(project(equipment = "cold_room", evap = "direct", cond = "direct"))
+        val roles = required.map { it.role }
+        assertFalse(roles.contains(ProbeRole.EvapInTemperature))
+        assertFalse(roles.contains(ProbeRole.EvapAirInTemperature))
+        assertFalse(roles.contains(ProbeRole.CondInTemperature))
+        assertFalse(roles.contains(ProbeRole.CondAirInTemperature))
+    }
+
+    @Test
+    fun `without a project all medium roles stay available`() {
+        assertTrue(ProjectRequirements.allowsRole(ProbeRole.EvapInTemperature, null, null))
+        assertTrue(ProjectRequirements.allowsRole(ProbeRole.EvapAirInTemperature, null, null))
+    }
 }

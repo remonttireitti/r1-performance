@@ -43,6 +43,10 @@ object PressureRelay {
         val dischargeLabel: String = "",
         val expansionLabel: String = "",
         val liquidLabel: String = "",
+        val evapInLabel: String = "",
+        val evapOutLabel: String = "",
+        val condInLabel: String = "",
+        val condOutLabel: String = "",
     )
 
     /**
@@ -91,6 +95,14 @@ object PressureRelay {
             ProbeRole.DischargeTemperature,
             ProbeRole.ExpansionOutTemperature,
             ProbeRole.LiquidTemperature,
+            ProbeRole.EvapInTemperature,
+            ProbeRole.EvapOutTemperature,
+            ProbeRole.EvapAirInTemperature,
+            ProbeRole.EvapAirOutTemperature,
+            ProbeRole.CondInTemperature,
+            ProbeRole.CondOutTemperature,
+            ProbeRole.CondAirInTemperature,
+            ProbeRole.CondAirOutTemperature,
         )
         val found = mutableSetOf<ProbeRole>()
         for (probe in probes) {
@@ -128,6 +140,14 @@ object PressureRelay {
         espDischargeC: Double? = null,
         espExpansionOutC: Double? = null,
         espLiquidC: Double? = null,
+        espEvapInC: Double? = null,
+        espEvapOutC: Double? = null,
+        espCondInC: Double? = null,
+        espCondOutC: Double? = null,
+        espEvapAirInC: Double? = null,
+        espEvapAirOutC: Double? = null,
+        espCondAirInC: Double? = null,
+        espCondAirOutC: Double? = null,
     ): Choice {
         val probesPresent = configured.isNotEmpty()
         val preferEsp = !probesPresent || source == PressureSource.Esp32
@@ -159,6 +179,22 @@ object PressureRelay {
             espConnected,
             espLiquidC,
         )
+        val evapInFromTesto = ProbeRole.EvapInTemperature in temperatureRoles
+        val evapOutFromTesto = ProbeRole.EvapOutTemperature in temperatureRoles
+        val condInFromTesto = ProbeRole.CondInTemperature in temperatureRoles
+        val condOutFromTesto = ProbeRole.CondOutTemperature in temperatureRoles
+        val evapAirInFromTesto = ProbeRole.EvapAirInTemperature in temperatureRoles
+        val evapAirOutFromTesto = ProbeRole.EvapAirOutTemperature in temperatureRoles
+        val condAirInFromTesto = ProbeRole.CondAirInTemperature in temperatureRoles
+        val condAirOutFromTesto = ProbeRole.CondAirOutTemperature in temperatureRoles
+        val evapIn = pickTemp(evapInFromTesto, testo.evapInC, espConnected, espEvapInC)
+        val evapOut = pickTemp(evapOutFromTesto, testo.evapOutC, espConnected, espEvapOutC)
+        val condIn = pickTemp(condInFromTesto, testo.condInC, espConnected, espCondInC)
+        val condOut = pickTemp(condOutFromTesto, testo.condOutC, espConnected, espCondOutC)
+        val evapAirIn = pickTemp(evapAirInFromTesto, testo.evapAirInC, espConnected, espEvapAirInC)
+        val evapAirOut = pickTemp(evapAirOutFromTesto, testo.evapAirOutC, espConnected, espEvapAirOutC)
+        val condAirIn = pickTemp(condAirInFromTesto, testo.condAirInC, espConnected, espCondAirInC)
+        val condAirOut = pickTemp(condAirOutFromTesto, testo.condAirOutC, espConnected, espCondAirOutC)
         return Choice(
             sensors = testo.copy(
                 pLowBarG = low,
@@ -167,6 +203,14 @@ object PressureRelay {
                 tDischargeC = discharge,
                 tExpansionOutC = expansion,
                 tLiquidC = liquid,
+                evapInC = evapIn,
+                evapOutC = evapOut,
+                condInC = condIn,
+                condOutC = condOut,
+                evapAirInC = evapAirIn,
+                evapAirOutC = evapAirOut,
+                condAirInC = condAirIn,
+                condAirOutC = condAirOut,
             ),
             lowLabel = label(lowFromTesto, espConnected),
             highLabel = label(highFromTesto, espConnected),
@@ -174,6 +218,10 @@ object PressureRelay {
             dischargeLabel = tempLabel(ProbeRole.DischargeTemperature in temperatureRoles, espConnected, espDischargeC),
             expansionLabel = tempLabel(ProbeRole.ExpansionOutTemperature in temperatureRoles, espConnected, espExpansionOutC),
             liquidLabel = tempLabel(ProbeRole.LiquidTemperature in temperatureRoles, espConnected, espLiquidC),
+            evapInLabel = tempLabel(evapInFromTesto || evapAirInFromTesto, espConnected, espEvapInC ?: espEvapAirInC),
+            evapOutLabel = tempLabel(evapOutFromTesto || evapAirOutFromTesto, espConnected, espEvapOutC ?: espEvapAirOutC),
+            condInLabel = tempLabel(condInFromTesto || condAirInFromTesto, espConnected, espCondInC ?: espCondAirInC),
+            condOutLabel = tempLabel(condOutFromTesto || condAirOutFromTesto, espConnected, espCondOutC ?: espCondAirOutC),
         )
     }
 

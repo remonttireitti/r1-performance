@@ -39,6 +39,7 @@ import fi.remonttireitti.r1.measurement.MeasurementEngine
 import fi.remonttireitti.r1.measurement.MeasurementPlan
 import fi.remonttireitti.r1.measurement.PerformanceAnalysis
 import fi.remonttireitti.r1.measurement.PressureRelay
+import fi.remonttireitti.r1.measurement.ProjectRequirements
 import fi.remonttireitti.r1.measurement.PressureSource
 import fi.remonttireitti.r1.measurement.ProbeRole
 import fi.remonttireitti.r1.measurement.ProbeRoles
@@ -213,6 +214,18 @@ data class AppState(
 
     /** Nesteputken lämpötilan lähde mittaritaulussa. */
     val liquidTempSource: String = "",
+
+    /** Höyrystimen väliaine sisään -lämpötilan lähde. */
+    val evapInTempSource: String = "",
+
+    /** Höyrystimen väliaine ulos -lämpötilan lähde. */
+    val evapOutTempSource: String = "",
+
+    /** Lauhduttimen väliaine sisään -lämpötilan lähde. */
+    val condInTempSource: String = "",
+
+    /** Lauhduttimen väliaine ulos -lämpötilan lähde. */
+    val condOutTempSource: String = "",
 
     /** Ilmanpainenollaus on kesken. */
     val espZeroing: Boolean = false,
@@ -2507,6 +2520,14 @@ class MeasurementViewModel(
             slots = current.channelSlots,
             plan = current.measurementPlan,
         )
+        val project = current.projects.firstOrNull { it.id == current.projectId }
+        val evapSide = R1SideType.fromValue(project?.evapSideType)
+        val condSide = R1SideType.fromValue(project?.condSideType)
+        // Ilman projektia väliaine oletetaan nesteeksi, kuten muuallakin.
+        val evapLiquid = project == null || ProjectRequirements.mediumInOutIsLiquid(evapSide)
+        val evapAir = project != null && ProjectRequirements.mediumInOutIsAir(evapSide)
+        val condLiquid = project == null || ProjectRequirements.mediumInOutIsLiquid(condSide)
+        val condAir = project != null && ProjectRequirements.mediumInOutIsAir(condSide)
         val choice = PressureRelay.merge(
             testo = lastTestoSnapshot,
             configured = configured,
@@ -2519,6 +2540,14 @@ class MeasurementViewModel(
             espDischargeC = esp?.tDischargeC,
             espExpansionOutC = esp?.tExpansionOutC,
             espLiquidC = esp?.tLiquidC,
+            espEvapInC = esp?.tEvapInC.takeIf { evapLiquid },
+            espEvapOutC = esp?.tEvapOutC.takeIf { evapLiquid },
+            espCondInC = esp?.tCondInC.takeIf { condLiquid },
+            espCondOutC = esp?.tCondOutC.takeIf { condLiquid },
+            espEvapAirInC = esp?.tEvapInC.takeIf { evapAir },
+            espEvapAirOutC = esp?.tEvapOutC.takeIf { evapAir },
+            espCondAirInC = esp?.tCondInC.takeIf { condAir },
+            espCondAirOutC = esp?.tCondOutC.takeIf { condAir },
         )
         engine.updateSensors(choice.sensors)
         _state.value = _state.value.copy(
@@ -2530,6 +2559,10 @@ class MeasurementViewModel(
             dischargeTempSource = choice.dischargeLabel,
             expansionTempSource = choice.expansionLabel,
             liquidTempSource = choice.liquidLabel,
+            evapInTempSource = choice.evapInLabel,
+            evapOutTempSource = choice.evapOutLabel,
+            condInTempSource = choice.condInLabel,
+            condOutTempSource = choice.condOutLabel,
         )
         syncEngineState()
     }
