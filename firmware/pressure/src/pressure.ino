@@ -1,10 +1,11 @@
 /*
  * R1 Mittari - ESP32-paineanturit.
  *
- * Laitteisto: ESP32 + ADS1015 (3,3 V, PGA ±4,096 V) ja kaksi
- * Carel SPKT00B6P0 -lähetintä. Viesti on sama UDP 47811 -JSON kuin
- * PZEM-mittasalkulla, lisättynä painekentillä. Tehokenttiä ei lähetetä,
- * jotta tabletti ei nollaa sähkömittausta.
+ * Laitteisto: ESP32 + ADS1015 (3,3 V, PGA ±4,096 V), kaksi
+ * Carel SPKT00B6P0 -lähetintä ja neljä 2-johtimista PT1000-anturia
+ * MAX31865-moduuleilla (yhteinen SPI). Viesti on sama UDP 47811 -JSON
+ * kuin PZEM-mittasalkulla, lisättynä paine- ja lämpökentillä.
+ * Tehokenttiä ei lähetetä, jotta tabletti ei nollaa sähkömittausta.
  *
  * Nollausta ei tehdä käynnistyksessä. Tabletti lähettää komennon
  * {"cmd":"zero","t":<unix>} siihen porttiin, josta tämä laite lähettää.
@@ -16,6 +17,9 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
+
+#include <SPI.h>
+#include <Adafruit_MAX31865.h>
 
 #include "ads1015.h"
 #include "config.h"
@@ -32,6 +36,11 @@ struct Channel {
     bool fault = false;
 };
 
+struct TempReading {
+    bool ok = false;
+    float celsius = 0.0f;
+};
+
 struct Reading {
     bool adcOk = false;
     Channel low;
@@ -41,9 +50,17 @@ struct Reading {
     float vLow = 0.0f;
     float vHigh = 0.0f;
     float vSupply = 0.0f;
+    TempReading tSuction;
+    TempReading tDischarge;
+    TempReading tExpansion;
+    TempReading tLiquid;
 };
 
 Ads1015 adc;
+Adafruit_MAX31865 rtdSuction(CS_SUCTION_PIN);
+Adafruit_MAX31865 rtdDischarge(CS_DISCHARGE_PIN);
+Adafruit_MAX31865 rtdExpansion(CS_EXPANSION_PIN);
+Adafruit_MAX31865 rtdLiquid(CS_LIQUID_PIN);
 Preferences prefs;
 WiFiUDP udp;
 bool udpOpen = false;
@@ -205,8 +222,41 @@ void appendChannel(char *buffer, size_t size, const char *key, const Channel &ch
     strncat(buffer, piece, size - strlen(buffer) - 1);
 }
 
+void appendTemp(char *buffer, size_t size, const char *key, const TempReading &reading) {
+    char piece[48];
+    if (!reading.ok) {
+        snprintf(piece, sizeof(piece), ",\"%s\":null", key);
+    } else {
+        snprintf(piece, sizeof(piece), ",\"%s\":%.2f", key, reading.celsius);
+    }
+    strncat(buffer, piece, size - strlen(buffer) - 1);
+}
+
+TempReading readRtd(Adafruit_MAX31865 &rtd) {
+    TempReading reading;
+    const float celsius = rtd.temperature(RTD_NOMINAL_OHM, RTD_REF_OHM);
+    const uint8_t fault = rtd.readFault();
+    if (fault != 0) {
+        rtd.clearFault();
+        return reading;
+    }
+    if (isnan(celsius) || isinf(celsius) || celsius < RTD_MIN_C || celsius > RTD_MAX_C) {
+        return reading;
+    }
+    reading.ok = true;
+    reading.celsius = celsius;
+    return reading;
+}
+
+void readTemps(Reading &reading) {
+    reading.tSuction = readRtd(rtdSuction);
+    reading.tDischarge = readRtd(rtdDischarge);
+    reading.tExpansion = readRtd(rtdExpansion);
+    reading.tLiquid = readRtd(rtdLiquid);
+}
+
 String buildPayload(const Reading &reading) {
-    char buffer[640];
+    char buffer[800];
     const float offLow = CAL_OFFSET_LOW_BAR + nvsOffsetLow;
     const float offHigh = CAL_OFFSET_HIGH_BAR + nvsOffsetHigh;
     snprintf(buffer, sizeof(buffer),
@@ -225,6 +275,10 @@ String buildPayload(const Reading &reading) {
              static_cast<unsigned long>(zeroAt));
     appendChannel(buffer, sizeof(buffer), "p_low", reading.low);
     appendChannel(buffer, sizeof(buffer), "p_high", reading.high);
+    appendTemp(buffer, sizeof(buffer), "t_suction", reading.tSuction);
+    appendTemp(buffer, sizeof(buffer), "t_discharge", reading.tDischarge);
+    appendTemp(buffer, sizeof(buffer), "t_expansion", reading.tExpansion);
+    appendTemp(buffer, sizeof(buffer), "t_liquid", reading.tLiquid);
     strncat(buffer, "}", sizeof(buffer) - strlen(buffer) - 1);
     return String(buffer);
 }
@@ -331,7 +385,9 @@ void handleZero(const IPAddress &ip, uint16_t port, uint32_t stamp) {
     Serial.printf("[R1-PAINE] nollattu off=%.4f/%.4f t=%lu\n",
                   nvsOffsetLow, nvsOffsetHigh, static_cast<unsigned long>(zeroAt));
     replyZero(ip, port, true, reading);
-    publish(readPublishSample());
+    Reading follow = readPublishSample();
+    readTemps(follow);
+    publish(follow);
 }
 
 void pollCommands() {
@@ -361,6 +417,11 @@ void setup() {
     if (!adc.begin(ADS1015_ADDRESS, I2C_SDA_PIN, I2C_SCL_PIN)) {
         Serial.println("[R1-PAINE] I2C-alustus epaonnistui");
     }
+    SPI.begin(SPI_SCK_PIN, SPI_MISO_PIN, SPI_MOSI_PIN);
+    rtdSuction.begin(MAX31865_2WIRE);
+    rtdDischarge.begin(MAX31865_2WIRE);
+    rtdExpansion.begin(MAX31865_2WIRE);
+    rtdLiquid.begin(MAX31865_2WIRE);
     connectWifi();
     lastWifiAttempt = millis();
     openUdp();
@@ -382,7 +443,9 @@ void loop() {
     pollCommands();
     if (now - lastPublish >= PUBLISH_INTERVAL_MS) {
         lastPublish = now;
-        publish(readPublishSample());
+        Reading reading = readPublishSample();
+        readTemps(reading);
+        publish(reading);
     }
     delay(10);
 }

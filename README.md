@@ -32,7 +32,7 @@ discovery-broadcastista tai käsin annetulla IP-osoitteella.
 | `android/app/` | Tablet-sovellus, moderni versio (Kotlin + Jetpack Compose, Android 8+) |
 | `android/legacy/` | Legacy-versio vanhoille laitteille (Android 4.4, Galaxy Tab 3) |
 | `firmware/power_meter/` | ESP32-mittasalkun firmware (3 × PZEM-004T v3.0) |
-| `firmware/pressure/` | ESP32 + ADS1015 -paineanturit (Carel SPKT00B6P0) |
+| `firmware/pressure/` | ESP32 + ADS1015 -paineanturit ja neljä PT1000-lämpöanturia (MAX31865) |
 | `worker/` | Cloudflare Worker + D1 -backend (erillinen pilvipalvelin) |
 | `web/` | Cloudflare Pages -web-UI |
 | `docs/` | API-sopimus ja suunnitteludokumentit |

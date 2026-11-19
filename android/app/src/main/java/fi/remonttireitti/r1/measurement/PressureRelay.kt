@@ -39,6 +39,10 @@ object PressureRelay {
         val sensors: SensorSnapshot,
         val lowLabel: String,
         val highLabel: String,
+        val suctionLabel: String = "",
+        val dischargeLabel: String = "",
+        val expansionLabel: String = "",
+        val liquidLabel: String = "",
     )
 
     /**
@@ -73,9 +77,44 @@ object PressureRelay {
     }
 
     /**
-     * Yhdistää Teston ja ESP32:n paineet.
+     * Teston kanavat, jotka on sidottu imuputkeen, kuumakaasuun,
+     * paisuntaventtiilin jälkeiseen tai nesteputken lämpötilaan.
+     */
+    fun configuredTemperatureRoles(
+        probes: List<TestoLiveParser.ProbeChannel>,
+        roles: Map<String, ProbeRole>,
+        slots: Map<String, String> = emptyMap(),
+        plan: MeasurementPlan? = null,
+    ): Set<ProbeRole> {
+        val wanted = setOf(
+            ProbeRole.SuctionTemperature,
+            ProbeRole.DischargeTemperature,
+            ProbeRole.ExpansionOutTemperature,
+            ProbeRole.LiquidTemperature,
+        )
+        val found = mutableSetOf<ProbeRole>()
+        for (probe in probes) {
+            for (channel in probe.channels) {
+                if (channel.kind != ChannelKind.Temperature) continue
+                val key = TestoChannelKeys.key(probe.serial, channel.name)
+                val slotRole = slots[key]?.let { id ->
+                    plan?.slotById(id)?.let { MeasurementPositions.role(it.position) }
+                }
+                val role = slotRole
+                    ?: roles[key]
+                    ?: SensorMapper.guessRole(probe, channel.name, channel.kind)
+                if (role in wanted) found.add(role)
+            }
+        }
+        return found
+    }
+
+    /**
+     * Yhdistää Teston ja ESP32:n paineet ja kylmäpiirin lämpötilat.
      *
-     * Muut anturikentät säilyvät Teston lukemasta.
+     * Muut anturikentät säilyvät Teston lukemasta. Testoon sidottu
+     * lämpötilakanava voittaa. Muuten käytetään ESP32:n lukemaa, jos se
+     * on olemassa; puuttuva ESP32-lukema ei tyhjennä Teston arvoa.
      */
     fun merge(
         testo: SensorSnapshot,
@@ -84,6 +123,11 @@ object PressureRelay {
         espConnected: Boolean,
         espLowBarG: Double?,
         espHighBarG: Double?,
+        temperatureRoles: Set<ProbeRole> = emptySet(),
+        espSuctionC: Double? = null,
+        espDischargeC: Double? = null,
+        espExpansionOutC: Double? = null,
+        espLiquidC: Double? = null,
     ): Choice {
         val probesPresent = configured.isNotEmpty()
         val preferEsp = !probesPresent || source == PressureSource.Esp32
@@ -91,16 +135,74 @@ object PressureRelay {
         val highFromTesto = !preferEsp && ProbeRole.HighPressure in configured
         val low = if (lowFromTesto) testo.pLowBarG else if (espConnected) espLowBarG else null
         val high = if (highFromTesto) testo.pHighBarG else if (espConnected) espHighBarG else null
+        val suction = pickTemp(
+            ProbeRole.SuctionTemperature in temperatureRoles,
+            testo.tSuctionC,
+            espConnected,
+            espSuctionC,
+        )
+        val discharge = pickTemp(
+            ProbeRole.DischargeTemperature in temperatureRoles,
+            testo.tDischargeC,
+            espConnected,
+            espDischargeC,
+        )
+        val expansion = pickTemp(
+            ProbeRole.ExpansionOutTemperature in temperatureRoles,
+            testo.tExpansionOutC,
+            espConnected,
+            espExpansionOutC,
+        )
+        val liquid = pickTemp(
+            ProbeRole.LiquidTemperature in temperatureRoles,
+            testo.tLiquidC,
+            espConnected,
+            espLiquidC,
+        )
         return Choice(
-            sensors = testo.copy(pLowBarG = low, pHighBarG = high),
+            sensors = testo.copy(
+                pLowBarG = low,
+                pHighBarG = high,
+                tSuctionC = suction,
+                tDischargeC = discharge,
+                tExpansionOutC = expansion,
+                tLiquidC = liquid,
+            ),
             lowLabel = label(lowFromTesto, espConnected),
             highLabel = label(highFromTesto, espConnected),
+            suctionLabel = tempLabel(ProbeRole.SuctionTemperature in temperatureRoles, espConnected, espSuctionC),
+            dischargeLabel = tempLabel(ProbeRole.DischargeTemperature in temperatureRoles, espConnected, espDischargeC),
+            expansionLabel = tempLabel(ProbeRole.ExpansionOutTemperature in temperatureRoles, espConnected, espExpansionOutC),
+            liquidLabel = tempLabel(ProbeRole.LiquidTemperature in temperatureRoles, espConnected, espLiquidC),
         )
+    }
+
+    /**
+     * Lämpötilakanavan arvo.
+     *
+     * Sidottu Testo-kanava voittaa. Muuten ESP32 täyttää arvon, jos lukema
+     * on olemassa. Puuttuva ESP32-lukema jättää Teston arvon ennalleen.
+     */
+    private fun pickTemp(
+        fromTesto: Boolean,
+        testoValue: Double?,
+        espConnected: Boolean,
+        espValue: Double?,
+    ): Double? {
+        if (fromTesto) return testoValue
+        if (espConnected && espValue != null) return espValue
+        return testoValue
     }
 
     private fun label(fromTesto: Boolean, espConnected: Boolean): String = when {
         fromTesto -> PressureSource.Testo.label
         espConnected -> PressureSource.Esp32.label
+        else -> ""
+    }
+
+    private fun tempLabel(fromTesto: Boolean, espConnected: Boolean, espValue: Double?): String = when {
+        fromTesto -> PressureSource.Testo.label
+        espConnected && espValue != null -> PressureSource.Esp32.label
         else -> ""
     }
 }

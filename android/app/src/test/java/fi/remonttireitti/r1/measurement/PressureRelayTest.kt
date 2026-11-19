@@ -99,4 +99,51 @@ class PressureRelayTest {
         assertEquals(18.4, choice.sensors.pHighBarG!!, 1e-9)
         assertEquals("", choice.lowLabel)
     }
+
+    @Test
+    fun `esp32 temperatures fill points that testo does not measure`() {
+        val choice = PressureRelay.merge(
+            testo = SensorSnapshot(tSuctionC = 8.0, pLowBarG = 3.0),
+            configured = emptySet(),
+            source = PressureSource.Testo,
+            espConnected = true,
+            espLowBarG = 2.1,
+            espHighBarG = 16.0,
+            espSuctionC = 9.5,
+            espDischargeC = 78.0,
+            espExpansionOutC = 6.5,
+            espLiquidC = 32.0,
+        )
+        assertEquals(9.5, choice.sensors.tSuctionC!!, 1e-9)
+        assertEquals(78.0, choice.sensors.tDischargeC!!, 1e-9)
+        assertEquals(6.5, choice.sensors.tExpansionOutC!!, 1e-9)
+        assertEquals(32.0, choice.sensors.tLiquidC!!, 1e-9)
+        assertEquals("ESP32", choice.suctionLabel)
+        assertEquals("ESP32", choice.dischargeLabel)
+        assertEquals("ESP32", choice.expansionLabel)
+        assertEquals("ESP32", choice.liquidLabel)
+    }
+
+    @Test
+    fun `configured testo temperature wins and a missing esp32 temp does not clear testo`() {
+        val choice = PressureRelay.merge(
+            testo = SensorSnapshot(tSuctionC = 10.0, tDischargeC = 70.0, tLiquidC = 30.0),
+            configured = emptySet(),
+            source = PressureSource.Testo,
+            espConnected = true,
+            espLowBarG = 2.1,
+            espHighBarG = 16.0,
+            temperatureRoles = setOf(ProbeRole.SuctionTemperature),
+            espSuctionC = 1.0,
+            espDischargeC = 78.0,
+            espLiquidC = null,
+        )
+        assertEquals(10.0, choice.sensors.tSuctionC!!, 1e-9)
+        assertEquals(78.0, choice.sensors.tDischargeC!!, 1e-9)
+        assertEquals(30.0, choice.sensors.tLiquidC!!, 1e-9)
+        assertNull(choice.sensors.tExpansionOutC)
+        assertEquals("Testo", choice.suctionLabel)
+        assertEquals("ESP32", choice.dischargeLabel)
+        assertEquals("", choice.liquidLabel)
+    }
 }

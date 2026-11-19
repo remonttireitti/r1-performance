@@ -45,4 +45,29 @@ class PressureCopyTest {
         assertEquals("Vika", espPressureStatus(fault, true))
         assertEquals("Vika: matalapaine, syöttöjännite", espPressureFaultText(fault))
     }
+
+    @Test
+    fun `temperature card shows connection count and does not invent zero`() {
+        assertEquals("Ei yhteyttä", espTempStatus(null, false))
+        val none = Esp32Protocol.Esp32Pressure(
+            lowBarG = 2.0,
+            highBarG = 18.0,
+            supplyVolts = 5.02,
+            ratioLow = 0.14,
+            ratioHigh = 0.42,
+            lowFault = false,
+            highFault = false,
+            supplyFault = false,
+            offsetLowBar = 0.0,
+            offsetHighBar = 0.0,
+            zeroed = false,
+            zeroAtEpochSeconds = null,
+        )
+        assertEquals("Yhdistetty · ei lämpötiloja", espTempStatus(none, true))
+        assertEquals("Imuputki: —", espTempLine("Imuputki", null))
+        val some = none.copy(tSuctionC = 0.0, tDischargeC = 78.1)
+        assertEquals("Yhdistetty · 2/4", espTempStatus(some, true))
+        assertEquals("Imuputki: 0,00 °C", espTempLine("Imuputki", 0.0))
+        assertEquals("Kuumakaasu: 78,10 °C", espTempLine("Kuumakaasu", 78.1))
+    }
 }

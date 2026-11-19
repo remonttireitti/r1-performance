@@ -36,6 +36,10 @@ object Esp32Protocol {
      * @param supplyVolts anturien syöttöjännite, V
      * @param zeroed onko ilmanpainenollaus tallennettu
      * @param zeroAtEpochSeconds nollauksen ajanhetki, unix-sekunteina
+     * @param tSuctionC imuputken lämpötila, °C; null kun anturi on vialla tai irti
+     * @param tDischargeC kuumakaasun lämpötila, °C
+     * @param tExpansionOutC lämpötila paisuntaventtiilin jälkeen, °C
+     * @param tLiquidC nesteputken lämpötila, °C
      * @param receivedAtMillis milloin tabletti vastaanotti paketin
      */
     data class Esp32Pressure(
@@ -51,6 +55,10 @@ object Esp32Protocol {
         val offsetHighBar: Double?,
         val zeroed: Boolean,
         val zeroAtEpochSeconds: Long?,
+        val tSuctionC: Double? = null,
+        val tDischargeC: Double? = null,
+        val tExpansionOutC: Double? = null,
+        val tLiquidC: Double? = null,
         val receivedAtMillis: Long = 0L,
     ) {
         /** Matalapaine vain, jos kanava ja syöttö ovat kunnossa. */
@@ -155,6 +163,10 @@ object Esp32Protocol {
             offsetHighBar = offsetHigh,
             zeroed = flag(obj, "zeroed"),
             zeroAtEpochSeconds = zeroAt,
+            tSuctionC = number(obj, "t_suction"),
+            tDischargeC = number(obj, "t_discharge"),
+            tExpansionOutC = number(obj, "t_expansion"),
+            tLiquidC = number(obj, "t_liquid"),
         )
     }
 

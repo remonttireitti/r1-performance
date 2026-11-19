@@ -92,4 +92,27 @@
 // Nollaus keskiarvoistaa noin kaksi sekuntia.
 #define ZERO_AVERAGE_MS 2000
 
+// ---------------------------------------------------------------------------
+// SPI / MAX31865 (PT1000, 2-johtiminen)
+// ---------------------------------------------------------------------------
+
+// ESP32:n oletus-VSPI. I2C (GPIO21/22) jää ennalleen.
+#define SPI_SCK_PIN 18
+#define SPI_MISO_PIN 19
+#define SPI_MOSI_PIN 23
+
+// CS-nastat: imu, kuumakaasu, paisuntaventtiilin jälkeen, nesteputki.
+#define CS_SUCTION_PIN 5
+#define CS_DISCHARGE_PIN 17
+#define CS_EXPANSION_PIN 16
+#define CS_LIQUID_PIN 4
+
+// PT1000-moduuli, jossa referenssivastus on 4300 Ω (ei 430 Ω).
+#define RTD_NOMINAL_OHM 1000.0f
+#define RTD_REF_OHM 4300.0f
+
+// Selvästi epäkelpo lukema (anturi irti tai SPI tyhjä) hylätään. 0 °C on kelvollinen.
+#define RTD_MIN_C -80.0f
+#define RTD_MAX_C 200.0f
+
 #endif

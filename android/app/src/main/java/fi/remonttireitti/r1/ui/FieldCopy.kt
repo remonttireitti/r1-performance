@@ -278,6 +278,26 @@ fun espSupplyText(volts: Double?): String =
     if (volts == null) "Syöttöjännite: —" else "Syöttöjännite: ${fiNumber(volts, 2)} V"
 
 /**
+ * ESP32-lämpöanturien tila Laitteet-kortin otsikossa.
+ *
+ * Yhteys on sama paketti kuin paineantureilla. Puuttuva lukema ei ole 0.
+ */
+fun espTempStatus(reading: Esp32Protocol.Esp32Pressure?, connected: Boolean): String {
+    if (!connected || reading == null) return "Ei yhteyttä"
+    val count = listOf(
+        reading.tSuctionC,
+        reading.tDischargeC,
+        reading.tExpansionOutC,
+        reading.tLiquidC,
+    ).count { it != null }
+    return if (count == 0) "Yhdistetty · ei lämpötiloja" else "Yhdistetty · $count/4"
+}
+
+/** Yhden PT1000-kanavan rivi avatussa kortissa. */
+fun espTempLine(label: String, value: Double?): String =
+    if (value == null) "$label: —" else "$label: ${fiNumber(value, 2)} °C"
+
+/**
  * Ilmanpainenollauksen tila.
  *
  * Muoto on `Nollattu pp.kk. hh:mm` tai `Ei nollattu`.

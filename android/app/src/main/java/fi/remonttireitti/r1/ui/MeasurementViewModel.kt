@@ -202,6 +202,18 @@ data class AppState(
     /** Korkeapaineen lähde mittaritaulussa: Testo tai ESP32. */
     val highPressureSource: String = "",
 
+    /** Imuputken lämpötilan lähde mittaritaulussa: Testo tai ESP32. */
+    val suctionTempSource: String = "",
+
+    /** Kuumakaasun lämpötilan lähde mittaritaulussa. */
+    val dischargeTempSource: String = "",
+
+    /** Paisuntaventtiilin jälkeisen lämpötilan lähde mittaritaulussa. */
+    val expansionTempSource: String = "",
+
+    /** Nesteputken lämpötilan lähde mittaritaulussa. */
+    val liquidTempSource: String = "",
+
     /** Ilmanpainenollaus on kesken. */
     val espZeroing: Boolean = false,
 
@@ -2476,7 +2488,7 @@ class MeasurementViewModel(
     }
 
     /**
-     * Yhdistää Teston ja ESP32:n paineet ja päivittää mittauksen.
+     * Yhdistää Teston ja ESP32:n paineet ja lämpötilat ja päivittää mittauksen.
      *
      * Muut Testo-kentät säilyvät. Vanhentunut ESP32-paketti ei jää voimaan.
      */
@@ -2489,6 +2501,12 @@ class MeasurementViewModel(
             slots = current.channelSlots,
             plan = current.measurementPlan,
         )
+        val temperatureRoles = PressureRelay.configuredTemperatureRoles(
+            probes = current.testoProbes,
+            roles = current.channelRoles,
+            slots = current.channelSlots,
+            plan = current.measurementPlan,
+        )
         val choice = PressureRelay.merge(
             testo = lastTestoSnapshot,
             configured = configured,
@@ -2496,6 +2514,11 @@ class MeasurementViewModel(
             espConnected = esp != null,
             espLowBarG = esp?.usableLowBarG,
             espHighBarG = esp?.usableHighBarG,
+            temperatureRoles = temperatureRoles,
+            espSuctionC = esp?.tSuctionC,
+            espDischargeC = esp?.tDischargeC,
+            espExpansionOutC = esp?.tExpansionOutC,
+            espLiquidC = esp?.tLiquidC,
         )
         engine.updateSensors(choice.sensors)
         _state.value = _state.value.copy(
@@ -2503,6 +2526,10 @@ class MeasurementViewModel(
             espPressureConnected = esp != null,
             lowPressureSource = choice.lowLabel,
             highPressureSource = choice.highLabel,
+            suctionTempSource = choice.suctionLabel,
+            dischargeTempSource = choice.dischargeLabel,
+            expansionTempSource = choice.expansionLabel,
+            liquidTempSource = choice.liquidLabel,
         )
         syncEngineState()
     }
