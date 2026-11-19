@@ -1,11 +1,13 @@
 /*
  * R1 Mittari - ESP32-paineanturit.
  *
- * Laitteisto: ESP32 + ADS1015 (3,3 V, PGA ±4,096 V), kaksi
- * Carel SPKT00B6P0 -lähetintä ja neljä 2-johtimista PT1000-anturia
- * MAX31865-moduuleilla (yhteinen SPI). Viesti on sama UDP 47811 -JSON
- * kuin PZEM-mittasalkulla, lisättynä paine- ja lämpökentillä.
- * Tehokenttiä ei lähetetä, jotta tabletti ei nollaa sähkömittausta.
+ * Laitteisto: Heltec WiFi LoRa 32 V4 (ESP32-S3) + ADS1015 (3,3 V,
+ * PGA ±4,096 V), kaksi Carel SPKT00B6P0 -lähetintä ja neljä
+ * 2-johtimista PT1000-anturia MAX31865-moduuleilla (erillinen SPI).
+ * LoRa vastaanottaa keruu- ja lauhde-solmujen lämpötilat.
+ * Viesti on sama UDP 47811 -JSON kuin PZEM-mittasalkulla, lisättynä
+ * paine- ja lämpökentillä. Tehokenttiä ei lähetetä, jotta tabletti
+ * ei nollaa sähkömittausta.
  *
  * Nollausta ei tehdä käynnistyksessä. Tabletti lähettää komennon
  * {"cmd":"zero","t":<unix>} siihen porttiin, josta tämä laite lähettää.
@@ -17,12 +19,15 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
+#include <string.h>
 
 #include <SPI.h>
+#include <RadioLib.h>
 #include <Adafruit_MAX31865.h>
 
 #include "ads1015.h"
 #include "config.h"
+#include "r1_lora.h"
 
 namespace {
 
@@ -57,10 +62,20 @@ struct Reading {
 };
 
 Ads1015 adc;
-Adafruit_MAX31865 rtdSuction(CS_SUCTION_PIN);
-Adafruit_MAX31865 rtdDischarge(CS_DISCHARGE_PIN);
-Adafruit_MAX31865 rtdExpansion(CS_EXPANSION_PIN);
-Adafruit_MAX31865 rtdLiquid(CS_LIQUID_PIN);
+Adafruit_MAX31865 rtdSuction(CS_SUCTION_PIN, RTD_MOSI_PIN, RTD_MISO_PIN, RTD_SCK_PIN);
+Adafruit_MAX31865 rtdDischarge(CS_DISCHARGE_PIN, RTD_MOSI_PIN, RTD_MISO_PIN, RTD_SCK_PIN);
+Adafruit_MAX31865 rtdExpansion(CS_EXPANSION_PIN, RTD_MOSI_PIN, RTD_MISO_PIN, RTD_SCK_PIN);
+Adafruit_MAX31865 rtdLiquid(CS_LIQUID_PIN, RTD_MOSI_PIN, RTD_MISO_PIN, RTD_SCK_PIN);
+SX1262 radio = new Module(R1_LORA_CS_PIN, R1_LORA_DIO1_PIN, R1_LORA_RST_PIN, R1_LORA_BUSY_PIN);
+volatile bool loraFlag = false;
+
+struct RemoteNode {
+    TempReading ch[R1_LORA_CHANNELS];
+    uint32_t receivedAt = 0;
+};
+
+RemoteNode remoteLauhde;
+RemoteNode remoteKeruu;
 Preferences prefs;
 WiFiUDP udp;
 bool udpOpen = false;
@@ -255,8 +270,98 @@ void readTemps(Reading &reading) {
     reading.tLiquid = readRtd(rtdLiquid);
 }
 
+bool remoteFresh(const RemoteNode &node, uint32_t now) {
+    return node.receivedAt != 0 && (now - node.receivedAt) <= R1_LORA_STALE_MS;
+}
+
+TempReading remoteChannel(const RemoteNode &node, int index, uint32_t now) {
+    if (!remoteFresh(node, now)) return TempReading();
+    return node.ch[index];
+}
+
+void applyRemotePacket(const R1LoraTemps &pkt) {
+    RemoteNode *node = nullptr;
+    if (pkt.node == R1_LORA_NODE_LAUHDE) node = &remoteLauhde;
+    else if (pkt.node == R1_LORA_NODE_KERUU) node = &remoteKeruu;
+    else return;
+    for (int i = 0; i < R1_LORA_CHANNELS; i++) {
+        if (pkt.valid & (1u << i)) {
+            node->ch[i].ok = true;
+            node->ch[i].celsius = pkt.t_cC[i] / 100.0f;
+        } else {
+            node->ch[i].ok = false;
+            node->ch[i].celsius = 0.0f;
+        }
+    }
+    node->receivedAt = millis();
+}
+
+#if defined(ESP8266) || defined(ESP32)
+ICACHE_RAM_ATTR
+#endif
+void onLoraFlag() {
+    loraFlag = true;
+}
+
+void enableFem() {
+    pinMode(FEM_LDO_PIN, OUTPUT);
+    digitalWrite(FEM_LDO_PIN, HIGH);
+    pinMode(FEM_CSD_PIN, OUTPUT);
+    digitalWrite(FEM_CSD_PIN, HIGH);
+    pinMode(FEM_CTX_PIN, OUTPUT);
+    digitalWrite(FEM_CTX_PIN, LOW);
+}
+
+bool beginRadio() {
+    enableFem();
+    SPI.begin(R1_LORA_SCK_PIN, R1_LORA_MISO_PIN, R1_LORA_MOSI_PIN, R1_LORA_CS_PIN);
+    const int state = radio.begin(
+        R1_LORA_FREQ_MHZ,
+        R1_LORA_BW_KHZ,
+        R1_LORA_SF,
+        R1_LORA_CR,
+        R1_LORA_SYNC,
+        R1_LORA_POWER_MASTER_DBM,
+        R1_LORA_PREAMBLE);
+    radio.setDio2AsRfSwitch(true);
+    radio.setTCXO(1.8);
+    if (state != RADIOLIB_ERR_NONE) {
+        Serial.printf("[R1-PAINE] LoRa-alustus epaonnistui: %d\n", state);
+        return false;
+    }
+    radio.setDio1Action(onLoraFlag);
+    const int rx = radio.startReceive();
+    if (rx != RADIOLIB_ERR_NONE) {
+        Serial.printf("[R1-PAINE] LoRa-vastaanotto epaonnistui: %d\n", rx);
+        return false;
+    }
+    Serial.println("[R1-PAINE] LoRa vastaanottaa");
+    return true;
+}
+
+void pollLora() {
+    if (!loraFlag) return;
+    loraFlag = false;
+    const size_t length = radio.getPacketLength();
+    uint8_t raw[32];
+    if (length == 0 || length > sizeof(raw)) {
+        radio.startReceive();
+        return;
+    }
+    const int state = radio.readData(raw, length);
+    if (state == RADIOLIB_ERR_NONE && length >= sizeof(R1LoraTemps)) {
+        R1LoraTemps pkt;
+        memcpy(&pkt, raw, sizeof(pkt));
+        if (pkt.magic == R1_LORA_MAGIC) {
+            applyRemotePacket(pkt);
+            Serial.printf("[R1-PAINE] LoRa solmu=%u valid=0x%02x\n", pkt.node, pkt.valid);
+        }
+    }
+    radio.startReceive();
+}
+
 String buildPayload(const Reading &reading) {
-    char buffer[800];
+    char buffer[1024];
     const float offLow = CAL_OFFSET_LOW_BAR + nvsOffsetLow;
     const float offHigh = CAL_OFFSET_HIGH_BAR + nvsOffsetHigh;
     snprintf(buffer, sizeof(buffer),
@@ -279,6 +384,15 @@ String buildPayload(const Reading &reading) {
     appendTemp(buffer, sizeof(buffer), "t_discharge", reading.tDischarge);
     appendTemp(buffer, sizeof(buffer), "t_expansion", reading.tExpansion);
     appendTemp(buffer, sizeof(buffer), "t_liquid", reading.tLiquid);
+    const uint32_t now = millis();
+    appendTemp(buffer, sizeof(buffer), "t_cond_in", remoteChannel(remoteLauhde, 0, now));
+    appendTemp(buffer, sizeof(buffer), "t_cond_out", remoteChannel(remoteLauhde, 1, now));
+    appendTemp(buffer, sizeof(buffer), "t_cond_3", remoteChannel(remoteLauhde, 2, now));
+    appendTemp(buffer, sizeof(buffer), "t_cond_4", remoteChannel(remoteLauhde, 3, now));
+    appendTemp(buffer, sizeof(buffer), "t_evap_in", remoteChannel(remoteKeruu, 0, now));
+    appendTemp(buffer, sizeof(buffer), "t_evap_out", remoteChannel(remoteKeruu, 1, now));
+    appendTemp(buffer, sizeof(buffer), "t_evap_3", remoteChannel(remoteKeruu, 2, now));
+    appendTemp(buffer, sizeof(buffer), "t_evap_4", remoteChannel(remoteKeruu, 3, now));
     strncat(buffer, "}", sizeof(buffer) - strlen(buffer) - 1);
     return String(buffer);
 }
@@ -417,11 +531,11 @@ void setup() {
     if (!adc.begin(ADS1015_ADDRESS, I2C_SDA_PIN, I2C_SCL_PIN)) {
         Serial.println("[R1-PAINE] I2C-alustus epaonnistui");
     }
-    SPI.begin(SPI_SCK_PIN, SPI_MISO_PIN, SPI_MOSI_PIN);
     rtdSuction.begin(MAX31865_2WIRE);
     rtdDischarge.begin(MAX31865_2WIRE);
     rtdExpansion.begin(MAX31865_2WIRE);
     rtdLiquid.begin(MAX31865_2WIRE);
+    beginRadio();
     connectWifi();
     lastWifiAttempt = millis();
     openUdp();
@@ -440,6 +554,7 @@ void loop() {
         connectWifi();
         openUdp();
     }
+    pollLora();
     pollCommands();
     if (now - lastPublish >= PUBLISH_INTERVAL_MS) {
         lastPublish = now;
