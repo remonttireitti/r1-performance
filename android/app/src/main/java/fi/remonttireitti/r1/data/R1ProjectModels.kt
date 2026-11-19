@@ -173,13 +173,14 @@ enum class R1EquipmentType(
     val defaultCondSide: R1SideType,
 ) {
     AirToAirHp("air_to_air_hp", "Ilma-ilmalämpöpumppu (ILP)", R1SideType.Air, R1SideType.Air),
+    AirToWaterHp("air_to_water_hp", "Vesi-ilmalämpöpumppu (VILP)", R1SideType.Air, R1SideType.Water),
     WaterToAirHp("water_to_air_hp", "Vesi-ilmalämpöpumppu (VILP)", R1SideType.Water, R1SideType.Air),
     GroundSourceHp("ground_source_hp", "Maalämpöpumppu (MLP)", R1SideType.Brine, R1SideType.Water),
     ExhaustAirHp("exhaust_air_hp", "Poistoilmalämpöpumppu (PILP)", R1SideType.Direct, R1SideType.Water),
     Chiller("chiller", "Vedenjäähdytyskone (VJK)", R1SideType.Water, R1SideType.Water),
     AirConditioner("air_conditioner", "Vakioilmastointikone (VIK)", R1SideType.Direct, R1SideType.Water),
-    ColdRoom("cold_room", "Kylmiö", R1SideType.Direct, R1SideType.Direct),
-    Freezer("freezer", "Pakastin", R1SideType.Direct, R1SideType.Direct),
+    ColdRoom("cold_room", "Kylmiö", R1SideType.Air, R1SideType.Air),
+    Freezer("freezer", "Pakastin", R1SideType.Air, R1SideType.Air),
     Custom("custom", "Muu", R1SideType.Water, R1SideType.Water),
     ;
 
@@ -187,11 +188,10 @@ enum class R1EquipmentType(
         /**
          * Laitetyyppi tallennusarvosta.
          *
-         * Vanha "ilma-vesi" näytetään VILP:nä, koska se on ammattikielen
-         * mukaan sama laite kuin vesi-ilmalämpöpumppu.
+         * Oletuspuolet ovat samat kuin PC:n EquipmentSides.Resolve.
+         * Vanha "ilma-vesi" on VILP (ilmasta veteen).
          */
         fun fromValue(value: String?): R1EquipmentType {
-            if (value == "air_to_water_hp") return WaterToAirHp
             return entries.firstOrNull { it.value == value } ?: GroundSourceHp
         }
     }
