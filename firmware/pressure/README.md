@@ -1,10 +1,11 @@
-# R1 Mittari – ESP32-paineanturit
+# R1 Mittari – Heltec WiFi LoRa 32 V4 -pääyksikkö
 
-ESP32 lukee kaksi Carel-painelähetintä ADS1015-muuntimella ja neljä
-2-johtimista PT1000-lämpöanturia MAX31865-moduuleilla (yhteinen SPI).
+Heltec WiFi LoRa 32 V4 (ESP32-S3) lukee kaksi Carel-painelähetintä
+ADS1015-muuntimella ja neljä 2-johtimista PT1000-lämpöanturia
+MAX31865-moduuleilla (erillinen SPI, ei LoRan väylä). Etäsolmut
+(keruu / lauhde) lähettävät väliaineen lämpötilat LoRalla 869,525 MHz.
 Tulos lähtee tabletille **samalla UDP-protokollalla** kuin PZEM-mittasalkku
-(portti `47811`). Vanhoja tehokenttiä ei lähetetä, joten sähkömittaus ei
-nollaudu. Uudet kentät ovat lisäys.
+(portti `47811`). Vanhoja tehokenttiä ei lähetetä. Uudet kentät ovat lisäys.
 
 Nollausta **ei** tehdä käynnistyksessä. Se tehdään tabletista, kun anturit
 ovat irti ja ilmanpaineessa. Korjaus jää ESP32:n muistiin (NVS).
@@ -13,8 +14,8 @@ ovat irti ja ilmanpaineessa. Korjaus jää ESP32:n muistiin (NVS).
 
 | Osa | Kuvaus |
 | --- | --- |
-| ESP32 | WiFi-lähetin ja I2C-isäntä |
-| ADS1015 | 12-bittinen ADC, I2C-osoite `0x48` (ADDR maahan), käyttöjännite **3,3 V**, PGA ±4,096 V |
+| Heltec WiFi LoRa 32 V4 | ESP32-S3, SX1262, OLED (OLED:ia ei käytetä), WiFi + LoRa |
+| ADS1015 | 12-bittinen ADC, I2C-osoite `0x48` (ADDR maahan), **3,3 V**, PGA ±4,096 V, oma I2C GPIO4/6 |
 | Carel SPKT00B6P0 × 2 | 0–45 bar (gauge), syöttö 5 V, lähtö 0,5–4,5 V (10–90 % syötöstä) |
 | Jakovastukset | 10 kΩ + 20 kΩ joka signaalille (kerroin 2/3) |
 | MAX31865 × 4 | Adafruit PT1000-versio, referenssi **4300 Ω**, juotossillat 2-johtimiselle |
@@ -29,24 +30,27 @@ ovat irti ja ilmanpaineessa. Korjaus jää ESP32:n muistiin (NVS).
 Matala (imu) lähtö ── 10 kΩ ── A0 ── 20 kΩ ── GND
 Korkea         lähtö ── 10 kΩ ── A1 ── 20 kΩ ── GND
 
-ADS1015 VDD ── ESP32 3,3 V
-ADS1015 GND ── ESP32 GND ── lähettimien maa
+ADS1015 VDD ── V4 3V3
+ADS1015 GND ── V4 GND ── lähettimien maa
 ADS1015 ADDR ── GND
-ADS1015 SDA ── GPIO21
-ADS1015 SCL ── GPIO22
+ADS1015 SDA ── GPIO4          (ei OLED:n GPIO17)
+ADS1015 SCL ── GPIO6          (ei OLED:n GPIO18)
 
-MAX31865 VIN ── ESP32 3,3 V     (kaikki neljä)
-MAX31865 GND ── ESP32 GND
-MAX31865 CLK ── GPIO18          (yhteinen)
-MAX31865 SDO ── GPIO19          (yhteinen)
-MAX31865 SDI ── GPIO23          (yhteinen)
-MAX31865 CS   ── GPIO5  imuputki
-              ── GPIO17 kuumakaasu
-              ── GPIO16 paisuntaventtiilin jälkeen
-              ── GPIO4  nesteputki
+MAX31865 VIN ── V4 3V3          (kaikki neljä)
+MAX31865 GND ── V4 GND
+MAX31865 CLK ── GPIO33          (yhteinen, ei LoRan SPI)
+MAX31865 SDO ── GPIO34
+MAX31865 SDI ── GPIO26
+MAX31865 CS   ── GPIO47 imuputki
+              ── GPIO48 kuumakaasu
+              ── GPIO38 paisuntaventtiilin jälkeen
+              ── GPIO39 nesteputki
 ```
 
-Kytkentäkuva: `esp32-paine-kytkenta.png` (lähde `draw_kytkenta.py`).
+Näitä nastoja ei käytetä antureihin: LoRa GPIO8–14, OLED GPIO17/18/21,
+USB GPIO19/20, FEM GPIO2/5/7, Vext GPIO36.
+
+Kytkentäkuva: `heltec-v4-kytkenta.png` (lähde `draw_kytkenta.py`).
 
 10 kΩ on lähteen ja ADC-nastan välissä, 20 kΩ nastan ja maan välissä.
 ADC näkee 2/3 jännitteestä. 4,5 V lähtö on jaon jälkeen 3,0 V, mikä mahtuu
@@ -111,7 +115,9 @@ ei ole mukana.
  "fault_low":0,"fault_high":0,"fault_supply":0,
  "offset_low":-0.1200,"offset_high":0.0400,"zeroed":1,"zero_at":1731840000,
  "p_low":2.150,"p_high":18.400,
- "t_suction":8.25,"t_discharge":78.10,"t_expansion":6.50,"t_liquid":32.10}
+ "t_suction":8.25,"t_discharge":78.10,"t_expansion":6.50,"t_liquid":32.10,
+ "t_cond_in":32.10,"t_cond_out":37.40,"t_cond_3":null,"t_cond_4":null,
+ "t_evap_in":4.20,"t_evap_out":1.10,"t_evap_3":null,"t_evap_4":null}
 ```
 
 | Avain | Yksikkö | Selitys |
@@ -127,6 +133,10 @@ ei ole mukana.
 | `t_discharge` | °C | Kuumakaasun lämpötila. `null`, jos anturi on vialla tai irti. |
 | `t_expansion` | °C | Lämpötila paisuntaventtiilin jälkeen. `null`, jos anturi on vialla tai irti. |
 | `t_liquid` | °C | Nesteputken lämpötila. `null`, jos anturi on vialla tai irti. |
+| `t_cond_in` / `t_cond_out` | °C | Lauhdetinpuolen väliaine sisään/ulos (solmu *lauhde*). `null`, jos puuttuu tai yli 30 s vanha. |
+| `t_cond_3` / `t_cond_4` | °C | Lauhdesolmun valinnaiset kanavat 3 ja 4. Oletuksena `null`. |
+| `t_evap_in` / `t_evap_out` | °C | Höyrystin-/keruupuolen väliaine sisään/ulos (solmu *keruu*). `null`, jos puuttuu tai yli 30 s vanha. |
+| `t_evap_3` / `t_evap_4` | °C | Keruusolmun valinnaiset kanavat 3 ja 4. Oletuksena `null`. |
 
 ## Asetukset (`src/config.h`)
 
@@ -146,9 +156,9 @@ ESP32 ovat silloin samassa aliverkossa.
 
 ```bash
 cd firmware/pressure
-pio run -e esp32dev
-pio run -e esp32dev -t upload
-pio device monitor
+pio run -e heltec_v4
+pio run -e heltec_v4 -t upload
+pio device monitor -e heltec_v4
 ```
 
 Sarjaportti on 115200 baud. Käynnistyksessä tulostuu, onko aiempi nollaus

@@ -2,12 +2,13 @@
 #define PRESSURE_CONFIG_H
 
 /*
- * R1 Mittari - ESP32 + ADS1015 -paineanturit.
+ * R1 Mittari – Heltec WiFi LoRa 32 V4 (ESP32-S3) pääyksikkö.
  *
- * Kaksi Carel SPKT00B6P0 -lähetintä (0-45 bar gauge, 5 V, lähtö 0,5-4,5 V).
- * Lähtö ja syöttö jaetaan 10 kΩ / 20 kΩ (2/3) ennen ADS1015:tä.
+ * Kaksi Carel SPKT00B6P0 -lähetintä (0-45 bar gauge, 5 V, lähtö 0,5-4,5 V)
+ * ADS1015:llä ja neljä 2-johtimista PT1000-anturia MAX31865-moduuleilla.
+ * LoRa 868 MHz vastaanottaa etäsolmujen (keruu, lauhde) lämpötilat.
  *
- * Muokkaa nämä ennen flashausta. Nollaus tehdään tabletilta, ei käynnistyksessä.
+ * Muokkaa WiFi ennen flashausta. Nollaus tehdään tabletilta, ei käynnistyksessä.
  */
 
 // ---------------------------------------------------------------------------
@@ -37,9 +38,9 @@
 // I2C / ADS1015
 // ---------------------------------------------------------------------------
 
-// ESP32:n oletus-I2C. ADS1015 saa 3,3 V, ADDR maahan -> osoite 0x48.
-#define I2C_SDA_PIN 21
-#define I2C_SCL_PIN 22
+// Oma I2C-väylä, ei OLED:n GPIO17/18. ADS1015 3,3 V, ADDR maahan -> 0x48.
+#define I2C_SDA_PIN 4
+#define I2C_SCL_PIN 6
 #define ADS1015_ADDRESS 0x48
 
 // PGA ±4,096 V. 12-bittinen muunnos.
@@ -93,19 +94,25 @@
 #define ZERO_AVERAGE_MS 2000
 
 // ---------------------------------------------------------------------------
-// SPI / MAX31865 (PT1000, 2-johtiminen)
+// MAX31865 (PT1000, 2-johtiminen) – erillinen SPI, ei LoRan GPIO8–11.
+// Ohjelmisto-SPI, jotta laitteisto-SPI jää SX1262:lle.
 // ---------------------------------------------------------------------------
 
-// ESP32:n oletus-VSPI. I2C (GPIO21/22) jää ennalleen.
-#define SPI_SCK_PIN 18
-#define SPI_MISO_PIN 19
-#define SPI_MOSI_PIN 23
+#define RTD_SCK_PIN 33
+#define RTD_MISO_PIN 34
+#define RTD_MOSI_PIN 26
 
 // CS-nastat: imu, kuumakaasu, paisuntaventtiilin jälkeen, nesteputki.
-#define CS_SUCTION_PIN 5
-#define CS_DISCHARGE_PIN 17
-#define CS_EXPANSION_PIN 16
-#define CS_LIQUID_PIN 4
+// GPIO38/39 ovat GNSS-liittimessä; GNSS-moduulia ei käytetä.
+#define CS_SUCTION_PIN 47
+#define CS_DISCHARGE_PIN 48
+#define CS_EXPANSION_PIN 38
+#define CS_LIQUID_PIN 39
+
+// V4.3 FEM: LDO ja piiri päälle, CTX matalalla = vastaanoton LNA.
+#define FEM_LDO_PIN 7
+#define FEM_CSD_PIN 2
+#define FEM_CTX_PIN 5
 
 // PT1000-moduuli, jossa referenssivastus on 4300 Ω (ei 430 Ω).
 #define RTD_NOMINAL_OHM 1000.0f
