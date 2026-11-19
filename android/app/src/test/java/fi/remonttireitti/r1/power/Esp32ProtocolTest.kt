@@ -105,4 +105,44 @@ class Esp32ProtocolTest {
         assertNull(Esp32Protocol.parseZeroAck("ei json"))
         assertNull(Esp32Protocol.parseTelemetry("ei json"))
     }
+
+    @Test
+    fun `temperature fields are parsed and a missing sensor is null not zero`() {
+        val body = """
+            {"v_supply":5.012,"ratio_low":0.1382,"ratio_high":0.4271,
+             "fault_low":0,"fault_high":0,"fault_supply":0,
+             "p_low":2.150,"p_high":18.400,
+             "t_suction":8.25,"t_discharge":78.10,"t_expansion":6.50,"t_liquid":null}
+        """.trimIndent()
+        val pressure = Esp32Protocol.parseTelemetry(body)!!.pressure!!
+        assertEquals(8.25, pressure.tSuctionC!!, 1e-9)
+        assertEquals(78.10, pressure.tDischargeC!!, 1e-9)
+        assertEquals(6.50, pressure.tExpansionOutC!!, 1e-9)
+        assertNull(pressure.tLiquidC)
+        assertEquals(2.150, pressure.usableLowBarG!!, 1e-9)
+    }
+
+    @Test
+    fun `old pressure packet without temperature keys stays valid and temps are absent`() {
+        val body = """
+            {"v_supply":5.012,"ratio_low":0.1382,"ratio_high":0.4271,
+             "fault_low":0,"fault_high":0,"fault_supply":0,
+             "offset_low":-0.12,"offset_high":0.04,"zeroed":1,"zero_at":1731840000,
+             "p_low":2.150,"p_high":18.400}
+        """.trimIndent()
+        val pressure = Esp32Protocol.parseTelemetry(body)!!.pressure!!
+        assertEquals(2.150, pressure.usableLowBarG!!, 1e-9)
+        assertNull(pressure.tSuctionC)
+        assertNull(pressure.tDischargeC)
+        assertNull(pressure.tExpansionOutC)
+        assertNull(pressure.tLiquidC)
+    }
+
+    @Test
+    fun `zero celsius is a valid temperature`() {
+        val body = """{"p_low":1.0,"t_suction":0.0,"t_discharge":0}"""
+        val pressure = Esp32Protocol.parseTelemetry(body)!!.pressure!!
+        assertEquals(0.0, pressure.tSuctionC!!, 1e-9)
+        assertEquals(0.0, pressure.tDischargeC!!, 1e-9)
+    }
 }

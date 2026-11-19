@@ -1,7 +1,8 @@
 # R1 Mittari – ESP32-paineanturit
 
-ESP32 lukee kaksi Carel-painelähetintä ADS1015-muuntimella ja lähettää
-tuloksen tabletille **samalla UDP-protokollalla** kuin PZEM-mittasalkku
+ESP32 lukee kaksi Carel-painelähetintä ADS1015-muuntimella ja neljä
+2-johtimista PT1000-lämpöanturia MAX31865-moduuleilla (yhteinen SPI).
+Tulos lähtee tabletille **samalla UDP-protokollalla** kuin PZEM-mittasalkku
 (portti `47811`). Vanhoja tehokenttiä ei lähetetä, joten sähkömittaus ei
 nollaudu. Uudet kentät ovat lisäys.
 
@@ -16,6 +17,8 @@ ovat irti ja ilmanpaineessa. Korjaus jää ESP32:n muistiin (NVS).
 | ADS1015 | 12-bittinen ADC, I2C-osoite `0x48` (ADDR maahan), käyttöjännite **3,3 V**, PGA ±4,096 V |
 | Carel SPKT00B6P0 × 2 | 0–45 bar (gauge), syöttö 5 V, lähtö 0,5–4,5 V (10–90 % syötöstä) |
 | Jakovastukset | 10 kΩ + 20 kΩ joka signaalille (kerroin 2/3) |
+| MAX31865 × 4 | Adafruit PT1000-versio, referenssi **4300 Ω**, juotossillat 2-johtimiselle |
+| PT1000 × 4 | Imuputki, kuumakaasu, paisuntaventtiilin jälkeen, nesteputki |
 
 ## Kytkentä
 
@@ -31,7 +34,19 @@ ADS1015 GND ── ESP32 GND ── lähettimien maa
 ADS1015 ADDR ── GND
 ADS1015 SDA ── GPIO21
 ADS1015 SCL ── GPIO22
+
+MAX31865 VIN ── ESP32 3,3 V     (kaikki neljä)
+MAX31865 GND ── ESP32 GND
+MAX31865 CLK ── GPIO18          (yhteinen)
+MAX31865 SDO ── GPIO19          (yhteinen)
+MAX31865 SDI ── GPIO23          (yhteinen)
+MAX31865 CS   ── GPIO5  imuputki
+              ── GPIO17 kuumakaasu
+              ── GPIO16 paisuntaventtiilin jälkeen
+              ── GPIO4  nesteputki
 ```
+
+Kytkentäkuva: `esp32-paine-kytkenta.png` (lähde `draw_kytkenta.py`).
 
 10 kΩ on lähteen ja ADC-nastan välissä, 20 kΩ nastan ja maan välissä.
 ADC näkee 2/3 jännitteestä. 4,5 V lähtö on jaon jälkeen 3,0 V, mikä mahtuu
@@ -95,7 +110,8 @@ ei ole mukana.
 {"v_supply":5.012,"ratio_low":0.1382,"ratio_high":0.4271,
  "fault_low":0,"fault_high":0,"fault_supply":0,
  "offset_low":-0.1200,"offset_high":0.0400,"zeroed":1,"zero_at":1731840000,
- "p_low":2.150,"p_high":18.400}
+ "p_low":2.150,"p_high":18.400,
+ "t_suction":8.25,"t_discharge":78.10,"t_expansion":6.50,"t_liquid":32.10}
 ```
 
 | Avain | Yksikkö | Selitys |
@@ -107,6 +123,10 @@ ei ole mukana.
 | `offset_low` / `offset_high` | bar | Käytössä oleva korjaus (tehdas + nollaus) |
 | `zeroed` | 0/1 | Onko nollaus tehty |
 | `zero_at` | s | Nollauksen unix-aika, 0 jos ei ole nollattu |
+| `t_suction` | °C | Imuputken lämpötila. `null`, jos anturi on vialla tai irti. |
+| `t_discharge` | °C | Kuumakaasun lämpötila. `null`, jos anturi on vialla tai irti. |
+| `t_expansion` | °C | Lämpötila paisuntaventtiilin jälkeen. `null`, jos anturi on vialla tai irti. |
+| `t_liquid` | °C | Nesteputken lämpötila. `null`, jos anturi on vialla tai irti. |
 
 ## Asetukset (`src/config.h`)
 

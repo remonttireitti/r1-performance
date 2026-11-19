@@ -88,6 +88,7 @@ fun LivePage(
             ProbeRole.HighPressure,
             ProbeRole.SuctionTemperature,
             ProbeRole.DischargeTemperature,
+            ProbeRole.ExpansionOutTemperature,
             ProbeRole.LiquidTemperature,
             ProbeRole.ElectricalPower,
         )
@@ -110,7 +111,7 @@ fun LivePage(
                     slotValue(slot, sensors)
                 },
                 unit = MeasurementPositions.unit(slot.position),
-                channel = pressureChannel(state, role).ifBlank { channelLabelForSlot(state, slot) },
+                channel = sourceChannel(state, role).ifBlank { channelLabelForSlot(state, slot) },
             )
         }
     } else {
@@ -120,7 +121,7 @@ fun LivePage(
                 label = requirements.firstOrNull { it.role == role }?.label ?: role.label,
                 value = liveRoleValue(role, sensors, state.effectivePowerKw),
                 unit = unitFor(role),
-                channel = pressureChannel(state, role).ifBlank { channelLabel(state, role) },
+                channel = sourceChannel(state, role).ifBlank { channelLabel(state, role) },
             )
         }
     }
@@ -635,9 +636,13 @@ private fun unitFor(role: ProbeRole): String = when (role) {
  *
  * Tyhjä merkkijono jättää Testo-kanavan nimen näkyviin.
  */
-private fun pressureChannel(state: AppState, role: ProbeRole?): String = when (role) {
+private fun sourceChannel(state: AppState, role: ProbeRole?): String = when (role) {
     ProbeRole.LowPressure -> state.lowPressureSource
     ProbeRole.HighPressure -> state.highPressureSource
+    ProbeRole.SuctionTemperature -> state.suctionTempSource
+    ProbeRole.DischargeTemperature -> state.dischargeTempSource
+    ProbeRole.ExpansionOutTemperature -> state.expansionTempSource
+    ProbeRole.LiquidTemperature -> state.liquidTempSource
     else -> ""
 }
 

@@ -437,17 +437,46 @@ private fun DeviceCards(
     }
     CollapsibleDeviceCard(
         title = "ESP32-lämpöanturit",
-        status = "Ei erillistä yhteyttä",
-        tone = ReadyTone.Idle,
+        status = espTempStatus(pressureReading, state.espPressureConnected),
+        tone = when {
+            state.espPressureConnected &&
+                listOf(
+                    pressureReading?.tSuctionC,
+                    pressureReading?.tDischargeC,
+                    pressureReading?.tExpansionOutC,
+                    pressureReading?.tLiquidC,
+                ).any { it != null } -> ReadyTone.Ready
+            state.espPressureConnected -> ReadyTone.Missing
+            else -> ReadyTone.Missing
+        },
         expanded = open == DeviceTarget.EspTemp,
         onToggle = { toggle(DeviceTarget.EspTemp) },
     ) {
         Text(
-            "Tässä versiossa lämpötilat luetaan Testo Smart -antureista. " +
-                "Erillistä ESP32-lämpöanturia ei ole kytketty. " +
-                "ESP32-mittasalkku mittaa sähköä ja on Sähkömittari-kortissa.",
+            "Samassa ESP32:ssa kuin paineanturit. Neljä PT1000-anturia MAX31865-moduuleilla.",
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.TextMuted,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            espTempLine("Imuputki", pressureReading?.tSuctionC),
+            style = MaterialTheme.typography.bodyMedium,
+            color = R1Colors.Text,
+        )
+        Text(
+            espTempLine("Kuumakaasu", pressureReading?.tDischargeC),
+            style = MaterialTheme.typography.bodyMedium,
+            color = R1Colors.Text,
+        )
+        Text(
+            espTempLine("Paisuntaventtiilin jälkeen", pressureReading?.tExpansionOutC),
+            style = MaterialTheme.typography.bodyMedium,
+            color = R1Colors.Text,
+        )
+        Text(
+            espTempLine("Nesteputki", pressureReading?.tLiquidC),
+            style = MaterialTheme.typography.bodyMedium,
+            color = R1Colors.Text,
         )
     }
     CollapsibleDeviceCard(
