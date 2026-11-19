@@ -103,7 +103,7 @@ object PressureRelay {
                 val role = slotRole
                     ?: roles[key]
                     ?: SensorMapper.guessRole(probe, channel.name, channel.kind)
-                if (role in wanted) found.add(role)
+                if (role != null && role in wanted) found.add(role)
             }
         }
         return found
