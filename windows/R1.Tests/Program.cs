@@ -325,6 +325,9 @@ Test("Equipment side presets apply only when a side is not stored",()=>{
     Assert(EquipmentSides.Resolve("chiller","water","air")==("water","air"),"lauhdutin saa olla ilma");
     Assert(EquipmentSides.Resolve("cold_room","air","water")==("air","water"),"lauhdutin saa olla neste");
     Assert(EquipmentSides.Resolve("air_conditioner","water","air")==("water","air"),"VIK ei pakota puolia");
+    Assert(EquipmentSides.Resolve("custom","","")==("water","water"),"custom sama kuin web");
+    Assert(EquipmentSides.Resolve("","","")==("water","water"),"tuntematon sama oletus");
+    Assert(EquipmentSides.Resolve("custom","air","air")==("air","air"),"custom säilyttää tallennetun");
 });
 Test("Separate evaporator/condenser coil roles retain independent measured values",()=>{var inputs=new[]{new Input(new Channel("e","T115i","Temperature","1",Kind.Temperature,1,"°C"),"EvapCoilTemperature",true),new Input(new Channel("c","T115i","Temperature","40",Kind.Temperature,40,"°C"),"CondCoilTemperature",true)};var reading=engine.Build("PC-T",inputs,null,true,"R410A",new(),time,out _);Near(reading.payload["evap_coil_c"],1);Near(reading.payload["cond_coil_c"],40);Assert(reading.payload.Count<=64);});
 Test("PZEM energy contract is Wh and all per-phase values remain available",()=>{var p=PowerData.Parse("{\"tp\":1.2,\"e\":145230,\"u1\":231,\"i1\":2,\"pf1\":0.94}");Near(p.Values["e"]/1000,145.23);Near(p.Values["u1"],231);Near(p.Values["i1"],2);Near(p.Values["pf1"],.94);Assert(p.Values["u2"]==null);});Test("Partial circuit still calculates measurable saturation and superheat",()=>{var r=new Thermo().Calculate("R410A",new(){["LowPressure"]=4.4,["SuctionTemperature"]=18.4},null,new(),out _);Assert(r["evap_saturation_c"]!=null&&r["superheat_c"]>0&&r["cond_saturation_c"]==null&&!r.ContainsKey("cop"));});// Independent CoolProp 8.0.0 / Tillner-Roth & Yokozeki EOS: 5.42325 bar(a) -> -12.0492694 °C.

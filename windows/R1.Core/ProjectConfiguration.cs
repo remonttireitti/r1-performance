@@ -308,7 +308,7 @@ public static class EquipmentSides {
             "chiller"=>(Use(evap,"water"),Use(cond,"water")),
             "cold_room" or "freezer"=>(Use(evap,"air"),Use(cond,"air")),
             "air_conditioner"=>(Use(evap,"direct"),Use(cond,"water")),
-            _=>(Use(evap,"air"),Use(cond,"water"))
+            "custom" or _=>(Use(evap,"water"),Use(cond,"water"))
         };
     }
 }
