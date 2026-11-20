@@ -62,10 +62,16 @@ public sealed class Station : Notify, IDisposable {
     public string VacuumDeviationText=>FormatDeviation(Current?.payload.GetValueOrDefault("vacuum_mbar"),EffectiveTestBaseline?.Low?.Pressure,"mbar");
     public string LowCurrentText=>FormatPressure(Current?.payload.GetValueOrDefault("p_low_barg"),"bar(g)",3);
     public string LowStartText=>FormatPressure(ChannelStart("low"),"bar(g)",3);
-    public string LowDeviationText=>FormatDeviation(Current?.payload.GetValueOrDefault("p_low_barg"),ChannelStart("low"),"bar");
+    public string LowRawChangeText=>FormatChannelChange("low", raw:true);
+    public string LowCorrectedChangeText=>FormatChannelChange("low", raw:false);
+    public string LowRateText=>FormatChannelRate("low");
     public string HighCurrentText=>FormatPressure(Current?.payload.GetValueOrDefault("p_high_barg"),"bar(g)",3);
     public string HighStartText=>FormatPressure(ChannelStart("high"),"bar(g)",3);
-    public string HighDeviationText=>FormatDeviation(Current?.payload.GetValueOrDefault("p_high_barg"),ChannelStart("high"),"bar");
+    public string HighRawChangeText=>FormatChannelChange("high", raw:true);
+    public string HighCorrectedChangeText=>FormatChannelChange("high", raw:false);
+    public string HighRateText=>FormatChannelRate("high");
+    public string PressureTestDeltaTempText=>PressureTest.FormatDeltaTemp(CurrentPressureTest?.Channels.FirstOrDefault(c=>c.DeltaTempK!=null)?.DeltaTempK);
+    public string PressureTestToleranceText=>PressureTest.ToleranceLabel();
     public string TempSuctionLabel=>PressureTest.LabelFor("t_suction_c",SelectedProjectConfiguration?.TestSensorLabels);
     public string TempDischargeLabel=>PressureTest.LabelFor("t_discharge_c",SelectedProjectConfiguration?.TestSensorLabels);
     public string TempExpansionLabel=>PressureTest.LabelFor("t_expansion_out_c",SelectedProjectConfiguration?.TestSensorLabels);
@@ -1745,6 +1751,15 @@ public sealed class Station : Notify, IDisposable {
         var text=delta.ToString("0.###",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"));
         if(delta>0)text="+"+text;
         return text+" "+unit;
+    }
+    string FormatChannelChange(string channel,bool raw) {
+        var item=CurrentPressureTest?.Channels.FirstOrDefault(c=>c.Channel==channel);
+        var value=raw?item?.RawChangeBar:item?.CorrectedChangeBar;
+        return value is {} v ? PressureTest.FormatChange(v,"mbar") : "–";
+    }
+    string FormatChannelRate(string channel) {
+        var item=CurrentPressureTest?.Channels.FirstOrDefault(c=>c.Channel==channel);
+        return item?.RateBarPerHour is {} v ? PressureTest.FormatChange(v,"mbar/h") : "–";
     }
     static string FormatDuration(double? seconds) {
         if(seconds==null)return "–";

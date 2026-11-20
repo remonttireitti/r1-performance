@@ -50,15 +50,19 @@ class PressureTestTest {
             kind = PressureTest.Kind.Tightness,
             samples = listOf(
                 sample(start, pLow = 10.0, tSuction = 20.0),
-                sample(end, pLow = 9.9, tSuction = 20.0),
+                sample(end, pLow = 9.97, tSuction = 20.0),
             ),
             baseline = baseline(lowPressure = 10.0, temperature = 20.0, at = start),
             channels = PressureTest.Channels(low = true, high = false),
-            nowMs = end,
+            nowMs = end + 60_000,
         )
         assertEquals(PressureTest.Verdict.Pass, result.verdict)
         assertEquals("Tiivis", result.label)
-        assertTrue((result.channels[0].rateBarPerHour ?: 1.0) < PressureTest.MAX_DROP_BAR_PER_HOUR)
+        assertEquals(3600.0, result.durationSeconds)
+        assertTrue(-(result.channels[0].correctedChangeBar ?: 0.0) < PressureTest.MAX_DROP_BAR)
+        assertTrue(result.summary.contains(PressureTest.toleranceLabel()))
+        assertTrue(result.notes.any { it.startsWith("ΔT") })
+        assertEquals("−30,0 mbar (lasku)", PressureTest.formatChange(-0.03, "mbar"))
     }
 
     @Test
@@ -68,7 +72,7 @@ class PressureTestTest {
             kind = PressureTest.Kind.Tightness,
             samples = listOf(
                 sample(start, pLow = 10.0, pHigh = 20.0, tSuction = 20.0),
-                sample(end, pLow = 9.9, pHigh = 18.0, tSuction = 20.0),
+                sample(end, pLow = 9.97, pHigh = 18.0, tSuction = 20.0),
             ),
             baseline = baseline(lowPressure = 10.0, highPressure = 20.0, at = start),
             channels = PressureTest.Channels(low = true, high = true),
@@ -117,7 +121,8 @@ class PressureTestTest {
             nowMs = end,
         )
         assertEquals(result.summary, PressureTest.Verdict.Pass, result.verdict)
-        assertTrue(result.notes.any { it.contains("lämpötilakorjattu") })
+        assertTrue(result.notes.any { it.contains("ΔT") })
+        assertTrue(result.notes.any { it.contains("raaka muutos") && it.contains("lämpötilakorjattu muutos") })
     }
 
     @Test

@@ -31,7 +31,9 @@
         <TextBlock Text="{Binding LowCurrentText}" FontSize="24" FontWeight="SemiBold" Foreground="#E5EBEF" Margin="0,2,0,8"/>
         <WrapPanel>
           <StackPanel Margin="0,0,24,0"><TextBlock Text="Lähtöpiste" FontSize="10" Foreground="#8DA0AD"/><TextBlock Text="{Binding LowStartText}" Foreground="#E5EBEF"/></StackPanel>
-          <StackPanel><TextBlock Text="Poikkeama" FontSize="10" Foreground="#8DA0AD"/><TextBlock Text="{Binding LowDeviationText}" Foreground="#E5EBEF"/></StackPanel>
+          <StackPanel Margin="0,0,24,0"><TextBlock Text="Raaka muutos" FontSize="10" Foreground="#8DA0AD"/><TextBlock Text="{Binding LowRawChangeText}" Foreground="#E5EBEF"/></StackPanel>
+          <StackPanel Margin="0,0,24,0"><TextBlock Text="Lämpötilakorjattu muutos" FontSize="10" Foreground="#8DA0AD"/><TextBlock Text="{Binding LowCorrectedChangeText}" Foreground="#E5EBEF"/></StackPanel>
+          <StackPanel><TextBlock Text="Muutos" FontSize="10" Foreground="#8DA0AD"/><TextBlock Text="{Binding LowRateText}" Foreground="#E5EBEF"/></StackPanel>
         </WrapPanel>
       </StackPanel>
     </Border>
@@ -41,7 +43,9 @@
         <TextBlock Text="{Binding HighCurrentText}" FontSize="24" FontWeight="SemiBold" Foreground="#E5EBEF" Margin="0,2,0,8"/>
         <WrapPanel>
           <StackPanel Margin="0,0,24,0"><TextBlock Text="Lähtöpiste" FontSize="10" Foreground="#8DA0AD"/><TextBlock Text="{Binding HighStartText}" Foreground="#E5EBEF"/></StackPanel>
-          <StackPanel><TextBlock Text="Poikkeama" FontSize="10" Foreground="#8DA0AD"/><TextBlock Text="{Binding HighDeviationText}" Foreground="#E5EBEF"/></StackPanel>
+          <StackPanel Margin="0,0,24,0"><TextBlock Text="Raaka muutos" FontSize="10" Foreground="#8DA0AD"/><TextBlock Text="{Binding HighRawChangeText}" Foreground="#E5EBEF"/></StackPanel>
+          <StackPanel Margin="0,0,24,0"><TextBlock Text="Lämpötilakorjattu muutos" FontSize="10" Foreground="#8DA0AD"/><TextBlock Text="{Binding HighCorrectedChangeText}" Foreground="#E5EBEF"/></StackPanel>
+          <StackPanel><TextBlock Text="Muutos" FontSize="10" Foreground="#8DA0AD"/><TextBlock Text="{Binding HighRateText}" Foreground="#E5EBEF"/></StackPanel>
         </WrapPanel>
       </StackPanel>
     </Border>
@@ -61,7 +65,9 @@
     <Border Background="#191F25" BorderBrush="#48545D" BorderThickness="1" Padding="12" Margin="0,0,0,10">
       <StackPanel>
         <TextBlock Text="Koe" FontSize="10" Foreground="#8DA0AD"/>
-        <TextBlock Text="{Binding PressureTestDurationText}" FontSize="14" Foreground="#E5EBEF" Margin="0,2,0,8"/>
+        <TextBlock Text="{Binding PressureTestDurationText}" FontSize="14" Foreground="#E5EBEF" Margin="0,2,0,4"/>
+        <TextBlock Text="{Binding PressureTestDeltaTempText}" Foreground="#E5EBEF" Margin="0,0,0,2"/>
+        <TextBlock Text="{Binding PressureTestToleranceText}" Foreground="#E5EBEF" Margin="0,0,0,8"/>
         <TextBlock Text="{Binding PressureTestBaselineHint}" TextWrapping="Wrap" Foreground="#9BAAB6"/>
       </StackPanel>
     </Border>

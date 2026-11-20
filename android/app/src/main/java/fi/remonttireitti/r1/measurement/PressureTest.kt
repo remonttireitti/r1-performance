@@ -16,7 +16,21 @@ import kotlin.math.abs
 /** Tiiveys- ja tyhjiöintikokeen oma arvio, ei kylmäpiirin suorituslaskentaa. */
 object PressureTest {
     const val ATMOSPHERE_BAR = 1.01325
-    const val MAX_DROP_BAR_PER_HOUR = 0.5
+    /**
+     * Heltec WiFi LoRa 32 V4, firmware/pressure, env heltec_v4.
+     * ADC: ADS1015, 12-bittinen, I2C 0x48, PGA ±4,096 V.
+     * Tulosrekisteri on tasattu vasemmalle; 1 LSB pinnalla = 4,096 V / 2048 = 2 mV.
+     * Jako 10 kΩ / 20 kΩ (ADC näkee 2/3): anturijännitteen LSB = 2 mV / (2/3) = 3 mV.
+     * Carel SPKT00B6P0, 0…45 barg, ratiometrinen 10–90 % 5 V:n syötöstä.
+     * Suhteen LSB 5 V:llä = 3 mV / 5 V = 0,0006.
+     * Paineen LSB = 0,0006 / 0,80 × 45 bar = 0,03375 bar = 33,75 mbar.
+     * Nykyisessä firmwareessa matala- ja korkeapaine käyttävät samaa 45 bar aluetta.
+     */
+    const val ADC_LSB_BAR = 0.03375
+    /** Sallittu lämpötilakorjattu lasku anturin kohinan/erottelukyvyn mukaan. */
+    const val TOLERANCE_LSB = 2
+    /** 2 × 33,75 mbar = 67,5 mbar = 0,0675 bar. */
+    const val MAX_DROP_BAR = ADC_LSB_BAR * TOLERANCE_LSB
     const val MIN_DURATION_SECONDS = 300
     const val TARGET_VACUUM_MBAR = 1.0
     const val HOLD_SECONDS = 60
@@ -57,7 +71,11 @@ object PressureTest {
         val currentBarG: Double?,
         val startBarG: Double?,
         val deviationBar: Double?,
+        val rawChangeBar: Double?,
+        val correctedChangeBar: Double?,
         val rateBarPerHour: Double?,
+        val deltaTempK: Double?,
+        val maxDropBar: Double = MAX_DROP_BAR,
         val verdict: Verdict,
     )
     data class Result(
@@ -142,9 +160,10 @@ object PressureTest {
         samples: List<Sample>,
         baseline: Baseline?,
         channels: Channels,
-        nowMs: Long = samples.lastOrNull()?.tMillis ?: System.currentTimeMillis(),
+        nowMs: Long? = null,
     ): Result {
-        val duration = durationSeconds(baseline, nowMs)
+        val endMs = samples.lastOrNull()?.tMillis ?: (nowMs ?: System.currentTimeMillis())
+        val duration = durationSeconds(baseline, endMs)
         return if (kind == Kind.Vacuum) evaluateVacuum(samples, baseline, duration)
         else evaluateTightness(samples, baseline, channels, duration)
     }
@@ -166,9 +185,18 @@ object PressureTest {
         }
         val notes = mutableListOf<String>()
         val temps = series.mapNotNull { meanTemperature(it) }
-        if (temps.size >= 2 && abs(temps.last() - temps.first()) >= 1.0) {
-            notes += "Lämpötila muuttui ${format(temps.last() - temps.first())} K – pudotus on lämpötilakorjattu."
+        val deltaTempK = if (temps.size >= 2) temps.last() - temps.first() else null
+        notes += formatDeltaTemp(deltaTempK) + "."
+        for (item in results) {
+            if (item.rawChangeBar == null && item.correctedChangeBar == null) continue
+            val parts = buildList {
+                item.rawChangeBar?.let { add("raaka muutos ${formatChange(it, "mbar")}") }
+                item.correctedChangeBar?.let { add("lämpötilakorjattu muutos ${formatChange(it, "mbar")}") }
+                item.rateBarPerHour?.let { add(formatChange(it, "mbar/h")) }
+            }
+            notes += "${item.label}: ${parts.joinToString(", ")}."
         }
+        notes += "${toleranceLabel()}."
         if (duration != null && duration < MIN_DURATION_SECONDS) {
             notes += "Mittaus kesti vain ${format(duration, 0)} s, luotettava arvio vaatii vähintään $MIN_DURATION_SECONDS s."
         }
@@ -177,12 +205,12 @@ object PressureTest {
             results.isEmpty() || results.any { it.verdict == Verdict.Incomplete } -> Verdict.Incomplete
             else -> Verdict.Pass
         }
-        val rateText = results.mapNotNull { item ->
-            item.rateBarPerHour?.let { "${item.label} ${format(it * 1000, 1)} mbar/h" }
+        val changeText = results.mapNotNull { item ->
+            item.correctedChangeBar?.let { "${item.label} ${formatChange(it, "mbar")}" }
         }.joinToString(", ")
         val summary = when (verdict) {
-            Verdict.Pass -> "Tiiveyskoe hyväksyttävissä${if (rateText.isNotEmpty()) ": pudotus $rateText" else ""} (raja ${format(MAX_DROP_BAR_PER_HOUR * 1000, 0)} mbar/h)."
-            Verdict.Fail -> "Tiiveyskoe ei hyväksy: pudotus ylittää rajan ${format(MAX_DROP_BAR_PER_HOUR * 1000, 0)} mbar/h${if (rateText.isNotEmpty()) " ($rateText)" else ""}."
+            Verdict.Pass -> "Tiiveyskoe hyväksyttävissä${if (changeText.isNotEmpty()) ": lämpötilakorjattu muutos $changeText" else ""}. ${toleranceLabel()}."
+            Verdict.Fail -> "Tiiveyskoe ei hyväksy: lämpötilakorjattu muutos ${changeText.ifEmpty { "—" }} ylittää sallitun laskun. ${toleranceLabel()}."
             else -> if (duration == null) "Aloita tallennus, jotta tiiveyskoe voidaan arvioida."
             else "Tiiveyskoetta ei voitu vielä arvioida (${format(duration, 0)} s)."
         }
@@ -199,21 +227,23 @@ object PressureTest {
         val current = series.lastOrNull()?.let { if (channel == "low") it.pLowBarG else it.pHighBarG }
         val startBarG = start?.pressure ?: series.firstOrNull()?.let { if (channel == "low") it.pLowBarG else it.pHighBarG }
         val deviation = if (current != null && startBarG != null) current - startBarG else null
-        if (startBarG == null || current == null || duration == null || series.size < 2) {
-            return ChannelResult(channel, label, current, startBarG, deviation, null, Verdict.Incomplete)
-        }
         val temps = series.mapNotNull { meanTemperature(it) }
+        val deltaTempK = if (temps.size >= 2) temps.last() - temps.first() else null
+        if (startBarG == null || current == null || duration == null || series.size < 2) {
+            return ChannelResult(channel, label, current, startBarG, deviation, deviation, null, null, deltaTempK, MAX_DROP_BAR, Verdict.Incomplete)
+        }
         val startAbs = startBarG + ATMOSPHERE_BAR
         val endAbs = current + ATMOSPHERE_BAR
         val corrected = if (temps.size >= 2) endAbs * ((temps.first() + 273.15) / (temps.last() + 273.15)) else endAbs
+        val correctedChange = corrected - startAbs
         val hours = duration / 3600.0
-        val rate = if (hours > 0) (startAbs - corrected) / hours else 0.0
+        val rate = if (hours > 0) correctedChange / hours else 0.0
         val verdict = when {
             duration < MIN_DURATION_SECONDS -> Verdict.Incomplete
-            rate > MAX_DROP_BAR_PER_HOUR -> Verdict.Fail
+            -correctedChange > MAX_DROP_BAR -> Verdict.Fail
             else -> Verdict.Pass
         }
-        return ChannelResult(channel, label, current, startBarG, current - startBarG, rate, verdict)
+        return ChannelResult(channel, label, current, startBarG, current - startBarG, current - startBarG, correctedChange, rate, deltaTempK, MAX_DROP_BAR, verdict)
     }
 
     private fun evaluateVacuum(samples: List<Sample>, baseline: Baseline?, duration: Double?): Result {
@@ -377,4 +407,31 @@ object PressureTest {
 
     private fun format(value: Double, digits: Int = 2): String =
         String.format(java.util.Locale.US, "%.${digits}f", value).replace('.', ',')
+
+    fun formatSignedQuantity(value: Double, digits: Int, unit: String): String {
+        val abs = format(kotlin.math.abs(value), digits)
+        return when {
+            value > 0 -> "+$abs $unit"
+            value < 0 -> "−$abs $unit"
+            else -> "$abs $unit"
+        }
+    }
+
+    fun formatChange(valueBar: Double, unit: String, digits: Int = 1): String {
+        val quantity = formatSignedQuantity(valueBar * 1000, digits, unit)
+        val kind = when {
+            valueBar > 0 -> "nousu"
+            valueBar < 0 -> "lasku"
+            else -> null
+        }
+        return if (kind != null) "$quantity ($kind)" else quantity
+    }
+
+    fun formatDeltaTemp(deltaTempK: Double?): String {
+        if (deltaTempK == null || !deltaTempK.isFinite()) return "ΔT ei mitattu"
+        return "ΔT ${formatSignedQuantity(deltaTempK, 1, "K")}"
+    }
+
+    fun toleranceLabel(): String =
+        "Sallittu lasku ${format(MAX_DROP_BAR * 1000, 1)} mbar ($TOLERANCE_LSB LSB)"
 }

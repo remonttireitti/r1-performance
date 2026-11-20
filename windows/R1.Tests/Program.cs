@@ -2017,11 +2017,15 @@ Test("Tiiveyskoe: hidas pudotus on tiivis",()=>{
     var end=start+3600_000;
     var result=PressureTest.Evaluate(PressureTest.Kind.Tightness,[
         new PressureTest.Sample(start,PLowBarG:10,TSuctionC:20),
-        new PressureTest.Sample(end,PLowBarG:9.9,TSuctionC:20)
-    ],Baseline(start,10,20),new PressureTest.Channels(true,false),end);
+        new PressureTest.Sample(end,PLowBarG:9.97,TSuctionC:20)
+    ],Baseline(start,10,20),new PressureTest.Channels(true,false),end+60_000);
     Assert(result.Verdict==PressureTest.Verdict.Pass,result.Summary);
     Assert(result.Label=="Tiivis");
-    Assert(result.Channels[0].RateBarPerHour!.Value<PressureTest.MaxDropBarPerHour);
+    Assert(result.DurationSeconds==3600);
+    Assert(-(result.Channels[0].CorrectedChangeBar??0)<PressureTest.MaxDropBar);
+    Assert(result.Summary.Contains(PressureTest.ToleranceLabel()));
+    Assert(result.Notes.Any(n=>n.StartsWith("ΔT")));
+    Assert(PressureTest.FormatChange(-0.03,"mbar")=="−30,0 mbar (lasku)");
 });
 Test("Tiiveyskoe: nopea pudotus korkeapaineessa on ei tiivis",()=>{
     var start=DateTimeOffset.Parse("2026-11-20T10:00:00Z").ToUnixTimeMilliseconds();
@@ -2029,7 +2033,7 @@ Test("Tiiveyskoe: nopea pudotus korkeapaineessa on ei tiivis",()=>{
     using var json=JsonDocument.Parse("{\"low\":{\"pressure\":10,\"at\":\"2026-11-20T10:00:00.000Z\"},\"high\":{\"pressure\":20,\"at\":\"2026-11-20T10:00:00.000Z\"}}");
     var result=PressureTest.Evaluate(PressureTest.Kind.Tightness,[
         new PressureTest.Sample(start,PLowBarG:10,PHighBarG:20,TSuctionC:20),
-        new PressureTest.Sample(end,PLowBarG:9.9,PHighBarG:18,TSuctionC:20)
+        new PressureTest.Sample(end,PLowBarG:9.97,PHighBarG:18,TSuctionC:20)
     ],PressureTest.ParseBaseline(json.RootElement),new PressureTest.Channels(true,true),end);
     Assert(result.Verdict==PressureTest.Verdict.Fail,result.Summary);
     Assert(result.Label=="Ei tiivis");
@@ -2057,7 +2061,8 @@ Test("Tiiveyskoe: lämpötilan nousu korjataan",()=>{
         new PressureTest.Sample(end,PLowBarG:endBarG,TSuctionC:endTemp)
     ],Baseline(start,10,startTemp),new PressureTest.Channels(true,false),end);
     Assert(result.Verdict==PressureTest.Verdict.Pass,result.Summary);
-    Assert(result.Notes.Any(n=>n.Contains("lämpötilakorjattu")));
+    Assert(result.Notes.Any(n=>n.Contains("ΔT")));
+    Assert(result.Notes.Any(n=>n.Contains("raaka muutos") && n.Contains("lämpötilakorjattu muutos")));
 });
 Test("Tyhjiöinti: pidätys on pitää",()=>{
     var start=DateTimeOffset.Parse("2026-11-20T10:00:00Z").ToUnixTimeMilliseconds();

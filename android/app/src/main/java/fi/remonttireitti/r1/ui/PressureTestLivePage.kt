@@ -126,7 +126,9 @@ fun PressureTestLivePage(
                     title = "Matalapaine",
                     current = sensors.pLowBarG?.let { "${fiNumber(it, 3)} bar(g)" } ?: "Ei mitattu",
                     start = channel?.startBarG?.let { "${fiNumber(it, 3)} bar(g)" },
-                    deviation = channel?.deviationBar?.let { "${signed(it)} bar" },
+                    rawChange = channel?.rawChangeBar?.let { PressureTest.formatChange(it, "mbar") },
+                    correctedChange = channel?.correctedChangeBar?.let { PressureTest.formatChange(it, "mbar") },
+                    rate = channel?.rateBarPerHour?.let { PressureTest.formatChange(it, "mbar/h") },
                 )
             }
             if (channels.high) {
@@ -135,9 +137,14 @@ fun PressureTestLivePage(
                     title = "Korkeapaine",
                     current = sensors.pHighBarG?.let { "${fiNumber(it, 3)} bar(g)" } ?: "Ei mitattu",
                     start = channel?.startBarG?.let { "${fiNumber(it, 3)} bar(g)" },
-                    deviation = channel?.deviationBar?.let { "${signed(it)} bar" },
+                    rawChange = channel?.rawChangeBar?.let { PressureTest.formatChange(it, "mbar") },
+                    correctedChange = channel?.correctedChangeBar?.let { PressureTest.formatChange(it, "mbar") },
+                    rate = channel?.rateBarPerHour?.let { PressureTest.formatChange(it, "mbar/h") },
                 )
             }
+            val delta = result.channels.firstOrNull { it.deltaTempK != null }?.deltaTempK
+            Text(PressureTest.formatDeltaTemp(delta), style = MaterialTheme.typography.bodyMedium, color = R1Colors.Text)
+            Text(PressureTest.toleranceLabel(), style = MaterialTheme.typography.bodyMedium, color = R1Colors.Text)
         }
 
         PanelCard(title = "Lämpötilat (PT1000)") {
@@ -255,7 +262,10 @@ private fun PressureMetricCard(
     title: String,
     current: String,
     start: String?,
-    deviation: String?,
+    deviation: String? = null,
+    rawChange: String? = null,
+    correctedChange: String? = null,
+    rate: String? = null,
 ) {
     PanelCard(title = title) {
         Text(
@@ -272,9 +282,20 @@ private fun PressureMetricCard(
                 Text("Lähtöpiste", style = MaterialTheme.typography.labelSmall, color = R1Colors.TextMuted)
                 Text(start ?: "–", style = MaterialTheme.typography.bodyMedium, color = R1Colors.Text)
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Poikkeama", style = MaterialTheme.typography.labelSmall, color = R1Colors.TextMuted)
-                Text(deviation ?: "–", style = MaterialTheme.typography.bodyMedium, color = R1Colors.Text)
+            if (rawChange != null || correctedChange != null || rate != null) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Raaka muutos", style = MaterialTheme.typography.labelSmall, color = R1Colors.TextMuted)
+                    Text(rawChange ?: "–", style = MaterialTheme.typography.bodyMedium, color = R1Colors.Text)
+                    Text("Lämpötilakorjattu muutos", style = MaterialTheme.typography.labelSmall, color = R1Colors.TextMuted)
+                    Text(correctedChange ?: "–", style = MaterialTheme.typography.bodyMedium, color = R1Colors.Text)
+                    Text("Muutos", style = MaterialTheme.typography.labelSmall, color = R1Colors.TextMuted)
+                    Text(rate ?: "–", style = MaterialTheme.typography.bodyMedium, color = R1Colors.Text)
+                }
+            } else {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Poikkeama", style = MaterialTheme.typography.labelSmall, color = R1Colors.TextMuted)
+                    Text(deviation ?: "–", style = MaterialTheme.typography.bodyMedium, color = R1Colors.Text)
+                }
             }
         }
     }
