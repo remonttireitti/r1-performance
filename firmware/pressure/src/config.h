@@ -129,6 +129,8 @@
 // PT1000-moduuli, jossa referenssivastus on 4300 Ω (ei 430 Ω).
 #define RTD_NOMINAL_OHM 1000.0f
 #define RTD_REF_OHM 4300.0f
+// Kalibrointi Testo 115i -vertailuun (2026-11-20, samassa vedessä): +1,3 °C kaikille PT1000-kanaville.
+#define RTD_OFFSET_C 1.3f
 
 // Selvästi epäkelpo lukema (anturi irti tai SPI tyhjä) hylätään. 0 °C on kelvollinen.
 #define RTD_MIN_C -80.0f

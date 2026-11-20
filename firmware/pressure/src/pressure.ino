@@ -260,7 +260,7 @@ TempReading readRtd(Adafruit_MAX31865 &rtd) {
         return reading;
     }
     reading.ok = true;
-    reading.celsius = celsius;
+    reading.celsius = celsius + RTD_OFFSET_C;
     return reading;
 }
 
