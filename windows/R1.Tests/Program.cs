@@ -1999,6 +1999,124 @@ Test("Väliaineen korjausarvot ylittävät oletusarvot laskennassa",()=>{
     // cp 3,0 ja ρ 961,6: 0,40067 kg/s · 3,0 · 10 K = 12,02 kW
     Near(corrected.payload["evap_air_capacity_kw"]!.Value,12.0200,.001);
 });
+
+Test("Tiiveys- ja tyhjiöintikoe: lähtöpiste ja kanavat",()=>{
+    using var legacy=JsonDocument.Parse("{\"pressure\":10.2,\"temperature\":21,\"at\":\"2026-11-20T10:00:00.000Z\"}");
+    var parsed=PressureTest.ParseBaseline(legacy.RootElement);
+    Assert(parsed?.Low?.Pressure==10.2,"vanha lähtöpiste on matalapaine");
+    Assert(parsed?.Low?.At=="2026-11-20T10:00:00.000Z");
+    using var missing=JsonDocument.Parse("{\"id\":\"p\"}");
+    var channels=PressureTest.ParseChannels(missing.RootElement);
+    Assert(channels.Low && !channels.High,"puuttuva valinta on vain matalapaine");
+    using var bothOff=JsonDocument.Parse("{\"test_pressure_channels\":{\"low\":false,\"high\":false}}");
+    var fallback=PressureTest.ParseChannels(bothOff.RootElement);
+    Assert(fallback.Low && !fallback.High,"molemmat kiinni palaa matalapaineeseen");
+});
+Test("Tiiveyskoe: hidas pudotus on tiivis",()=>{
+    var start=DateTimeOffset.Parse("2026-11-20T10:00:00Z").ToUnixTimeMilliseconds();
+    var end=start+3600_000;
+    var result=PressureTest.Evaluate(PressureTest.Kind.Tightness,[
+        new PressureTest.Sample(start,PLowBarG:10,TSuctionC:20),
+        new PressureTest.Sample(end,PLowBarG:9.9,TSuctionC:20)
+    ],Baseline(start,10,20),new PressureTest.Channels(true,false),end);
+    Assert(result.Verdict==PressureTest.Verdict.Pass,result.Summary);
+    Assert(result.Label=="Tiivis");
+    Assert(result.Channels[0].RateBarPerHour!.Value<PressureTest.MaxDropBarPerHour);
+});
+Test("Tiiveyskoe: nopea pudotus korkeapaineessa on ei tiivis",()=>{
+    var start=DateTimeOffset.Parse("2026-11-20T10:00:00Z").ToUnixTimeMilliseconds();
+    var end=start+3600_000;
+    using var json=JsonDocument.Parse("{\"low\":{\"pressure\":10,\"at\":\"2026-11-20T10:00:00.000Z\"},\"high\":{\"pressure\":20,\"at\":\"2026-11-20T10:00:00.000Z\"}}");
+    var result=PressureTest.Evaluate(PressureTest.Kind.Tightness,[
+        new PressureTest.Sample(start,PLowBarG:10,PHighBarG:20,TSuctionC:20),
+        new PressureTest.Sample(end,PLowBarG:9.9,PHighBarG:18,TSuctionC:20)
+    ],PressureTest.ParseBaseline(json.RootElement),new PressureTest.Channels(true,true),end);
+    Assert(result.Verdict==PressureTest.Verdict.Fail,result.Summary);
+    Assert(result.Label=="Ei tiivis");
+    Assert(result.Channels.First(c=>c.Channel=="high").Verdict==PressureTest.Verdict.Fail);
+    Assert(result.Channels.First(c=>c.Channel=="low").Verdict==PressureTest.Verdict.Pass);
+});
+Test("Tiiveyskoe: liian lyhyt mittaus on kesken",()=>{
+    var start=DateTimeOffset.Parse("2026-11-20T10:00:00Z").ToUnixTimeMilliseconds();
+    var end=start+(PressureTest.MinDurationSeconds-10)*1000L;
+    using var json=JsonDocument.Parse("{\"pressure\":10,\"at\":\"2026-11-20T10:00:00.000Z\"}");
+    var result=PressureTest.Evaluate(PressureTest.Kind.Tightness,[
+        new PressureTest.Sample(start,PLowBarG:10,TLiquidC:21),
+        new PressureTest.Sample(end,PLowBarG:10,TLiquidC:21)
+    ],PressureTest.ParseBaseline(json.RootElement),new PressureTest.Channels(true,false),end);
+    Assert(result.Verdict==PressureTest.Verdict.Incomplete);
+    Assert(result.Label=="Ei vielä arvioitavissa");
+});
+Test("Tiiveyskoe: lämpötilan nousu korjataan",()=>{
+    var start=DateTimeOffset.Parse("2026-11-20T10:00:00Z").ToUnixTimeMilliseconds();
+    var end=start+3600_000;
+    var startTemp=20.0;var endTemp=30.0;
+    var endBarG=(10+PressureTest.AtmosphereBar)*((endTemp+273.15)/(startTemp+273.15))-PressureTest.AtmosphereBar;
+    var result=PressureTest.Evaluate(PressureTest.Kind.Tightness,[
+        new PressureTest.Sample(start,PLowBarG:10,TSuctionC:startTemp),
+        new PressureTest.Sample(end,PLowBarG:endBarG,TSuctionC:endTemp)
+    ],Baseline(start,10,startTemp),new PressureTest.Channels(true,false),end);
+    Assert(result.Verdict==PressureTest.Verdict.Pass,result.Summary);
+    Assert(result.Notes.Any(n=>n.Contains("lämpötilakorjattu")));
+});
+Test("Tyhjiöinti: pidätys on pitää",()=>{
+    var start=DateTimeOffset.Parse("2026-11-20T10:00:00Z").ToUnixTimeMilliseconds();
+    var samples=Enumerable.Range(0,19).Select(step=>new PressureTest.Sample(start+step*10_000,VacuumMbar:step<3?20:0.8,TSuctionC:22)).ToList();
+    using var json=JsonDocument.Parse("{\"at\":\"2026-11-20T10:00:00.000Z\",\"pressure\":20}");
+    var result=PressureTest.Evaluate(PressureTest.Kind.Vacuum,samples,PressureTest.ParseBaseline(json.RootElement),new PressureTest.Channels(true,false),start+180_000);
+    Assert(result.Verdict==PressureTest.Verdict.Pass,result.Summary);
+    Assert(result.Label=="Pitää");
+});
+Test("Tyhjiöinti: nousu tavoitetason jälkeen on vuoto",()=>{
+    var start=DateTimeOffset.Parse("2026-11-20T10:00:00Z").ToUnixTimeMilliseconds();
+    var samples=Enumerable.Range(0,19).Select(step=>{
+        var mbar=step<3?20.0:step<10?0.8:8.0;
+        return new PressureTest.Sample(start+step*10_000,VacuumMbar:mbar);
+    }).ToList();
+    using var json=JsonDocument.Parse("{\"at\":\"2026-11-20T10:00:00.000Z\"}");
+    var result=PressureTest.Evaluate(PressureTest.Kind.Vacuum,samples,PressureTest.ParseBaseline(json.RootElement),new PressureTest.Channels(true,false),start+180_000);
+    Assert(result.Verdict==PressureTest.Verdict.Fail,result.Summary);
+    Assert(result.Label=="Vuoto");
+});
+Test("Tyhjiöinti: korkea jäänöspaine on kosteus",()=>{
+    var start=DateTimeOffset.Parse("2026-11-20T10:00:00Z").ToUnixTimeMilliseconds();
+    var end=start+180_000;
+    using var json=JsonDocument.Parse("{\"at\":\"2026-11-20T10:00:00.000Z\"}");
+    var result=PressureTest.Evaluate(PressureTest.Kind.Vacuum,[
+        new PressureTest.Sample(start,VacuumMbar:120),
+        new PressureTest.Sample(end,VacuumMbar:80)
+    ],PressureTest.ParseBaseline(json.RootElement),new PressureTest.Channels(true,false),end);
+    Assert(result.Verdict==PressureTest.Verdict.Moisture);
+    Assert(result.Label=="Kosteus");
+});
+Test("Tyhjiöinti ilman mittaria on kesken",()=>{
+    var start=DateTimeOffset.Parse("2026-11-20T10:00:00Z").ToUnixTimeMilliseconds();
+    using var json=JsonDocument.Parse("{\"at\":\"2026-11-20T10:00:00.000Z\"}");
+    var result=PressureTest.Evaluate(PressureTest.Kind.Vacuum,[
+        new PressureTest.Sample(start,PLowBarG:3,TSuctionC:21)
+    ],PressureTest.ParseBaseline(json.RootElement),new PressureTest.Channels(true,false),start+1000);
+    Assert(result.Verdict==PressureTest.Verdict.Incomplete);
+    Assert(result.Summary.Contains("alipainemittari"));
+});
+Test("Projektin tiiveyskentät luetaan, puuttuva sarake ei kaada",()=>{
+    using var row=JsonDocument.Parse("{\"id\":\"p1\",\"name\":\"koe\",\"project_kind\":\"tightness\",\"test_pressure_channels\":{\"low\":false,\"high\":true},\"test_sensor_labels\":{\"t_suction_c\":\"Imevä putki\"},\"test_baseline\":{\"low\":{\"pressure\":8.5,\"at\":\"2026-11-20T10:00:00.000Z\"}}}");
+    var project=ProjectConfiguration.Parse(row.RootElement);
+    Assert(project.IsPressureTest);
+    Assert(project.TestKind==PressureTest.Kind.Tightness);
+    Assert(!project.TestChannels.Low && project.TestChannels.High);
+    Assert(project.TestSensorLabels["t_suction_c"]=="Imevä putki");
+    Assert(project.TestBaseline?.Low?.Pressure==8.5);
+    using var missing=JsonDocument.Parse("{\"id\":\"p2\",\"equipment_type\":\"ground_source_hp\"}");
+    var plain=ProjectConfiguration.Parse(missing.RootElement);
+    Assert(!plain.IsPressureTest);
+    Assert(plain.TestChannels.Low && !plain.TestChannels.High);
+    Assert(plain.TestBaseline==null);
+});
+static PressureTest.Baseline Baseline(long start,double pressure,double temperature) {
+    using var json=JsonDocument.Parse($"{{\"low\":{{\"pressure\":{pressure.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"temperature\":{temperature.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"at\":\"2026-11-20T10:00:00.000Z\"}},\"at\":\"2026-11-20T10:00:00.000Z\",\"temperature\":{temperature.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}");
+    return PressureTest.ParseBaseline(json.RootElement)!;
+}
+
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

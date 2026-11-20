@@ -55,7 +55,10 @@ import android.graphics.Color as AndroidColor
  * @param history mittauksen historia (vanhin ensin)
  */
 @Composable
-fun TrendCombinedChartCard(history: List<HistoryPoint>) {
+fun TrendCombinedChartCard(
+    history: List<HistoryPoint>,
+    allowedKeys: Set<String>? = null,
+) {
     PanelCard(title = TrendChartCopy.TITLE) {
         Text(
             TrendChartCopy.SUBTITLE_COMBINED,
@@ -65,7 +68,10 @@ fun TrendCombinedChartCard(history: List<HistoryPoint>) {
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        val series = remember(history) { TrendCombined.build(history) }
+        val series = remember(history, allowedKeys) {
+            val all = TrendCombined.build(history)
+            if (allowedKeys == null) all else all.filter { it.key in allowedKeys }
+        }
 
         if (series.isEmpty()) {
             EmptyCombinedChart(TrendChartCopy.EMPTY)

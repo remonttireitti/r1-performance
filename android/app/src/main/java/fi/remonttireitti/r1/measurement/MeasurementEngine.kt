@@ -755,6 +755,7 @@ class MeasurementEngine(
             electricalPowerFactor = state.electrical?.powerFactorL1,
             pLowBarG = sensors.pLowBarG,
             pHighBarG = sensors.pHighBarG,
+            vacuumBarG = sensors.vacuumBarG,
             tSuctionC = sensors.tSuctionC,
             tDischargeC = sensors.tDischargeC,
             tLiquidC = sensors.tLiquidC,

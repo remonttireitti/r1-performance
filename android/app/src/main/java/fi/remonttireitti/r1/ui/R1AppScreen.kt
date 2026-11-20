@@ -66,6 +66,7 @@ import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.PressureSource
 import fi.remonttireitti.r1.measurement.LogPhAvailability
+import fi.remonttireitti.r1.measurement.PressureTest
 import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.MeasurementPositions
 import fi.remonttireitti.r1.measurement.MeasurementPlan
@@ -147,6 +148,8 @@ fun R1AppScreen(
     onCheckUpdate: () -> Unit,
     onPressureSourceChange: (PressureSource) -> Unit,
     onZeroEspPressure: () -> Unit,
+    onAcknowledgeTestBaseline: () -> Unit = {},
+    onSetTestPressureChannels: (Boolean, Boolean) -> Unit = {},
 ) {
     // Sovellusta voi käyttää vain kirjautuneena: näytteet tallentuvat
     // bc-smartappiin ja laite liitetään yrityksen laitteeksi.
@@ -164,12 +167,17 @@ fun R1AppScreen(
     }
     var resultsPane by rememberSaveable { mutableStateOf(ResultsPane.Trend) }
 
+    val selectedProject = state.projects.firstOrNull { it.id == state.projectId }
+    val testKind = PressureTest.kindOf(selectedProject)
+
     // Log p-h -kaavio näytetään vasta, kun kaikki sen piirtämiseksi
     // tarvittavat mittaukset ovat olemassa. Osittainen kaavio olisi
-    // harhaanjohtava.
-    val logPhReady = LogPhAvailability.canDraw(state.effectiveSensors)
-    LaunchedEffect(logPhReady) {
-        if (!logPhReady && resultsPane == ResultsPane.LogPh) resultsPane = ResultsPane.Trend
+    // harhaanjohtava. Tiiveys- ja tyhjiöintikokeessa kaaviota ei näytetä.
+    val logPhReady = testKind == null && LogPhAvailability.canDraw(state.effectiveSensors)
+    LaunchedEffect(logPhReady, testKind) {
+        if ((!logPhReady && resultsPane == ResultsPane.LogPh) || testKind != null) {
+            resultsPane = ResultsPane.Trend
+        }
     }
 
     LaunchedEffect(showProjectPicker) {
@@ -217,12 +225,23 @@ fun R1AppScreen(
                             .weight(1f)
                             .verticalScroll(rememberScrollState()),
                     ) {
-                        LivePage(
-                            state = state,
-                            onOpenProject = { showProjectPicker = true },
-                            onOpenDevice = { openDeviceCard(it) },
-                            onManualSensorChange = onManualSensorChange,
-                        )
+                        if (testKind != null && selectedProject != null) {
+                            PressureTestLivePage(
+                                state = state,
+                                project = selectedProject,
+                                kind = testKind,
+                                onAcknowledgeBaseline = onAcknowledgeTestBaseline,
+                                onSetPressureChannels = onSetTestPressureChannels,
+                                onOpenProject = { showProjectPicker = true },
+                            )
+                        } else {
+                            LivePage(
+                                state = state,
+                                onOpenProject = { showProjectPicker = true },
+                                onOpenDevice = { openDeviceCard(it) },
+                                onManualSensorChange = onManualSensorChange,
+                            )
+                        }
                     }
                     RecordingActionBar(
                         recordingActive = state.recordingActive,
@@ -232,20 +251,28 @@ fun R1AppScreen(
                     )
                 }
                 AppTab.Results -> ScrollablePage {
-                    val panes = buildList {
-                        add(ResultsPane.Trend)
-                        add(ResultsPane.Assessment)
-                        if (logPhReady) add(ResultsPane.LogPh)
-                    }
-                    SegmentStrip(
-                        labels = panes.map { it.label },
-                        selected = panes.indexOf(resultsPane).coerceAtLeast(0),
-                        onSelect = { resultsPane = panes[it] },
-                    )
-                    when (resultsPane) {
-                        ResultsPane.Trend -> TrendCombinedChartCard(history = state.history)
-                        ResultsPane.Assessment -> DiagnosticsView(state = state)
-                        ResultsPane.LogPh -> LogPhPage(state = state)
+                    if (testKind != null && selectedProject != null) {
+                        PressureTestResultsPage(
+                            project = selectedProject,
+                            kind = testKind,
+                            history = state.history,
+                        )
+                    } else {
+                        val panes = buildList {
+                            add(ResultsPane.Trend)
+                            add(ResultsPane.Assessment)
+                            if (logPhReady) add(ResultsPane.LogPh)
+                        }
+                        SegmentStrip(
+                            labels = panes.map { it.label },
+                            selected = panes.indexOf(resultsPane).coerceAtLeast(0),
+                            onSelect = { resultsPane = panes[it] },
+                        )
+                        when (resultsPane) {
+                            ResultsPane.Trend -> TrendCombinedChartCard(history = state.history)
+                            ResultsPane.Assessment -> DiagnosticsView(state = state)
+                            ResultsPane.LogPh -> LogPhPage(state = state)
+                        }
                     }
                 }
                 AppTab.Devices -> ScrollablePage {

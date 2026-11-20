@@ -47,6 +47,8 @@ object R1PayloadMapper {
     ): Map<String, Double?> = buildMap {
         put("p_low_barg", sensors.pLowBarG)
         put("p_high_barg", sensors.pHighBarG)
+        // Alipaine ehdottomina millibaareina: verkko-UI lukee vacuum_mbar.
+        put("vacuum_mbar", sensors.vacuumBarG?.let { (it + 1.01325) * 1000.0 })
         put("t_suction_c", sensors.tSuctionC)
         put("t_discharge_c", sensors.tDischargeC)
         put("t_liquid_c", sensors.tLiquidC)

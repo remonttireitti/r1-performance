@@ -38,6 +38,7 @@ import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.MeasurementEngine
 import fi.remonttireitti.r1.measurement.MeasurementPlan
 import fi.remonttireitti.r1.measurement.PerformanceAnalysis
+import fi.remonttireitti.r1.measurement.PressureTest
 import fi.remonttireitti.r1.measurement.PressureRelay
 import fi.remonttireitti.r1.measurement.ProjectRequirements
 import fi.remonttireitti.r1.measurement.PressureSource
@@ -78,6 +79,8 @@ import fi.remonttireitti.r1.testo.TestoConnectionState
 import fi.remonttireitti.r1.testo.TestoLiveParser
 import fi.remonttireitti.r1.ui.theme.ThemeMode
 import fi.remonttireitti.r1.update.AppUpdateClient
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import fi.remonttireitti.r1.update.AppUpdateInfo
 import fi.remonttireitti.r1.update.AppVersion
 import fi.remonttireitti.r1.update.UpdateInfoSource
@@ -1095,6 +1098,74 @@ class MeasurementViewModel(
      * mittaus näkyy vain livenä, joten käyttäjä ehtii kytkeä ja tarkistaa
      * anturit ennen tallennuksen aloittamista.
      */
+
+    /** Tallentaa tiiveys- tai tyhjiöintikokeen lähtöpisteen pilveen. */
+    fun acknowledgeTestBaseline() {
+        val project = _state.value.projects.firstOrNull { it.id == _state.value.projectId } ?: return
+        val kind = PressureTest.kindOf(project) ?: return
+        val sensors = engine.state.value.sensors
+        val at = java.time.Instant.now().toString()
+        val temps = listOfNotNull(sensors.tSuctionC, sensors.tDischargeC, sensors.tExpansionOutC, sensors.tLiquidC)
+        val mean = if (temps.isEmpty()) null else temps.average()
+        val channels = PressureTest.channelsOf(project)
+        val vacuumMbar = PressureTest.vacuumMbarFromGauge(sensors.vacuumBarG)
+        val baseline = buildJsonObject {
+            put("at", at)
+            if (mean != null) put("temperature", mean)
+            if (kind == PressureTest.Kind.Vacuum || channels.low) {
+                put("low", buildJsonObject {
+                    val pressure = if (kind == PressureTest.Kind.Vacuum) vacuumMbar else sensors.pLowBarG
+                    if (pressure != null) put("pressure", pressure)
+                    if (mean != null) put("temperature", mean)
+                    put("at", at)
+                })
+            }
+            if (kind == PressureTest.Kind.Tightness && channels.high) {
+                put("high", buildJsonObject {
+                    if (sensors.pHighBarG != null) put("pressure", sensors.pHighBarG!!)
+                    if (mean != null) put("temperature", mean)
+                    put("at", at)
+                })
+            }
+        }
+        val next = project.copy(testBaseline = baseline)
+        _state.value = _state.value.copy(
+            projects = _state.value.projects.map { if (it.id == project.id) next else it },
+        )
+        viewModelScope.launch {
+            val token = deviceStore.accessToken() ?: return@launch
+            supabase.patchProjectJson(
+                token,
+                project.id,
+                buildJsonObject { put("test_baseline", baseline) }.toString(),
+            ).onFailure { error ->
+                _state.value = _state.value.copy(syncError = error.message)
+            }
+        }
+    }
+
+    /** Vaihtaa tiiveyskokeen painekanavat ja tallentaa ne projektiin. */
+    fun setTestPressureChannels(low: Boolean, high: Boolean) {
+        val project = _state.value.projects.firstOrNull { it.id == _state.value.projectId } ?: return
+        val channels = if (!low && !high) PressureTest.Channels(true, false) else PressureTest.Channels(low, high)
+        val json = buildJsonObject {
+            put("low", channels.low)
+            put("high", channels.high)
+        }
+        val next = project.copy(testPressureChannels = json)
+        _state.value = _state.value.copy(
+            projects = _state.value.projects.map { if (it.id == project.id) next else it },
+        )
+        viewModelScope.launch {
+            val token = deviceStore.accessToken() ?: return@launch
+            supabase.patchProjectJson(
+                token,
+                project.id,
+                buildJsonObject { put("test_pressure_channels", json) }.toString(),
+            )
+        }
+    }
+
     fun startRecording() {
         val projectId = _state.value.projectId
         if (projectId.isNullOrBlank()) {
@@ -2192,14 +2263,14 @@ class MeasurementViewModel(
             val now = System.currentTimeMillis()
             if (now - lastLiveAt >= LIVE_INTERVAL_MS) {
                 lastLiveAt = now
-                var live = supabase.ingest(token, deviceKey, listOf(reading), probeRoles, null, liveOnly = true)
+                var live = supabase.ingest(token, deviceKey, listOf(reading), probeRoles, projectId, liveOnly = true)
                 if (live.isFailure && recoverFromSendFailure(live.exceptionOrNull())) {
                     live = supabase.ingest(
                         deviceStore.accessToken() ?: token,
                         deviceStore.deviceKey() ?: deviceKey,
                         listOf(reading),
                         probeRoles,
-                        null,
+                        projectId,
                         liveOnly = true,
                     )
                 }

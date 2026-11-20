@@ -21,8 +21,8 @@ public sealed class Station : Notify, IDisposable {
         // siirry toiseen projektiin kesken tallennusjaksoa.
         if(recordingActive){Message="Lopeta tallennus ennen projektin vaihtamista.";Refresh();return;}
         if(!Set(ref chosenMeasurement,value))return;
-        if(value!=null){SelectedProjectConfiguration=null;measurementSelection.ProjectId=value.Id;ApplyStoredManuals();_ = LoadProjectConfiguration(value.Id);_ = RefreshRecordingState();}
-        else{SelectedProjectConfiguration=null;ApplyStoredManuals();RecordingActive=false;recordingSessionId=null;cloudSessionOpen=false;Refresh();}
+        if(value!=null){SelectedProjectConfiguration=null;ClearPressureTestDrafts();measurementSelection.ProjectId=value.Id;ApplyStoredManuals();_ = LoadProjectConfiguration(value.Id);_ = RefreshRecordingState();}
+        else{SelectedProjectConfiguration=null;ClearPressureTestDrafts();ApplyStoredManuals();RecordingActive=false;recordingSessionId=null;cloudSessionOpen=false;Refresh();}
     }}
     /// <summary>
     /// Voiiko mittausprojektiin vaihtaa.
@@ -39,6 +39,57 @@ public sealed class Station : Notify, IDisposable {
     public string ProjectSelectionHint=>OpenMeasurementStatus+(recordingActive?" · Tallennus on käynnissä: lopeta tallennus ennen projektin vaihtamista.":"");
     public ProjectConfiguration? SelectedProjectConfiguration {get;private set;}
     public bool HasProject=>ChosenMeasurement!=null;
+    public bool IsPressureTestProject=>SelectedProjectConfiguration?.IsPressureTest==true;
+    public bool ShowCircuitMeasurement=>!IsPressureTestProject;
+    public bool ShowPressureTestMeasurement=>IsPressureTestProject;
+    public bool ShowTightnessChannels=>SelectedProjectConfiguration?.TestKind==PressureTest.Kind.Tightness;
+    public bool ShowVacuumMetrics=>SelectedProjectConfiguration?.TestKind==PressureTest.Kind.Vacuum;
+    public bool ShowTightnessLow=>ShowTightnessChannels && TestChannelLow;
+    public bool ShowTightnessHigh=>ShowTightnessChannels && TestChannelHigh;
+    public string PressureTestTitle=>SelectedProjectConfiguration?.TestKind==PressureTest.Kind.Vacuum?"Tyhjiöinti":"Tiiveyskoe";
+    public string PressureTestHint=>ShowVacuumMetrics
+        ?"Arvio käyttää vain Teston alipainemittaria. ESP-paineantureita ei käytetä, koska ne mittaavat ylipainetta."
+        :"Valitse matala- ja/tai korkeapaine. Jokaisella kanavalla on oma lähtöpiste ja poikkeama.";
+    public string PressureTestDurationText=>"Kesto "+FormatDuration(CurrentPressureTest?.DurationSeconds);
+    public string AcknowledgeBaselineLabel=>EffectiveTestBaseline==null?"Kuittaa lähtöpiste":"Kuittaa lähtöpiste uudelleen";
+    public string PressureTestVerdictLabel=>CurrentPressureTest?.Label??"Ei vielä arvioitavissa";
+    public string PressureTestVerdictSummary=>CurrentPressureTest?.Summary??"";
+    public string PressureTestVerdictNotes=>CurrentPressureTest==null?"":string.Join("\n",CurrentPressureTest.Notes);
+    public string VacuumCurrentText=>FormatPressure(Current?.payload.GetValueOrDefault("vacuum_mbar"),"mbar");
+    public string VacuumStartText=>FormatPressure(EffectiveTestBaseline?.Low?.Pressure,"mbar");
+    public string VacuumDeviationText=>FormatDeviation(Current?.payload.GetValueOrDefault("vacuum_mbar"),EffectiveTestBaseline?.Low?.Pressure,"mbar");
+    public string LowCurrentText=>FormatPressure(Current?.payload.GetValueOrDefault("p_low_barg"),"bar(g)",3);
+    public string LowStartText=>FormatPressure(ChannelStart("low"),"bar(g)",3);
+    public string LowDeviationText=>FormatDeviation(Current?.payload.GetValueOrDefault("p_low_barg"),ChannelStart("low"),"bar");
+    public string HighCurrentText=>FormatPressure(Current?.payload.GetValueOrDefault("p_high_barg"),"bar(g)",3);
+    public string HighStartText=>FormatPressure(ChannelStart("high"),"bar(g)",3);
+    public string HighDeviationText=>FormatDeviation(Current?.payload.GetValueOrDefault("p_high_barg"),ChannelStart("high"),"bar");
+    public string TempSuctionLabel=>PressureTest.LabelFor("t_suction_c",SelectedProjectConfiguration?.TestSensorLabels);
+    public string TempDischargeLabel=>PressureTest.LabelFor("t_discharge_c",SelectedProjectConfiguration?.TestSensorLabels);
+    public string TempExpansionLabel=>PressureTest.LabelFor("t_expansion_out_c",SelectedProjectConfiguration?.TestSensorLabels);
+    public string TempLiquidLabel=>PressureTest.LabelFor("t_liquid_c",SelectedProjectConfiguration?.TestSensorLabels);
+    public string TempSuctionText=>FormatPressure(Current?.payload.GetValueOrDefault("t_suction_c"),"°C",1);
+    public string TempDischargeText=>FormatPressure(Current?.payload.GetValueOrDefault("t_discharge_c"),"°C",1);
+    public string TempExpansionText=>FormatPressure(Current?.payload.GetValueOrDefault("t_expansion_out_c"),"°C",1);
+    public string TempLiquidText=>FormatPressure(Current?.payload.GetValueOrDefault("t_liquid_c"),"°C",1);
+    public IReadOnlyList<PressureTestTrendSeries> PressureTestTrend=>pressureTestTrend.ToArray();
+    private PressureTest.Channels EffectiveTestChannels=>channelDraft ?? SelectedProjectConfiguration?.TestChannels ?? new(true,false);
+    private PressureTest.Baseline? EffectiveTestBaseline=>baselineDraft ?? SelectedProjectConfiguration?.TestBaseline;
+    private PressureTest.Result? CurrentPressureTest {
+        get {
+            var kind=SelectedProjectConfiguration?.TestKind;
+            if(kind==null)return null;
+            return PressureTest.Evaluate(kind.Value,pressureTestSamples,EffectiveTestBaseline,EffectiveTestChannels,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        }
+    }
+    public bool TestChannelLow {
+        get=>EffectiveTestChannels.Low;
+        set { if(value!=TestChannelLow)_ = SetTestPressureChannels(value,TestChannelHigh); }
+    }
+    public bool TestChannelHigh {
+        get=>EffectiveTestChannels.High;
+        set { if(value!=TestChannelHigh)_ = SetTestPressureChannels(TestChannelLow,value); }
+    }
     private bool ProjectReady=>!HasProject || SelectedProjectConfiguration?.Id==ChosenMeasurement?.Id;
     public bool NoProject=>!HasProject;
     public string EffectiveFluid=>HasProject?SelectedProjectConfiguration?.Fluid??"":Fluid;
@@ -403,6 +454,11 @@ public sealed class Station : Notify, IDisposable {
     private Reading? analysisReading;public Reading? DisplayReading=>analysisReading??Current;private readonly AssessmentEngine assessmentEngine=new();
     /// <summary>Käynnissä olon näytteet diagnoosin vakautumista varten.</summary>
     private readonly List<DiagnosisSettle.Point> settlePoints=new();
+    private readonly List<PressureTest.Sample> pressureTestSamples=new();
+    private readonly List<PressureTestTrendSeries> pressureTestTrend=new();
+    private PressureTest.Channels? channelDraft;
+    private PressureTest.Baseline? baselineDraft;
+
     private bool settleSeen,settleWasRunning,settleRequireRun;
     private DateTimeOffset? settleRunStarted;
     private DiagnosisSettle.Verdict settle;
@@ -427,6 +483,7 @@ public sealed class Station : Notify, IDisposable {
     /// jossa korkeapainetta ei mitata.
     /// </summary>
     private bool IsRoleRelevant(string role) {
+        if(IsPressureTestProject && role is "HighPressure" or "VacuumPressure")return true;
         if(!(SelectedProjectConfiguration?.IsRelevantRole(role)??true))return false;
         if(role=="HighPressure"&&!(ChosenMeasurementProfile?.HighPressure??true))return false;
         var evap=SelectedProjectConfiguration?.EvapSide;
@@ -1074,7 +1131,9 @@ public sealed class Station : Notify, IDisposable {
         var meterFactor=SelectedProjectConfiguration?.ElectricalMeterFactor??1;
         foreach(var r in Rows){r.Link.Expire(now);r.Refresh();}
         var measured=Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)).Concat(EspPressureInputs(now)).ToArray();
-        Current=engine.Build(HardwareId,measured,ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor);analysisReading=Current;
+        Current=engine.Build(HardwareId,measured,ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor);
+        AttachVacuumPayload(Current,measured);
+        analysisReading=Current;
         var manual=ActiveManualInputs.ToArray();var manualCalculated=ActiveManualCalculated.ToArray();
         // Käsinarvot koskevat vain analyysiä. Lähetettava näyte (Current) pidetään
         // puhtaana, jotta käsinarvo ei päätyisi anturimittauksena pilveen.
@@ -1090,6 +1149,7 @@ public sealed class Station : Notify, IDisposable {
         ObserveSettle(now);
         if(HasProject&&string.IsNullOrEmpty(EffectiveElectricalMeter))Measurement.HideElectricalCard(Current.payload);
         else Current.payload["_status_electrical_enabled"]=ElectricalEnabled?1:0;
+        RecordPressureTestSample(now,Current);
         Hint=partial;Refresh();
         if(RecordingActive&&LiveMeasurementPolicy.CanCapture(suspended,diagnostics,HasFreshSource && ProjectReady) && sampleCadence.IsDue(sampleClock.Elapsed)) {
             try {
@@ -1125,7 +1185,7 @@ public sealed class Station : Notify, IDisposable {
         var reading=Current;if(reading==null)return;
         lastLiveUpload=now;lastUpload=now;sending=true;
         try {
-            await IngestAsync(new List<Reading>{reading},null,null,true);
+            await IngestAsync(new List<Reading>{reading},ChosenMeasurement?.Id,null,true);
             lastSuccessfulUpload=DateTimeOffset.UtcNow;
             CloudStatus="Live-lähetys toimii";CloudDetail="Lukema lähetetään pilveen, mutta sitä ei tallenneta projektiin. Aloita tallennus, jotta historia syntyy.";
         } catch(Exception e){CloudStatus="Live-lähetys epäonnistui";CloudDetail=e.Message;}
@@ -1383,7 +1443,7 @@ public sealed class Station : Notify, IDisposable {
             if(current!=null&&current.CompressorModelId==configuration.CompressorModelId) {
                 var compressor=current.Compressor;compressor.Refrigerant=configuration.Fluid;configuration.Compressor=compressor;
             } else await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;ApplyStoredManuals();lastProjectSync=DateTimeOffset.UtcNow;projectError="";SyncSlotRows();Refresh();
+            SelectedProjectConfiguration=configuration;channelDraft=null;baselineDraft=null;ApplyStoredManuals();lastProjectSync=DateTimeOffset.UtcNow;projectError="";SyncSlotRows();Refresh();
         } catch(Exception e) {
             // Verkkohäiriö ei pysäytä mittausta: vanhat asetukset pysyvät voimassa.
             projectError=e.Message;
@@ -1541,7 +1601,7 @@ public sealed class Station : Notify, IDisposable {
             if(!HasUser||ChosenMeasurement?.Id!=id)return;
             var configuration=ProjectConfiguration.Parse(rows[0]);
             await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;ApplyStoredManuals();ApplyMeterDraft(configuration);sampleCadence.Reset();SyncSlotRows();Refresh();
+            SelectedProjectConfiguration=configuration;channelDraft=null;baselineDraft=null;ApplyStoredManuals();ApplyMeterDraft(configuration);sampleCadence.Reset();SyncSlotRows();Refresh();
         }catch(Exception e){OpenMeasurementStatus="Projektin asetuksia ei voitu lukea: "+e.Message;Message=OpenMeasurementStatus;Refresh();}
     }
 
@@ -1626,6 +1686,126 @@ public sealed class Station : Notify, IDisposable {
         foreach(var x in new[]{c.MassFlowCoefficients,c.PowerCoefficients,c.CapacityCoefficients})if(x!=null && (x.Length!=10 || x.Any(v=>!double.IsFinite(v))))throw new FormatException("EN12900-sarjassa on oltava 10 äärellistä kerrointa.");
         Settings.Compressor=c;Settings.Fluid=c.Refrigerant;Save();Refresh();Message="Kompressorin tiedot tuotiin. Tarkista valmistajan mittausalue ja yksiköt.";
     }
+
+    void ClearPressureTestDrafts() {
+        channelDraft=null;baselineDraft=null;pressureTestSamples.Clear();pressureTestTrend.Clear();
+    }
+    void AttachVacuumPayload(Reading? reading,IEnumerable<Input> measured) {
+        if(reading==null)return;
+        var vacuum=measured.LastOrDefault(i=>i.Role=="VacuumPressure" && i.Channel.Value is {} value && double.IsFinite(value))?.Channel.Value;
+        var mbar=PressureTest.VacuumMbarFromGauge(vacuum);
+        if(mbar!=null)reading.payload["vacuum_mbar"]=mbar;
+    }
+    void RecordPressureTestSample(DateTimeOffset now,Reading? reading) {
+        if(!IsPressureTestProject || reading==null)return;
+        var sample=PressureTest.FromPayload(now.ToUnixTimeMilliseconds(),reading.payload);
+        var last=pressureTestSamples.LastOrDefault();
+        if(last!=null && last.PLowBarG==sample.PLowBarG && last.PHighBarG==sample.PHighBarG && last.VacuumMbar==sample.VacuumMbar && last.TSuctionC==sample.TSuctionC && last.TDischargeC==sample.TDischargeC && last.TExpansionOutC==sample.TExpansionOutC && last.TLiquidC==sample.TLiquidC)return;
+        pressureTestSamples.Add(sample);
+        var keep=now.ToUnixTimeMilliseconds()-TimeSpan.FromMinutes(45).TotalMilliseconds;
+        pressureTestSamples.RemoveAll(s=>s.TMillis<keep);
+        RebuildPressureTestTrend();
+    }
+    void RebuildPressureTestTrend() {
+        pressureTestTrend.Clear();
+        var kind=SelectedProjectConfiguration?.TestKind;
+        if(kind==null)return;
+        var channels=EffectiveTestChannels;
+        void Add(string key,string label,string unit,Func<PressureTest.Sample,double?> read) {
+            var points=pressureTestSamples.Select(s=>read(s) is {} v && double.IsFinite(v) ? new PressureTestTrendPoint(s.TMillis,v) : null).OfType<PressureTestTrendPoint>().ToList();
+            if(points.Count>0)pressureTestTrend.Add(new(key,label,unit,points));
+        }
+        if(kind==PressureTest.Kind.Vacuum)Add("vacuum_mbar","Alipaine (Testo)","mbar",s=>s.VacuumMbar);
+        else {
+            if(channels.Low)Add("p_low_barg","Matalapaine","bar(g)",s=>s.PLowBarG);
+            if(channels.High)Add("p_high_barg","Korkeapaine","bar(g)",s=>s.PHighBarG);
+        }
+        var labels=SelectedProjectConfiguration?.TestSensorLabels;
+        Add("t_suction_c",PressureTest.LabelFor("t_suction_c",labels),"°C",s=>s.TSuctionC);
+        Add("t_discharge_c",PressureTest.LabelFor("t_discharge_c",labels),"°C",s=>s.TDischargeC);
+        Add("t_expansion_out_c",PressureTest.LabelFor("t_expansion_out_c",labels),"°C",s=>s.TExpansionOutC);
+        Add("t_liquid_c",PressureTest.LabelFor("t_liquid_c",labels),"°C",s=>s.TLiquidC);
+    }
+    double? ChannelStart(string channel) {
+        var baseline=EffectiveTestBaseline;
+        var start=channel=="low"?baseline?.Low?.Pressure:baseline?.High?.Pressure;
+        return start;
+    }
+    static string FormatPressure(double? value,string unit,int digits=2) {
+        if(value==null || !double.IsFinite(value.Value))return "Ei mitattu";
+        return value.Value.ToString("0."+new string('#',Math.Max(digits,0)),System.Globalization.CultureInfo.GetCultureInfo("fi-FI"))+" "+unit;
+    }
+    static string FormatDeviation(double? current,double? start,string unit) {
+        if(current==null || start==null || !double.IsFinite(current.Value) || !double.IsFinite(start.Value))return "–";
+        var delta=current.Value-start.Value;
+        var text=delta.ToString("0.###",System.Globalization.CultureInfo.GetCultureInfo("fi-FI"));
+        if(delta>0)text="+"+text;
+        return text+" "+unit;
+    }
+    static string FormatDuration(double? seconds) {
+        if(seconds==null)return "–";
+        var total=(int)Math.Max(seconds.Value,0);
+        var hours=total/3600;var minutes=(total%3600)/60;var secs=total%60;
+        return hours>0 ? $"{hours} h {minutes} min {secs} s" : $"{minutes} min {secs} s";
+    }
+    /// <summary>Tallentaa tiiveys- tai tyhjiöintikokeen lähtöpisteen projektiin.</summary>
+    public async Task AcknowledgeTestBaseline() {
+        var project=ChosenMeasurement;
+        var kind=SelectedProjectConfiguration?.TestKind;
+        if(project==null || kind==null){Message="Valitse tiiveys- tai tyhjiöintiprojekti ennen lähtöpisteen kuittausta.";Refresh();return;}
+        var now=DateTimeOffset.UtcNow;
+        var at=now.ToString("O");
+        var payload=Current?.payload;
+        var temps=new double?[]{payload?.GetValueOrDefault("t_suction_c"),payload?.GetValueOrDefault("t_discharge_c"),payload?.GetValueOrDefault("t_expansion_out_c"),payload?.GetValueOrDefault("t_liquid_c")}.Where(v=>v is double n && double.IsFinite(n)).Select(v=>v!.Value).ToList();
+        double? mean=temps.Count==0?null:temps.Average();
+        var channels=EffectiveTestChannels;
+        var body=new Dictionary<string,object?>();
+        var baseline=new Dictionary<string,object?>{["at"]=at};
+        if(mean!=null)baseline["temperature"]=mean;
+        if(kind==PressureTest.Kind.Vacuum || channels.Low) {
+            var pressure=kind==PressureTest.Kind.Vacuum ? payload?.GetValueOrDefault("vacuum_mbar") : payload?.GetValueOrDefault("p_low_barg");
+            var low=new Dictionary<string,object?>{["at"]=at};
+            if(pressure!=null)low["pressure"]=pressure;
+            if(mean!=null)low["temperature"]=mean;
+            baseline["low"]=low;
+        }
+        if(kind==PressureTest.Kind.Tightness && channels.High) {
+            var high=new Dictionary<string,object?>{["at"]=at};
+            if(payload?.GetValueOrDefault("p_high_barg") is {} highP)high["pressure"]=highP;
+            if(mean!=null)high["temperature"]=mean;
+            baseline["high"]=high;
+        }
+        body["test_baseline"]=baseline;
+        baselineDraft=PressureTest.ParseBaseline(JsonSerializer.SerializeToElement(baseline));
+        Refresh();
+        try {
+            var token=await AccessToken();
+            await cloud.Request(HttpMethod.Patch,"/rest/v1/r1_projects?id=eq."+Uri.EscapeDataString(project.Id),body,token,ct:life.Token);
+            Message="Lähtöpiste kuitattu.";
+            await LoadProjectConfiguration(project.Id);
+        } catch(Exception e) {
+            Message="Lähtöpisteen tallennus epäonnistui: "+e.Message;
+            Refresh();
+        }
+    }
+    /// <summary>Tallentaa tiiveyskokeen painekanavat projektiin.</summary>
+    public async Task SetTestPressureChannels(bool low,bool high) {
+        var project=ChosenMeasurement;
+        if(project==null || SelectedProjectConfiguration?.TestKind!=PressureTest.Kind.Tightness)return;
+        var channels=!low && !high ? new PressureTest.Channels(true,false) : new PressureTest.Channels(low,high);
+        channelDraft=channels;
+        RebuildPressureTestTrend();
+        Refresh();
+        try {
+            var token=await AccessToken();
+            await cloud.Request(HttpMethod.Patch,"/rest/v1/r1_projects?id=eq."+Uri.EscapeDataString(project.Id),new Dictionary<string,object>{["test_pressure_channels"]=new Dictionary<string,bool>{["low"]=channels.Low,["high"]=channels.High}},token,ct:life.Token);
+            await LoadProjectConfiguration(project.Id);
+        } catch(Exception e) {
+            Message="Painekanavien tallennus epäonnistui: "+e.Message;
+            Refresh();
+        }
+    }
+
     public void Dispose() {life.Cancel();timer.Stop();scan?.Cancel();shellyScan?.Cancel();udp?.Dispose();testo.Dispose();shellyClient.Dispose();cloud.Dispose();updateClient.Dispose();life.Dispose();}
 }
 /// <summary>Anturikanava valikossa: tunnus ja näyttönimi.</summary>
