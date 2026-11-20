@@ -4,7 +4,21 @@ namespace R1.Core;
 /// <summary>Tiiveys- ja tyhjiöintikokeen oma arvio, ei kylmäpiirin suorituslaskentaa.</summary>
 public static class PressureTest {
     public const double AtmosphereBar=1.01325;
-    public const double MaxDropBarPerHour=0.5;
+    /// <summary>
+    /// Heltec WiFi LoRa 32 V4, firmware/pressure, env heltec_v4.
+    /// ADC: ADS1015, 12-bittinen, I2C 0x48, PGA ±4,096 V.
+    /// Tulosrekisteri on tasattu vasemmalle; 1 LSB pinnalla = 4,096 V / 2048 = 2 mV.
+    /// Jako 10 kΩ / 20 kΩ (ADC näkee 2/3): anturijännitteen LSB = 2 mV / (2/3) = 3 mV.
+    /// Carel SPKT00B6P0, 0…45 barg, ratiometrinen 10–90 % 5 V:n syötöstä.
+    /// Suhteen LSB 5 V:llä = 3 mV / 5 V = 0,0006.
+    /// Paineen LSB = 0,0006 / 0,80 × 45 bar = 0,03375 bar = 33,75 mbar.
+    /// Nykyisessä firmwareessa matala- ja korkeapaine käyttävät samaa 45 bar aluetta.
+    /// </summary>
+    public const double AdcLsbBar=0.03375;
+    /// <summary>Sallittu lämpötilakorjattu lasku anturin kohinan/erottelukyvyn mukaan.</summary>
+    public const int ToleranceLsb=2;
+    /// <summary>2 × 33,75 mbar = 67,5 mbar = 0,0675 bar.</summary>
+    public const double MaxDropBar=AdcLsbBar*ToleranceLsb;
     public const int MinDurationSeconds=300;
     public const double TargetVacuumMbar=1.0;
     public const int HoldSeconds=60;
@@ -16,7 +30,7 @@ public static class PressureTest {
     public sealed record ChannelBaseline(double? Pressure,double? Temperature,string? At);
     public sealed record Baseline(ChannelBaseline? Low,ChannelBaseline? High,string? At,double? Temperature);
     public sealed record Sample(long TMillis,double? PLowBarG=null,double? PHighBarG=null,double? VacuumMbar=null,double? TSuctionC=null,double? TDischargeC=null,double? TExpansionOutC=null,double? TLiquidC=null);
-    public sealed record ChannelResult(string Channel,string Label,double? CurrentBarG,double? StartBarG,double? DeviationBar,double? RateBarPerHour,Verdict Verdict);
+    public sealed record ChannelResult(string Channel,string Label,double? CurrentBarG,double? StartBarG,double? DeviationBar,double? RawChangeBar,double? CorrectedChangeBar,double? RateBarPerHour,double? DeltaTempK,double MaxDropBar,Verdict Verdict);
     public sealed record Result(Verdict Verdict,string Label,string Summary,IReadOnlyList<string> Notes,double? DurationSeconds,IReadOnlyList<ChannelResult> Channels);
     public static Kind? KindOf(string? projectKind)=>projectKind=="tightness"?Kind.Tightness:projectKind=="vacuum"?Kind.Vacuum:(Kind?)null;
     public static bool IsTestKind(string? projectKind)=>KindOf(projectKind)!=null;
@@ -108,7 +122,7 @@ public static class PressureTest {
         ? verdict switch { Verdict.Pass=>"Pitää",Verdict.Fail=>"Vuoto",Verdict.Moisture=>"Kosteus",_=>"Ei vielä arvioitavissa" }
         : verdict switch { Verdict.Pass=>"Tiivis",Verdict.Fail=>"Ei tiivis",_=>"Ei vielä arvioitavissa" };
     public static Result Evaluate(Kind kind,IReadOnlyList<Sample> samples,Baseline? baseline,Channels channels,long? nowMs=null) {
-        var end=nowMs ?? samples.LastOrDefault()?.TMillis ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var end=samples.Count>0 ? samples[^1].TMillis : (nowMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         var duration=DurationSeconds(baseline,end);
         return kind==Kind.Vacuum ? EvaluateVacuum(samples,baseline,duration) : EvaluateTightness(samples,baseline,channels,duration);
     }
@@ -135,17 +149,26 @@ public static class PressureTest {
         var results=selected.Select(channel=>EvaluateChannel(channel,series,channel=="low"?baseline?.Low:baseline?.High,duration)).ToList();
         var notes=new List<string>();
         var temps=series.Select(MeanTemperature).OfType<double>().ToList();
-        if(temps.Count>=2 && Math.Abs(temps[^1]-temps[0])>=1.0)
-            notes.Add($"Lämpötila muuttui {Format(temps[^1]-temps[0])} K – pudotus on lämpötilakorjattu.");
+        double? deltaTempK=temps.Count>=2 ? temps[^1]-temps[0] : null;
+        notes.Add(FormatDeltaTemp(deltaTempK)+".");
+        foreach(var item in results) {
+            if(item.RawChangeBar==null && item.CorrectedChangeBar==null)continue;
+            var parts=new List<string>();
+            if(item.RawChangeBar is {} raw)parts.Add("raaka muutos "+FormatChange(raw,"mbar"));
+            if(item.CorrectedChangeBar is {} corr)parts.Add("lämpötilakorjattu muutos "+FormatChange(corr,"mbar"));
+            if(item.RateBarPerHour is {} rate)parts.Add(FormatChange(rate,"mbar/h"));
+            notes.Add($"{item.Label}: {string.Join(", ",parts)}.");
+        }
+        notes.Add(ToleranceLabel()+".");
         if(duration!=null && duration<MinDurationSeconds)
             notes.Add($"Mittaus kesti vain {Format(duration,0)} s, luotettava arvio vaatii vähintään {MinDurationSeconds} s.");
         var verdict=results.Any(r=>r.Verdict==Verdict.Fail) ? Verdict.Fail
             : results.Count==0 || results.Any(r=>r.Verdict==Verdict.Incomplete) ? Verdict.Incomplete
             : Verdict.Pass;
-        var rateText=string.Join(", ",results.Where(r=>r.RateBarPerHour!=null).Select(r=>$"{r.Label} {Format(r.RateBarPerHour*1000,1)} mbar/h"));
+        var changeText=string.Join(", ",results.Where(r=>r.CorrectedChangeBar!=null).Select(r=>$"{r.Label} {FormatChange(r.CorrectedChangeBar!.Value,"mbar")}"));
         var summary=verdict switch {
-            Verdict.Pass=>"Tiiveyskoe hyväksyttävissä"+(rateText.Length>0?": pudotus "+rateText:"")+ $" (raja {Format(MaxDropBarPerHour*1000,0)} mbar/h).",
-            Verdict.Fail=>$"Tiiveyskoe ei hyväksy: pudotus ylittää rajan {Format(MaxDropBarPerHour*1000,0)} mbar/h"+(rateText.Length>0?" ("+rateText+")":"")+".",
+            Verdict.Pass=>"Tiiveyskoe hyväksyttävissä"+(changeText.Length>0?": lämpötilakorjattu muutos "+changeText:"")+". "+ToleranceLabel()+".",
+            Verdict.Fail=>$"Tiiveyskoe ei hyväksy: lämpötilakorjattu muutos {(changeText.Length>0?changeText:"—")} ylittää sallitun laskun. "+ToleranceLabel()+".",
             _=>duration==null ? "Aloita tallennus, jotta tiiveyskoe voidaan arvioida." : $"Tiiveyskoetta ei voitu vielä arvioida ({Format(duration,0)} s)."
         };
         return new(verdict,VerdictLabel(Kind.Tightness,verdict),summary,notes,duration,results);
@@ -155,16 +178,18 @@ public static class PressureTest {
         double? current=series.Count==0 ? null : channel=="low" ? series[^1].PLowBarG : series[^1].PHighBarG;
         double? startBarG=start?.Pressure ?? (series.Count==0 ? null : channel=="low" ? series[0].PLowBarG : series[0].PHighBarG);
         var deviation=current!=null && startBarG!=null ? current-startBarG : null;
-        if(startBarG==null || current==null || duration==null || series.Count<2)
-            return new(channel,label,current,startBarG,deviation,null,Verdict.Incomplete);
         var temps=series.Select(MeanTemperature).OfType<double>().ToList();
+        double? deltaTempK=temps.Count>=2 ? temps[^1]-temps[0] : null;
+        if(startBarG==null || current==null || duration==null || series.Count<2)
+            return new(channel,label,current,startBarG,deviation,deviation,null,null,deltaTempK,MaxDropBar,Verdict.Incomplete);
         var startAbs=startBarG.Value+AtmosphereBar;
         var endAbs=current.Value+AtmosphereBar;
         var corrected=temps.Count>=2 ? endAbs*((temps[0]+273.15)/(temps[^1]+273.15)) : endAbs;
+        var correctedChange=corrected-startAbs;
         var hours=duration.Value/3600.0;
-        var rate=hours>0 ? (startAbs-corrected)/hours : 0.0;
-        var verdict=duration<MinDurationSeconds ? Verdict.Incomplete : rate>MaxDropBarPerHour ? Verdict.Fail : Verdict.Pass;
-        return new(channel,label,current,startBarG,current-startBarG,rate,verdict);
+        var rate=hours>0 ? correctedChange/hours : 0.0;
+        var verdict=duration<MinDurationSeconds ? Verdict.Incomplete : -correctedChange>MaxDropBar ? Verdict.Fail : Verdict.Pass;
+        return new(channel,label,current,startBarG,current-startBarG,current-startBarG,correctedChange,rate,deltaTempK,MaxDropBar,verdict);
     }
     static Result EvaluateVacuum(IReadOnlyList<Sample> samples,Baseline? baseline,double? duration) {
         var startMs=ParseTime(baseline?.Low?.At ?? baseline?.At);
@@ -242,6 +267,20 @@ public static class PressureTest {
             ? time.ToUnixTimeMilliseconds()
             : null;
     }
+    public static string FormatSignedQuantity(double value,int digits,string unit) {
+        var abs=Math.Abs(value).ToString("0."+new string('0',digits),CultureInfo.GetCultureInfo("fi-FI"));
+        if(value>0)return "+"+abs+" "+unit;
+        if(value<0)return "−"+abs+" "+unit;
+        return abs+" "+unit;
+    }
+    public static string FormatChange(double valueBar,string unit,int digits=1) {
+        var quantity=FormatSignedQuantity(valueBar*1000,digits,unit);
+        var kind=valueBar>0?"nousu":valueBar<0?"lasku":null;
+        return kind==null?quantity:$"{quantity} ({kind})";
+    }
+    public static string FormatDeltaTemp(double? deltaTempK)=>
+        deltaTempK is {} value && double.IsFinite(value) ? "ΔT "+FormatSignedQuantity(value,1,"K") : "ΔT ei mitattu";
+    public static string ToleranceLabel()=>$"Sallittu lasku {Format(MaxDropBar*1000,1)} mbar ({ToleranceLsb} LSB)";
     static string Format(double? value,int digits=2) {
         if(value==null || !double.IsFinite(value.Value))return "—";
         return value.Value.ToString("0."+new string('#',digits),CultureInfo.GetCultureInfo("fi-FI"));
