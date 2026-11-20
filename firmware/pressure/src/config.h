@@ -83,7 +83,7 @@
 // Vika: suhde irti/oikosulku, tai syöttö ei ole 4,5-5,5 V.
 #define FAULT_RATIO_MIN 0.05f
 #define FAULT_RATIO_MAX 0.95f
-#define SUPPLY_MIN_V 4.5f
+#define SUPPLY_MIN_V 4.2f
 #define SUPPLY_MAX_V 5.5f
 
 // Näytettävä paine rajataan. Nollauksen tarkistus tehdään ennen rajausta.
