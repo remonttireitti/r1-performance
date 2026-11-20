@@ -448,7 +448,6 @@ public partial class MainWindow : Window {
         // The canonical deployment may use another host; open an editable documented URL rather than inventing an auth link.
         try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception ex){station.Message=ex.Message;}
     }
-    private async void AcknowledgeTestBaselineClick(object sender,RoutedEventArgs e)=>await Guard(station.AcknowledgeTestBaseline);
     private void ImportCompressor(object sender,RoutedEventArgs e) {
         var dialog=new OpenFileDialog{Filter="Kompressoritiedot (*.json)|*.json",Title="Valitse valmistajan kompressoritiedot"};
         if(dialog.ShowDialog()==true)try{station.ImportCompressor(dialog.FileName);}catch(Exception ex){station.Message=ex.Message;}

@@ -51,7 +51,9 @@ public sealed class Station : Notify, IDisposable {
         ?"Arvio käyttää vain Teston alipainemittaria. ESP-paineantureita ei käytetä, koska ne mittaavat ylipainetta."
         :"Valitse matala- ja/tai korkeapaine. Jokaisella kanavalla on oma lähtöpiste ja poikkeama.";
     public string PressureTestDurationText=>"Kesto "+FormatDuration(CurrentPressureTest?.DurationSeconds);
-    public string AcknowledgeBaselineLabel=>EffectiveTestBaseline==null?"Kuittaa lähtöpiste":"Kuittaa lähtöpiste uudelleen";
+    public string PressureTestBaselineHint=>EffectiveTestBaseline==null
+        ?"Lähtöpiste on ensimmäinen lukema tallennuksen alkaessa. Arvio alkaa siitä hetkestä."
+        :"Lähtöpiste on tallennuksen alku.";
     public string PressureTestVerdictLabel=>CurrentPressureTest?.Label??"Ei vielä arvioitavissa";
     public string PressureTestVerdictSummary=>CurrentPressureTest?.Summary??"";
     public string PressureTestVerdictNotes=>CurrentPressureTest==null?"":string.Join("\n",CurrentPressureTest.Notes);
@@ -263,6 +265,7 @@ public sealed class Station : Notify, IDisposable {
             // Merkki levylle: sähkökatkon jälkeen asema tietää jatkavansa samaa mittausta.
             Store.SaveRecordingMarker(new RecordingMarker(project.Id,recordingSessionId,DateTimeOffset.UtcNow));
             Message="Tallennus aloitettu. Lukemat tallentuvat, kunnes lopetat tallennuksen.";
+            if(IsPressureTestProject)await CaptureTestBaseline(true);
         } catch(Exception e){RecordingActive=false;Message="Tallennuksen aloitus epäonnistui: "+e.Message;}
         Refresh();
     }
@@ -1705,6 +1708,7 @@ public sealed class Station : Notify, IDisposable {
         var keep=now.ToUnixTimeMilliseconds()-TimeSpan.FromMinutes(45).TotalMilliseconds;
         pressureTestSamples.RemoveAll(s=>s.TMillis<keep);
         RebuildPressureTestTrend();
+        if(recordingActive)_ = CaptureTestBaseline(false);
     }
     void RebuildPressureTestTrend() {
         pressureTestTrend.Clear();
@@ -1748,40 +1752,27 @@ public sealed class Station : Notify, IDisposable {
         var hours=total/3600;var minutes=(total%3600)/60;var secs=total%60;
         return hours>0 ? $"{hours} h {minutes} min {secs} s" : $"{minutes} min {secs} s";
     }
-    /// <summary>Tallentaa tiiveys- tai tyhjiöintikokeen lähtöpisteen projektiin.</summary>
-    public async Task AcknowledgeTestBaseline() {
+    /// <summary>Tallentaa tiiveys- tai tyhjiöintikokeen lähtöpisteen tallennuksen aloituksesta.</summary>
+    async Task CaptureTestBaseline(bool replace) {
         var project=ChosenMeasurement;
         var kind=SelectedProjectConfiguration?.TestKind;
-        if(project==null || kind==null){Message="Valitse tiiveys- tai tyhjiöintiprojekti ennen lähtöpisteen kuittausta.";Refresh();return;}
-        var now=DateTimeOffset.UtcNow;
-        var at=now.ToString("O");
+        if(project==null || kind==null || !recordingActive)return;
+        var channels=EffectiveTestChannels;
+        var existing=replace ? null : EffectiveTestBaseline;
+        if(!replace && PressureTest.IsComplete(existing,kind.Value,channels))return;
         var payload=Current?.payload;
         var temps=new double?[]{payload?.GetValueOrDefault("t_suction_c"),payload?.GetValueOrDefault("t_discharge_c"),payload?.GetValueOrDefault("t_expansion_out_c"),payload?.GetValueOrDefault("t_liquid_c")}.Where(v=>v is double n && double.IsFinite(n)).Select(v=>v!.Value).ToList();
         double? mean=temps.Count==0?null:temps.Average();
-        var channels=EffectiveTestChannels;
-        var body=new Dictionary<string,object?>();
-        var baseline=new Dictionary<string,object?>{["at"]=at};
-        if(mean!=null)baseline["temperature"]=mean;
-        if(kind==PressureTest.Kind.Vacuum || channels.Low) {
-            var pressure=kind==PressureTest.Kind.Vacuum ? payload?.GetValueOrDefault("vacuum_mbar") : payload?.GetValueOrDefault("p_low_barg");
-            var low=new Dictionary<string,object?>{["at"]=at};
-            if(pressure!=null)low["pressure"]=pressure;
-            if(mean!=null)low["temperature"]=mean;
-            baseline["low"]=low;
-        }
-        if(kind==PressureTest.Kind.Tightness && channels.High) {
-            var high=new Dictionary<string,object?>{["at"]=at};
-            if(payload?.GetValueOrDefault("p_high_barg") is {} highP)high["pressure"]=highP;
-            if(mean!=null)high["temperature"]=mean;
-            baseline["high"]=high;
-        }
-        body["test_baseline"]=baseline;
-        baselineDraft=PressureTest.ParseBaseline(JsonSerializer.SerializeToElement(baseline));
+        var at=existing?.At ?? DateTimeOffset.UtcNow.ToString("O");
+        var baseline=PressureTest.MergeFirstReadings(existing,kind.Value,channels,at,payload?.GetValueOrDefault("p_low_barg"),payload?.GetValueOrDefault("p_high_barg"),payload?.GetValueOrDefault("vacuum_mbar"),mean);
+        var parsed=PressureTest.ParseBaseline(JsonSerializer.SerializeToElement(baseline));
+        if(!replace && existing?.At==parsed?.At && existing?.Low?.Pressure==parsed?.Low?.Pressure && existing?.High?.Pressure==parsed?.High?.Pressure)return;
+        var body=new Dictionary<string,object?>{["test_baseline"]=baseline};
+        baselineDraft=parsed;
         Refresh();
         try {
             var token=await AccessToken();
             await cloud.Request(HttpMethod.Patch,"/rest/v1/r1_projects?id=eq."+Uri.EscapeDataString(project.Id),body,token,ct:life.Token);
-            Message="Lähtöpiste kuitattu.";
             await LoadProjectConfiguration(project.Id);
         } catch(Exception e) {
             Message="Lähtöpisteen tallennus epäonnistui: "+e.Message;

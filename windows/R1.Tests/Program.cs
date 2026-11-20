@@ -2098,6 +2098,32 @@ Test("Tyhjiöinti ilman mittaria on kesken",()=>{
     Assert(result.Verdict==PressureTest.Verdict.Incomplete);
     Assert(result.Summary.Contains("alipainemittari"));
 });
+Test("Tiiveyskoe ilman lähtöpistettä pyytää aloittamaan tallennuksen",()=>{
+    var start=DateTimeOffset.Parse("2026-11-20T10:00:00Z").ToUnixTimeMilliseconds();
+    var result=PressureTest.Evaluate(PressureTest.Kind.Tightness,[
+        new PressureTest.Sample(start,PLowBarG:10)
+    ],null,new PressureTest.Channels(true,false),start+1000);
+    Assert(result.Verdict==PressureTest.Verdict.Incomplete);
+    Assert(result.Summary.Contains("Aloita tallennus"));
+});
+Test("Tallennuksen ensimmäiset lukemat ovat lähtöpiste",()=>{
+    var built=PressureTest.BuildBaseline(PressureTest.Kind.Tightness,new PressureTest.Channels(true,true),"2026-11-20T10:00:00.000Z",8.5,16,null,21);
+    var parsed=PressureTest.ParseBaseline(JsonSerializer.SerializeToElement(built));
+    Assert(parsed?.Low?.Pressure==8.5);
+    Assert(parsed?.High?.Pressure==16);
+    Assert(parsed?.At=="2026-11-20T10:00:00.000Z");
+    Assert(PressureTest.IsComplete(parsed,PressureTest.Kind.Tightness,new PressureTest.Channels(true,true)));
+    var first=PressureTest.ParseBaseline(JsonSerializer.SerializeToElement(PressureTest.BuildBaseline(PressureTest.Kind.Tightness,new PressureTest.Channels(true,true),"2026-11-20T10:00:00.000Z",8.5,null,null,21)));
+    Assert(!PressureTest.IsComplete(first,PressureTest.Kind.Tightness,new PressureTest.Channels(true,true)));
+    var merged=PressureTest.ParseBaseline(JsonSerializer.SerializeToElement(PressureTest.MergeFirstReadings(first,PressureTest.Kind.Tightness,new PressureTest.Channels(true,true),"2026-11-20T10:00:10.000Z",9.9,16,null,22)));
+    Assert(merged?.Low?.Pressure==8.5,"myöhempi lukema ei korvaa jo otettua matalapainetta");
+    Assert(merged?.High?.Pressure==16);
+    Assert(merged?.At=="2026-11-20T10:00:00.000Z");
+    var vacuum=PressureTest.ParseBaseline(JsonSerializer.SerializeToElement(PressureTest.BuildBaseline(PressureTest.Kind.Vacuum,new PressureTest.Channels(true,false),"2026-11-20T10:00:00.000Z",3,10,4.2,19)));
+    Assert(vacuum?.Low?.Pressure==4.2);
+    Assert(vacuum?.High==null);
+    Assert(PressureTest.IsComplete(vacuum,PressureTest.Kind.Vacuum,new PressureTest.Channels(true,false)));
+});
 Test("Projektin tiiveyskentät luetaan, puuttuva sarake ei kaada",()=>{
     using var row=JsonDocument.Parse("{\"id\":\"p1\",\"name\":\"koe\",\"project_kind\":\"tightness\",\"test_pressure_channels\":{\"low\":false,\"high\":true},\"test_sensor_labels\":{\"t_suction_c\":\"Imevä putki\"},\"test_baseline\":{\"low\":{\"pressure\":8.5,\"at\":\"2026-11-20T10:00:00.000Z\"}}}");
     var project=ProjectConfiguration.Parse(row.RootElement);

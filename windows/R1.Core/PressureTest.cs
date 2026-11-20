@@ -68,6 +68,38 @@ public static class PressureTest {
     }
     public static double? VacuumMbarFromGauge(double? vacuumBarG)=>
         vacuumBarG is {} value && double.IsFinite(value) ? (value+AtmosphereBar)*1000.0 : null;
+    public static Dictionary<string,object?> BuildBaseline(Kind kind,Channels channels,string at,double? pLowBarG,double? pHighBarG,double? vacuumMbar,double? temperature) {
+        var baseline=new Dictionary<string,object?>{["at"]=at};
+        if(temperature!=null)baseline["temperature"]=temperature;
+        if(kind==Kind.Vacuum || channels.Low) {
+            var pressure=kind==Kind.Vacuum ? vacuumMbar : pLowBarG;
+            var low=new Dictionary<string,object?>{["at"]=at};
+            if(pressure!=null)low["pressure"]=pressure;
+            if(temperature!=null)low["temperature"]=temperature;
+            baseline["low"]=low;
+        }
+        if(kind==Kind.Tightness && channels.High) {
+            var high=new Dictionary<string,object?>{["at"]=at};
+            if(pHighBarG!=null)high["pressure"]=pHighBarG;
+            if(temperature!=null)high["temperature"]=temperature;
+            baseline["high"]=high;
+        }
+        return baseline;
+    }
+    public static bool IsComplete(Baseline? baseline,Kind kind,Channels channels) {
+        if(baseline==null)return false;
+        if(kind==Kind.Vacuum)return baseline.Low?.Pressure!=null;
+        if(channels.Low && baseline.Low?.Pressure==null)return false;
+        if(channels.High && baseline.High?.Pressure==null)return false;
+        return true;
+    }
+    public static Dictionary<string,object?> MergeFirstReadings(Baseline? existing,Kind kind,Channels channels,string at,double? pLowBarG,double? pHighBarG,double? vacuumMbar,double? temperature) {
+        var startAt=existing?.At ?? at;
+        var mean=existing?.Temperature ?? temperature;
+        var lowPressure=existing?.Low?.Pressure ?? (kind==Kind.Vacuum ? vacuumMbar : pLowBarG);
+        var highPressure=existing?.High?.Pressure ?? pHighBarG;
+        return BuildBaseline(kind,channels,startAt,kind==Kind.Vacuum ? null : lowPressure,highPressure,kind==Kind.Vacuum ? lowPressure : null,mean);
+    }
     public static double? MeanTemperature(Sample sample) {
         var values=new[]{sample.TSuctionC,sample.TDischargeC,sample.TExpansionOutC,sample.TLiquidC}.Where(v=>v is {} n && double.IsFinite(n)).Select(v=>v!.Value).ToArray();
         return values.Length==0 ? null : values.Average();
@@ -114,7 +146,7 @@ public static class PressureTest {
         var summary=verdict switch {
             Verdict.Pass=>"Tiiveyskoe hyväksyttävissä"+(rateText.Length>0?": pudotus "+rateText:"")+ $" (raja {Format(MaxDropBarPerHour*1000,0)} mbar/h).",
             Verdict.Fail=>$"Tiiveyskoe ei hyväksy: pudotus ylittää rajan {Format(MaxDropBarPerHour*1000,0)} mbar/h"+(rateText.Length>0?" ("+rateText+")":"")+".",
-            _=>duration==null ? "Kuittaa lähtöpiste, jotta tiiveyskoe voidaan arvioida." : $"Tiiveyskoetta ei voitu vielä arvioida ({Format(duration,0)} s)."
+            _=>duration==null ? "Aloita tallennus, jotta tiiveyskoe voidaan arvioida." : $"Tiiveyskoetta ei voitu vielä arvioida ({Format(duration,0)} s)."
         };
         return new(verdict,VerdictLabel(Kind.Tightness,verdict),summary,notes,duration,results);
     }

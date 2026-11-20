@@ -148,7 +148,6 @@ fun R1AppScreen(
     onCheckUpdate: () -> Unit,
     onPressureSourceChange: (PressureSource) -> Unit,
     onZeroEspPressure: () -> Unit,
-    onAcknowledgeTestBaseline: () -> Unit = {},
     onSetTestPressureChannels: (Boolean, Boolean) -> Unit = { _, _ -> },
 ) {
     // Sovellusta voi käyttää vain kirjautuneena: näytteet tallentuvat
@@ -230,7 +229,6 @@ fun R1AppScreen(
                                 state = state,
                                 project = selectedProject,
                                 kind = testKind,
-                                onAcknowledgeBaseline = onAcknowledgeTestBaseline,
                                 onSetPressureChannels = onSetTestPressureChannels,
                                 onOpenProject = { showProjectPicker = true },
                             )

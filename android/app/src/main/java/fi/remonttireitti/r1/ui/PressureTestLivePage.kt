@@ -30,7 +30,7 @@ import fi.remonttireitti.r1.ui.theme.R1Colors
  *
  * Näyttää valitut paineet (tiiveys: matala/korkea, tyhjiöinti: vain Teston
  * alipaine), neljä PT1000-lämpötilaa tunnisteineen, keston, trendin,
- * lähtöpisteen kuittauksen ja kokeen oman arvion. Kylmäpiirin kaaviota,
+ * lähtöpisteen ja kokeen oman arvion. Kylmäpiirin kaaviota,
  * Log p-h:ta tai COP-laskentaa ei näytetä.
  */
 @Composable
@@ -38,7 +38,6 @@ fun PressureTestLivePage(
     state: AppState,
     project: R1Project,
     kind: PressureTest.Kind,
-    onAcknowledgeBaseline: () -> Unit,
     onSetPressureChannels: (Boolean, Boolean) -> Unit,
     onOpenProject: () -> Unit,
 ) {
@@ -170,23 +169,17 @@ fun PressureTestLivePage(
             )
             if (baseline == null) {
                 Text(
-                    "Kuittaa lähtöpiste, kun paine ja lämpötilat ovat vakaat. Arvio alkaa siitä hetkestä.",
+                    "Lähtöpiste on ensimmäinen lukema tallennuksen alkaessa. Arvio alkaa siitä hetkestä.",
                     style = MaterialTheme.typography.bodySmall,
                     color = R1Colors.TextMuted,
                 )
             } else {
                 Text(
-                    "Lähtöpiste kuitattu${baseline.at?.let { " $it" } ?: ""}.",
+                    "Lähtöpiste on tallennuksen alku${baseline.at?.let { " $it" } ?: ""}.",
                     style = MaterialTheme.typography.bodySmall,
                     color = R1Colors.TextMuted,
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            WebPrimaryButton(
-                text = if (baseline == null) "Kuittaa lähtöpiste" else "Kuittaa lähtöpiste uudelleen",
-                onClick = onAcknowledgeBaseline,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
 
         PressureTestVerdictBanner(kind = kind, result = result)
