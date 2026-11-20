@@ -5,10 +5,12 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import kotlin.math.abs
 
 /** Tiiveys- ja tyhjiöintikokeen oma arvio, ei kylmäpiirin suorituslaskentaa. */
@@ -181,7 +183,7 @@ object PressureTest {
         val summary = when (verdict) {
             Verdict.Pass -> "Tiiveyskoe hyväksyttävissä${if (rateText.isNotEmpty()) ": pudotus $rateText" else ""} (raja ${format(MAX_DROP_BAR_PER_HOUR * 1000, 0)} mbar/h)."
             Verdict.Fail -> "Tiiveyskoe ei hyväksy: pudotus ylittää rajan ${format(MAX_DROP_BAR_PER_HOUR * 1000, 0)} mbar/h${if (rateText.isNotEmpty()) " ($rateText)" else ""}."
-            else -> if (duration == null) "Kuittaa lähtöpiste, jotta tiiveyskoe voidaan arvioida."
+            else -> if (duration == null) "Aloita tallennus, jotta tiiveyskoe voidaan arvioida."
             else "Tiiveyskoetta ei voitu vielä arvioida (${format(duration, 0)} s)."
         }
         return Result(verdict, verdictLabel(Kind.Tightness, verdict), summary, notes, duration, results)
@@ -279,6 +281,67 @@ object PressureTest {
             "Tyhjennys pitää: ${format(lowest)} mbar pidätetty ${format(holdSec, 0)} s. Nykyinen ${format(current)} mbar, lähtö ${format(start)} mbar.",
             notes,
             duration,
+        )
+    }
+
+    fun buildBaseline(
+        kind: Kind,
+        channels: Channels,
+        at: String,
+        pLowBarG: Double?,
+        pHighBarG: Double?,
+        vacuumMbar: Double?,
+        temperature: Double?,
+    ): JsonObject = buildJsonObject {
+        put("at", at)
+        if (temperature != null) put("temperature", temperature)
+        if (kind == Kind.Vacuum || channels.low) {
+            putJsonObject("low") {
+                val pressure = if (kind == Kind.Vacuum) vacuumMbar else pLowBarG
+                if (pressure != null) put("pressure", pressure)
+                if (temperature != null) put("temperature", temperature)
+                put("at", at)
+            }
+        }
+        if (kind == Kind.Tightness && channels.high) {
+            putJsonObject("high") {
+                if (pHighBarG != null) put("pressure", pHighBarG)
+                if (temperature != null) put("temperature", temperature)
+                put("at", at)
+            }
+        }
+    }
+
+    fun isComplete(baseline: Baseline?, kind: Kind, channels: Channels): Boolean {
+        if (baseline == null) return false
+        if (kind == Kind.Vacuum) return baseline.low?.pressure != null
+        if (channels.low && baseline.low?.pressure == null) return false
+        if (channels.high && baseline.high?.pressure == null) return false
+        return true
+    }
+
+    fun mergeFirstReadings(
+        existing: Baseline?,
+        kind: Kind,
+        channels: Channels,
+        at: String,
+        pLowBarG: Double?,
+        pHighBarG: Double?,
+        vacuumMbar: Double?,
+        temperature: Double?,
+    ): JsonObject {
+        val startAt = existing?.at ?: at
+        val mean = existing?.temperature ?: temperature
+        val lowPressure = existing?.low?.pressure ?: if (kind == Kind.Vacuum) vacuumMbar else pLowBarG
+        val highPressure = existing?.high?.pressure ?: pHighBarG
+        return buildBaseline(
+            kind = kind,
+            channels = channels,
+            at = startAt,
+            pLowBarG = if (kind == Kind.Vacuum) null else lowPressure,
+            pHighBarG = highPressure,
+            vacuumMbar = if (kind == Kind.Vacuum) lowPressure else null,
+            temperature = mean,
         )
     }
 

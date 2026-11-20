@@ -62,7 +62,7 @@
       <StackPanel>
         <TextBlock Text="Koe" FontSize="10" Foreground="#8DA0AD"/>
         <TextBlock Text="{Binding PressureTestDurationText}" FontSize="14" Foreground="#E5EBEF" Margin="0,2,0,8"/>
-        <Button Content="{Binding AcknowledgeBaselineLabel}" Click="AcknowledgeTestBaselineClick" Padding="12,6" HorizontalAlignment="Left"/>
+        <TextBlock Text="{Binding PressureTestBaselineHint}" TextWrapping="Wrap" Foreground="#9BAAB6"/>
       </StackPanel>
     </Border>
     <Border Background="#1C2A24" BorderBrush="#65B8AA" BorderThickness="1" Padding="12" Margin="0,0,0,10">

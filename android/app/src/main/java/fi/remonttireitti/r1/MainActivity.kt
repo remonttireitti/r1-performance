@@ -131,7 +131,6 @@ class MainActivity : ComponentActivity() {
                     onOpenUpdate = { url -> openUpdate(url) },
                     onPressureSourceChange = viewModel::setPressureSource,
                     onZeroEspPressure = viewModel::zeroEspPressure,
-                    onAcknowledgeTestBaseline = viewModel::acknowledgeTestBaseline,
                     onSetTestPressureChannels = viewModel::setTestPressureChannels,
                 )
             }

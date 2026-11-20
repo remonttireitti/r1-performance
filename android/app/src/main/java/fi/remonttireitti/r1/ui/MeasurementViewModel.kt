@@ -17,6 +17,7 @@ import fi.remonttireitti.r1.data.RecordingSessionGuard
 import fi.remonttireitti.r1.data.R1Project
 import fi.remonttireitti.r1.data.R1Reading
 import fi.remonttireitti.r1.data.R1SideType
+import fi.remonttireitti.r1.data.SendRetryPolicy
 import fi.remonttireitti.r1.data.SessionManager
 import fi.remonttireitti.r1.data.SessionState
 import fi.remonttireitti.r1.data.SupabaseClient
@@ -608,6 +609,8 @@ class MeasurementViewModel(
     private var foregroundProjectJob: Job? = null
 
     private var syncJob: Job? = null
+    private var sendJob: Job? = null
+    private val sendLock = Mutex()
     private var sensorJob: Job? = null
     private var historyJob: Job? = null
     private var statusJob: Job? = null
@@ -1099,35 +1102,34 @@ class MeasurementViewModel(
      * anturit ennen tallennuksen aloittamista.
      */
 
-    /** Tallentaa tiiveys- tai tyhjiöintikokeen lähtöpisteen pilveen. */
-    fun acknowledgeTestBaseline() {
+    /**
+     * Tallentaa tiiveys- tai tyhjiöintikokeen lähtöpisteen pilveen.
+     *
+     * Lähtöpiste on tallennuksen aloituksen ensimmäinen lukema, ei erillistä
+     * kuittausta. Tallennuksen jatkuessa täydennetään vain puuttuvat kanavat.
+     */
+    private fun captureTestBaseline(replace: Boolean) {
+        if (!_state.value.recordingActive) return
         val project = _state.value.projects.firstOrNull { it.id == _state.value.projectId } ?: return
         val kind = PressureTest.kindOf(project) ?: return
+        val channels = PressureTest.channelsOf(project)
+        val existing = if (replace) null else PressureTest.parseBaseline(project.testBaseline)
+        if (!replace && PressureTest.isComplete(existing, kind, channels)) return
         val sensors = engine.state.value.sensors
-        val at = java.time.Instant.now().toString()
+        val at = existing?.at ?: java.time.Instant.now().toString()
         val temps = listOfNotNull(sensors.tSuctionC, sensors.tDischargeC, sensors.tExpansionOutC, sensors.tLiquidC)
         val mean = if (temps.isEmpty()) null else temps.average()
-        val channels = PressureTest.channelsOf(project)
-        val vacuumMbar = PressureTest.vacuumMbarFromGauge(sensors.vacuumBarG)
-        val baseline = buildJsonObject {
-            put("at", at)
-            if (mean != null) put("temperature", mean)
-            if (kind == PressureTest.Kind.Vacuum || channels.low) {
-                put("low", buildJsonObject {
-                    val pressure = if (kind == PressureTest.Kind.Vacuum) vacuumMbar else sensors.pLowBarG
-                    if (pressure != null) put("pressure", pressure)
-                    if (mean != null) put("temperature", mean)
-                    put("at", at)
-                })
-            }
-            if (kind == PressureTest.Kind.Tightness && channels.high) {
-                put("high", buildJsonObject {
-                    if (sensors.pHighBarG != null) put("pressure", sensors.pHighBarG!!)
-                    if (mean != null) put("temperature", mean)
-                    put("at", at)
-                })
-            }
-        }
+        val baseline = PressureTest.mergeFirstReadings(
+            existing = existing,
+            kind = kind,
+            channels = channels,
+            at = at,
+            pLowBarG = sensors.pLowBarG,
+            pHighBarG = sensors.pHighBarG,
+            vacuumMbar = PressureTest.vacuumMbarFromGauge(sensors.vacuumBarG),
+            temperature = mean,
+        )
+        if (baseline == project.testBaseline) return
         val next = project.copy(testBaseline = baseline)
         _state.value = _state.value.copy(
             projects = _state.value.projects.map { if (it.id == project.id) next else it },
@@ -1187,6 +1189,8 @@ class MeasurementViewModel(
                         recordingStartedAt = Instant.now(),
                         recordingError = null,
                     )
+                    // Lähtöpiste on tallennuksen aloitus, ei erillinen kuittaus.
+                    captureTestBaseline(replace = true)
                 }
                 .onFailure { error ->
                     _state.value = _state.value.copy(recordingError = error.message)
@@ -1777,12 +1781,17 @@ class MeasurementViewModel(
         engine.setRunning(false)
         syncJob?.cancel()
         syncJob = null
+        sendJob?.cancel()
+        sendJob = null
         historyJob?.cancel()
         historyJob = null
         viewModelScope.launch { deviceStore.setMeasurementActive(false) }
         // Etukäteispalvelua ei tarvita, kun mittaus ei käynnissä.
         MeasurementKeepAliveService.sync(context, measuring = false)
-        viewModelScope.launch { flushPending() }
+        viewModelScope.launch {
+            capturePendingSample()
+            flushPending()
+        }
     }
 
     /**
@@ -2142,31 +2151,54 @@ class MeasurementViewModel(
     /**
      * Synkronoi mittaukset bc-smartappiin.
      *
-     * Näytteet lähetetään ryhmittäin, jotta 24 h mittaus ei tuota
-     * tuhansia yksittäisiä pyyntöjä.
+     * Näytteenotto ja lähetys ovat eri silmukoissa, jotta pilven
+     * aikakatkaisu ei harvenna näytteitä. Näytteet lähetetään
+     * ryhmittäin, jotta 24 h mittaus ei tuota tuhansia yksittäisiä
+     * pyyntöjä.
      */
     private fun startSyncLoop() {
         syncJob?.cancel()
+        sendJob?.cancel()
         syncJob = viewModelScope.launch {
-            while (true) {
-                flushPending()
+            while (isActive) {
+                capturePendingSample()
                 // Mittaus elää: palvelun vartija käynnistää päänäkymän
                 // uudelleen, jos tämä merkki jää puuttumaan.
                 MeasurementKeepAliveService.reportHeartbeat(context)
                 delay(SYNC_INTERVAL_MS)
             }
         }
+        sendJob = viewModelScope.launch {
+            while (isActive) {
+                flushPending()
+                delay(SYNC_INTERVAL_MS)
+            }
+        }
     }
 
-    /** Lähettää jonossa olevat näytteet. */
-    private suspend fun flushPending() {
+    /** Tallentaa näytteen jonoon, vaikka lähetys olisi kesken. */
+    private fun capturePendingSample() {
         val recording = _state.value.recordingActive
         // Näyte tallennetaan levylle vain tallennusjakson aikana: muuten
         // lukema lähetetään vain livenä eikä historiaan pääty mitään.
         val reading = buildReading()
         if (recording && reading != null && offlineQueue.count() < OfflineReadingQueue.MAX_PENDING) {
             offlineQueue.append(reading)
+            _state.value = _state.value.copy(pendingUpload = offlineQueue.count())
         }
+        if (recording) captureTestBaseline(replace = false)
+    }
+
+    /** Lähettää jonossa olevat näytteet. */
+    private suspend fun flushPending() {
+        sendLock.withLock {
+            flushPendingLocked()
+        }
+    }
+
+    private suspend fun flushPendingLocked() {
+        val recording = _state.value.recordingActive
+        val reading = if (!recording) buildReading() else null
 
         // Kirjautumattoman laitteen dataa ei lähetetä, ja syy näytetään.
         if (!_state.value.loggedIn) {
@@ -2217,11 +2249,16 @@ class MeasurementViewModel(
         // verkkokäyttöliittymästä myös silloin, kun selain ei ole auki.
         val projectId = _state.value.projectId
 
-        // Lähetetään jonon ensimmäinen erä.
-        val batch = offlineQueue.take(UPLOAD_BATCH)
-        if (batch.isNotEmpty()) {
+        // Jonon erät lähetetään järjestyksessä, kunnes jono tyhjenee tai
+        // lähetys epäonnistuu. Verkkovirheessä odotetaan seuraavaa jaksoa.
+        while (true) {
+            val batch = offlineQueue.take(UPLOAD_BATCH)
+            if (batch.isEmpty()) break
             var result = supabase.ingest(token, deviceKey, batch, probeRoles, projectId)
-            if (result.isFailure && recoverFromSendFailure(result.exceptionOrNull())) {
+            if (result.isFailure &&
+                SendRetryPolicy.shouldRetryImmediately(result.exceptionOrNull()) &&
+                recoverFromSendFailure(result.exceptionOrNull())
+            ) {
                 // Istunto tai laiteavain oli vanhentunut - yritetään uudelleen.
                 // Uudistettu istunto tallennettiin, joten token luetaan uudelleen.
                 result = supabase.ingest(
@@ -2255,6 +2292,7 @@ class MeasurementViewModel(
                         uploadHint = uploadHint,
                     )
                 }
+            if (result.isFailure) break
         }
 
         // Tallennusjakson ulkopuolella lähetetään vain live-lukema: harvemmin
@@ -2264,7 +2302,10 @@ class MeasurementViewModel(
             if (now - lastLiveAt >= LIVE_INTERVAL_MS) {
                 lastLiveAt = now
                 var live = supabase.ingest(token, deviceKey, listOf(reading), probeRoles, projectId, liveOnly = true)
-                if (live.isFailure && recoverFromSendFailure(live.exceptionOrNull())) {
+                if (live.isFailure &&
+                    SendRetryPolicy.shouldRetryImmediately(live.exceptionOrNull()) &&
+                    recoverFromSendFailure(live.exceptionOrNull())
+                ) {
                     live = supabase.ingest(
                         deviceStore.accessToken() ?: token,
                         deviceStore.deviceKey() ?: deviceKey,

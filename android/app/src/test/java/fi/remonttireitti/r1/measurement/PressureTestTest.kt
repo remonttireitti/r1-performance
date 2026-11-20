@@ -5,6 +5,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -188,6 +189,90 @@ class PressureTestTest {
         )
         assertEquals(PressureTest.Verdict.Incomplete, result.verdict)
         assertTrue(result.summary.contains("alipainemittari"))
+    }
+
+    @Test
+    fun `missing baseline asks to start recording`() {
+        val result = PressureTest.evaluate(
+            kind = PressureTest.Kind.Tightness,
+            samples = listOf(sample(start, pLow = 10.0)),
+            baseline = null,
+            channels = PressureTest.Channels(true, false),
+            nowMs = start + 1000,
+        )
+        assertEquals(PressureTest.Verdict.Incomplete, result.verdict)
+        assertTrue(result.summary.contains("Aloita tallennus"))
+    }
+
+    @Test
+    fun `first readings at recording start become the baseline`() {
+        val at = iso(start)
+        val built = PressureTest.buildBaseline(
+            kind = PressureTest.Kind.Tightness,
+            channels = PressureTest.Channels(true, true),
+            at = at,
+            pLowBarG = 8.5,
+            pHighBarG = 16.0,
+            vacuumMbar = null,
+            temperature = 21.0,
+        )
+        val parsed = PressureTest.parseBaseline(built)
+        assertEquals(8.5, parsed?.low?.pressure)
+        assertEquals(16.0, parsed?.high?.pressure)
+        assertEquals(at, parsed?.at)
+        assertTrue(PressureTest.isComplete(parsed, PressureTest.Kind.Tightness, PressureTest.Channels(true, true)))
+    }
+
+    @Test
+    fun `later sample only fills a missing channel`() {
+        val startAt = iso(start)
+        val first = PressureTest.parseBaseline(
+            PressureTest.buildBaseline(
+                kind = PressureTest.Kind.Tightness,
+                channels = PressureTest.Channels(true, true),
+                at = startAt,
+                pLowBarG = 8.5,
+                pHighBarG = null,
+                vacuumMbar = null,
+                temperature = 21.0,
+            ),
+        )
+        assertFalse(PressureTest.isComplete(first, PressureTest.Kind.Tightness, PressureTest.Channels(true, true)))
+        val merged = PressureTest.parseBaseline(
+            PressureTest.mergeFirstReadings(
+                existing = first,
+                kind = PressureTest.Kind.Tightness,
+                channels = PressureTest.Channels(true, true),
+                at = iso(start + 10_000),
+                pLowBarG = 9.9,
+                pHighBarG = 16.0,
+                vacuumMbar = null,
+                temperature = 22.0,
+            ),
+        )
+        assertEquals(8.5, merged?.low?.pressure)
+        assertEquals(16.0, merged?.high?.pressure)
+        assertEquals(startAt, merged?.at)
+        assertTrue(PressureTest.isComplete(merged, PressureTest.Kind.Tightness, PressureTest.Channels(true, true)))
+    }
+
+    @Test
+    fun `vacuum baseline is the start vacuum`() {
+        val at = iso(start)
+        val parsed = PressureTest.parseBaseline(
+            PressureTest.buildBaseline(
+                kind = PressureTest.Kind.Vacuum,
+                channels = PressureTest.Channels(true, false),
+                at = at,
+                pLowBarG = 3.0,
+                pHighBarG = 10.0,
+                vacuumMbar = 4.2,
+                temperature = 19.0,
+            ),
+        )
+        assertEquals(4.2, parsed?.low?.pressure)
+        assertNull(parsed?.high)
+        assertTrue(PressureTest.isComplete(parsed, PressureTest.Kind.Vacuum, PressureTest.Channels(true, false)))
     }
 
     private fun iso(ms: Long): String = Instant.ofEpochMilli(ms).toString()
