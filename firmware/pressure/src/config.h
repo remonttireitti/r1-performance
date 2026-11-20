@@ -111,10 +111,11 @@
 
 #define RTD_SCK_PIN 33
 #define RTD_MISO_PIN 34
-#define RTD_MOSI_PIN 26
+// J3 nasta 9 (USB-päästä 9.). Ei GPIO26: S3R2:n paketinsisäinen PSRAM CS.
+#define RTD_MOSI_PIN 40
 
 // CS-nastat: imu, kuumakaasu, paisuntaventtiilin jälkeen, nesteputki.
-// GPIO38/39 ovat GNSS-liittimessä; GNSS-moduulia ei käytetä.
+// GPIO38/39/40 ovat GNSS-liittimessä; GNSS-moduulia ei käytetä.
 #define CS_SUCTION_PIN 47
 #define CS_DISCHARGE_PIN 48
 #define CS_EXPANSION_PIN 38

@@ -40,7 +40,7 @@ MAX31865 VIN ── V4 3V3          (kaikki neljä)
 MAX31865 GND ── V4 GND
 MAX31865 CLK ── GPIO33          (yhteinen, ei LoRan SPI)
 MAX31865 SDO ── GPIO34
-MAX31865 SDI ── GPIO26
+MAX31865 SDI ── GPIO40         (J3 nasta 9; ei GPIO26, PSRAM CS)
 MAX31865 CS   ── GPIO47 imuputki
               ── GPIO48 kuumakaasu
               ── GPIO38 paisuntaventtiilin jälkeen
@@ -52,7 +52,7 @@ RST GPIO21. Vext GPIO36 LOW kytkee näytön 3,3 V:n päälle. Näyttö näyttä�
 vain WiFi-tilan (`WiFi OK` / `Ei yhteytta`) ja IP-osoitteen.
 
 Näitä nastoja ei käytetä antureihin: LoRa GPIO8–14, USB GPIO19/20,
-FEM GPIO2/5/7.
+FEM GPIO2/5/7, GPIO26 (S3R2 PSRAM CS).
 
 Kytkentäkuva: `heltec-v4-kytkenta.png` (lähde `draw_kytkenta.py`).
 

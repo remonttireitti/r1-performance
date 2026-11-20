@@ -121,7 +121,7 @@ for y, t in [(140, "3V3"), (132, "GPIO6 SCL"), (124, "GPIO4 SDA"), (116, "GND")]
 pin(180, 140, "5V", "r", 10)
 pin(180, 128, "GPIO33 CLK", "r", 10)
 pin(180, 120, "GPIO34 SDO", "r", 10)
-pin(180, 112, "GPIO26 SDI", "r", 10)
+pin(180, 112, "GPIO40 SDI", "r", 10)
 pin(180, 102, "GPIO47 CS imu", "r", 10)
 pin(180, 96, "GPIO48 CS kuuma", "r", 10)
 pin(180, 90, "GPIO38 CS pais.", "r", 10)
@@ -211,7 +211,7 @@ ax.text(
     145.5,
     4.4,
     "LoRa 869,525 MHz (SX1262) on kortilla valmiina. Etäsolmut: keruu ja lauhde.\n"
-    "GPIO38/39 ovat GNSS-liittimessä; GNSS-moduulia ei käytetä.",
+    "GPIO38/39/40 ovat GNSS-liittimessä; GNSS-moduulia ei käytetä.",
     ha="center",
     fontsize=10,
 )
