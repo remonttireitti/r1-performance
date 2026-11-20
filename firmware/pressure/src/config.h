@@ -29,7 +29,7 @@
 #define UDP_LOCAL_PORT 47812
 
 // 0 = vain UDP_TARGET_IP, 1 = 255.255.255.255
-#define UDP_BROADCAST 0
+#define UDP_BROADCAST 1
 
 #define WIFI_RECONNECT_INTERVAL_MS 15000
 #define WIFI_CONNECT_TIMEOUT_MS 12000
@@ -45,6 +45,17 @@
 
 // PGA ±4,096 V. 12-bittinen muunnos.
 #define ADS1015_PGA_4V096 0x0200
+
+// ---------------------------------------------------------------------------
+// OLED (sisäinen 0,96" SSD1315, SSD1306-yhteensopiva), toinen I2C-väylä
+// ---------------------------------------------------------------------------
+// V4-datasheet: SDA GPIO17, SCL GPIO18, RST GPIO21, Vext_Ctrl GPIO36.
+// GPIO36 LOW kytkee Vext-kiskon (3,3 V) päälle. Ei sama väylä kuin ADS1015.
+#define OLED_SDA_PIN 17
+#define OLED_SCL_PIN 18
+#define OLED_RST_PIN 21
+#define OLED_VEXT_PIN 36
+#define OLED_I2C_ADDRESS 0x3C
 
 // Kanavarooleja voi vaihtaa ilman kytkennän uudelleenkirjoitusta.
 // 0 = A0, 1 = A1, 2 = A2, 3 = A3 (yksipäinen, GND-referenssi).
@@ -72,7 +83,7 @@
 // Vika: suhde irti/oikosulku, tai syöttö ei ole 4,5-5,5 V.
 #define FAULT_RATIO_MIN 0.05f
 #define FAULT_RATIO_MAX 0.95f
-#define SUPPLY_MIN_V 4.5f
+#define SUPPLY_MIN_V 4.2f
 #define SUPPLY_MAX_V 5.5f
 
 // Näytettävä paine rajataan. Nollauksen tarkistus tehdään ennen rajausta.
@@ -100,10 +111,11 @@
 
 #define RTD_SCK_PIN 33
 #define RTD_MISO_PIN 34
-#define RTD_MOSI_PIN 26
+// J3 nasta 9 (USB-päästä 9.). Ei GPIO26: S3R2:n paketinsisäinen PSRAM CS.
+#define RTD_MOSI_PIN 40
 
 // CS-nastat: imu, kuumakaasu, paisuntaventtiilin jälkeen, nesteputki.
-// GPIO38/39 ovat GNSS-liittimessä; GNSS-moduulia ei käytetä.
+// GPIO38/39/40 ovat GNSS-liittimessä; GNSS-moduulia ei käytetä.
 #define CS_SUCTION_PIN 47
 #define CS_DISCHARGE_PIN 48
 #define CS_EXPANSION_PIN 38
@@ -117,6 +129,8 @@
 // PT1000-moduuli, jossa referenssivastus on 4300 Ω (ei 430 Ω).
 #define RTD_NOMINAL_OHM 1000.0f
 #define RTD_REF_OHM 4300.0f
+// Kalibrointi Testo 115i -vertailuun (2026-11-20, samassa vedessä): +0,8 °C kaikille PT1000-kanaville.
+#define RTD_OFFSET_C 0.8f
 
 // Selvästi epäkelpo lukema (anturi irti tai SPI tyhjä) hylätään. 0 °C on kelvollinen.
 #define RTD_MIN_C -80.0f

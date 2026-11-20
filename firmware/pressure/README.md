@@ -14,7 +14,7 @@ ovat irti ja ilmanpaineessa. Korjaus jää ESP32:n muistiin (NVS).
 
 | Osa | Kuvaus |
 | --- | --- |
-| Heltec WiFi LoRa 32 V4 | ESP32-S3, SX1262, OLED (OLED:ia ei käytetä), WiFi + LoRa |
+| Heltec WiFi LoRa 32 V4 | ESP32-S3, SX1262, 0,96" OLED (WiFi-tila ja IP), WiFi + LoRa |
 | ADS1015 | 12-bittinen ADC, I2C-osoite `0x48` (ADDR maahan), **3,3 V**, PGA ±4,096 V, oma I2C GPIO4/6 |
 | Carel SPKT00B6P0 × 2 | 0–45 bar (gauge), syöttö 5 V, lähtö 0,5–4,5 V (10–90 % syötöstä) |
 | Jakovastukset | 10 kΩ + 20 kΩ joka signaalille (kerroin 2/3) |
@@ -40,15 +40,19 @@ MAX31865 VIN ── V4 3V3          (kaikki neljä)
 MAX31865 GND ── V4 GND
 MAX31865 CLK ── GPIO33          (yhteinen, ei LoRan SPI)
 MAX31865 SDO ── GPIO34
-MAX31865 SDI ── GPIO26
+MAX31865 SDI ── GPIO40         (J3 nasta 9; ei GPIO26, PSRAM CS)
 MAX31865 CS   ── GPIO47 imuputki
               ── GPIO48 kuumakaasu
               ── GPIO38 paisuntaventtiilin jälkeen
               ── GPIO39 nesteputki
 ```
 
-Näitä nastoja ei käytetä antureihin: LoRa GPIO8–14, OLED GPIO17/18/21,
-USB GPIO19/20, FEM GPIO2/5/7, Vext GPIO36.
+OLED (toinen I2C-väylä, ei ADS1015:n kanssa): SDA GPIO17, SCL GPIO18,
+RST GPIO21. Vext GPIO36 LOW kytkee näytön 3,3 V:n päälle. Näyttö näyttää
+vain WiFi-tilan (`WiFi OK` / `Ei yhteytta`) ja IP-osoitteen.
+
+Näitä nastoja ei käytetä antureihin: LoRa GPIO8–14, USB GPIO19/20,
+FEM GPIO2/5/7, GPIO26 (S3R2 PSRAM CS).
 
 Kytkentäkuva: `heltec-v4-kytkenta.png` (lähde `draw_kytkenta.py`).
 
