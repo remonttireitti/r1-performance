@@ -46,6 +46,17 @@
 // PGA ±4,096 V. 12-bittinen muunnos.
 #define ADS1015_PGA_4V096 0x0200
 
+// ---------------------------------------------------------------------------
+// OLED (sisäinen 0,96" SSD1315, SSD1306-yhteensopiva), toinen I2C-väylä
+// ---------------------------------------------------------------------------
+// V4-datasheet: SDA GPIO17, SCL GPIO18, RST GPIO21, Vext_Ctrl GPIO36.
+// GPIO36 LOW kytkee Vext-kiskon (3,3 V) päälle. Ei sama väylä kuin ADS1015.
+#define OLED_SDA_PIN 17
+#define OLED_SCL_PIN 18
+#define OLED_RST_PIN 21
+#define OLED_VEXT_PIN 36
+#define OLED_I2C_ADDRESS 0x3C
+
 // Kanavarooleja voi vaihtaa ilman kytkennän uudelleenkirjoitusta.
 // 0 = A0, 1 = A1, 2 = A2, 3 = A3 (yksipäinen, GND-referenssi).
 #define CH_LOW 0

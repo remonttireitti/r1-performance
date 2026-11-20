@@ -27,6 +27,7 @@
 
 #include "ads1015.h"
 #include "config.h"
+#include "oled.h"
 #include "r1_lora.h"
 
 namespace {
@@ -407,8 +408,10 @@ void connectWifi() {
     wifiConnected = WiFi.status() == WL_CONNECTED;
     if (wifiConnected) {
         Serial.printf("[R1-PAINE] WiFi yhdistetty, IP: %s\n", WiFi.localIP().toString().c_str());
+        updateOled(true, WiFi.localIP().toString().c_str());
     } else {
         Serial.println("[R1-PAINE] WiFi-yhdistys epaonnistui");
+        updateOled(false, "");
     }
 }
 
@@ -526,6 +529,7 @@ void setup() {
     Serial.begin(115200);
     delay(200);
     Serial.println("[R1-PAINE] kaynnistys");
+    beginOled();
     // Tallennettu nollaus ladataan. Uutta nollausta ei tehdä tässä.
     loadOffsets();
     if (!adc.begin(ADS1015_ADDRESS, I2C_SDA_PIN, I2C_SCL_PIN)) {
@@ -548,6 +552,7 @@ void loop() {
         udp.stop();
         udpOpen = false;
         Serial.println("[R1-PAINE] WiFi-yhteys katkesi");
+        updateOled(false, "");
     }
     if (!wifiConnected && now - lastWifiAttempt >= WIFI_RECONNECT_INTERVAL_MS) {
         lastWifiAttempt = now;
