@@ -562,22 +562,25 @@ class SupabaseClient(
             runCatching {
                 val response = request(
                     method = "GET",
-                    path = "/rest/v1/r1_projects" +
-                        "?select=id,company_id,customer_id,device_id,name,site_label,equipment_type," +
-                        "refrigerant,evap_side_type,cond_side_type,electrical_enabled,electrical_meter," +
-                        "electrical_meter_host,supply_phase,compressor_model_id,high_pressure_measured," +
-                        "measurement_setup," +
-                        "status,updated_at" +
+                    path = "/rest/v1/r1_projects" + projectSelect(includeTest = true) +
                         "&status=eq.active&order=updated_at.desc",
                     headers = authHeaders(accessToken),
                 )
+                val usable = if (response.code in 200..299) response else if (missingColumn(response.body)) {
+                    request(
+                        method = "GET",
+                        path = "/rest/v1/r1_projects" + projectSelect(includeTest = false) +
+                            "&status=eq.active&order=updated_at.desc",
+                        headers = authHeaders(accessToken),
+                    )
+                } else response
 
-                if (response.code !in 200..299) {
-                    throw SupabaseException("Projektien haku epäonnistui", response.code)
+                if (usable.code !in 200..299) {
+                    throw SupabaseException("Projektien haku epäonnistui", usable.code)
                 }
                 supabaseJson.decodeFromString(
                     ListSerializer(R1Project.serializer()),
-                    response.body,
+                    usable.body,
                 )
             }
         }
@@ -861,7 +864,48 @@ class SupabaseClient(
     }
 
     /** Lähettää ingest-pyynnön bc-smartapin reunatoimintoon. */
-    private fun postIngest(accessToken: String, deviceKey: String, payload: IngestRequest): HttpResult {
+    private fun projectSelect(includeTest: Boolean): String {
+        val base = "?select=id,company_id,customer_id,device_id,name,site_label,equipment_type," +
+            "refrigerant,evap_side_type,cond_side_type,electrical_enabled,electrical_meter," +
+            "electrical_meter_host,supply_phase,compressor_model_id,high_pressure_measured," +
+            "measurement_setup,status,updated_at"
+        return if (includeTest) {
+            base + ",project_kind,test_baseline,test_sensor_labels,test_pressure_channels"
+        } else base
+    }
+
+    private fun missingColumn(body: String): Boolean =
+        body.contains("does not exist", ignoreCase = true) || body.contains("schema cache", ignoreCase = true)
+
+    /**
+     * Päivittää projektin JSON-kentät (lähtöpiste, anturitunnisteet).
+     *
+     * Puuttuva sarake ei kaada mittausta: virhe palautetaan, jotta näkymä
+     * voi kertoa tarvittavasta migraatiosta.
+     */
+    suspend fun patchProjectJson(
+        accessToken: String,
+        projectId: String,
+        body: String,
+    ): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val response = request(
+                    method = "PATCH",
+                    path = "/rest/v1/r1_projects?id=eq.${java.net.URLEncoder.encode(projectId, "UTF-8")}",
+                    headers = authHeaders(accessToken) + mapOf("Content-Type" to jsonMediaType),
+                    body = body,
+                )
+                if (response.code !in 200..299) {
+                    if (missingColumn(response.body)) {
+                        throw SupabaseException("Asetus vaatii tietokantamigraation 20261120183000", response.code)
+                    }
+                    throw SupabaseException("Asetusten tallennus epäonnistui", response.code)
+                }
+            }
+        }
+
+        private fun postIngest(accessToken: String, deviceKey: String, payload: IngestRequest): HttpResult {
         val body = supabaseJson.encodeToString(IngestRequest.serializer(), payload)
         return request(
             method = "POST",

@@ -103,6 +103,15 @@ data class R1Project(
      */
     @SerialName("measurement_setup")
     val measurementSetup: JsonObject? = null,
+    /** measurement | recovery | tightness | vacuum. Puuttuva on suoritusmittaus. */
+    @SerialName("project_kind")
+    val projectKind: String? = null,
+    @SerialName("test_baseline")
+    val testBaseline: JsonObject? = null,
+    @SerialName("test_sensor_labels")
+    val testSensorLabels: JsonObject? = null,
+    @SerialName("test_pressure_channels")
+    val testPressureChannels: JsonObject? = null,
 )
 
 /**

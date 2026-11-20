@@ -33,6 +33,7 @@ object ProbeRoles {
         ProbeRole.None -> null
         ProbeRole.LowPressure -> "p_low_barg"
         ProbeRole.HighPressure -> "p_high_barg"
+        ProbeRole.VacuumPressure -> "vacuum_mbar"
         ProbeRole.SuctionTemperature -> "t_suction_c"
         ProbeRole.DischargeTemperature -> "t_discharge_c"
         ProbeRole.LiquidTemperature -> "t_liquid_c"
@@ -52,7 +53,7 @@ object ProbeRoles {
         ProbeRole.ElectricalCurrent -> "electrical_current_a"
         ProbeRole.ElectricalVoltage -> "electrical_voltage_v"
         ProbeRole.ElectricalPowerFactor -> "electrical_power_factor"
-        // Nopeus, virtaus, kosteus, kastepiste ja alipaine eivät ole
+        // Nopeus, virtaus, kosteus ja kastepiste eivät ole
         // verkkokäyttöliittymän mittausavaimia.
         else -> null
     }

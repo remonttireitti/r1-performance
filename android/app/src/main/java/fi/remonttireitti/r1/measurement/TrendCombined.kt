@@ -86,6 +86,24 @@ object TrendCombined {
                 max = values.max(),
             )
         }
+        val vacuumPoints = history.mapNotNull { point ->
+            if (point.source == TrendGroups.SOURCE_MANUAL) return@mapNotNull null
+            point.vacuumBarG?.let { TrendPoint(point.tMillis, (it + 1.01325) * 1000.0) }
+        }
+        if (vacuumPoints.isNotEmpty()) {
+            val values = vacuumPoints.map { it.value }
+            result += TrendCombinedSeries(
+                key = "vacuum_mbar",
+                label = "Alipaine (Testo)",
+                unit = "mbar",
+                section = TrendSection.REFRIGERANT,
+                color = COLORS[result.size % COLORS.size],
+                points = vacuumPoints,
+                last = values.last(),
+                min = values.min(),
+                max = values.max(),
+            )
+        }
         return result
     }
 

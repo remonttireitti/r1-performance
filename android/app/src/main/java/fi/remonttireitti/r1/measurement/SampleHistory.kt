@@ -54,6 +54,8 @@ data class HistoryPoint(
     val electricalPowerFactor: Double? = null,
     val pLowBarG: Double? = null,
     val pHighBarG: Double? = null,
+    /** Alipaine, bar(g), tyhjiöintikoetta varten. */
+    val vacuumBarG: Double? = null,
     val tSuctionC: Double? = null,
     val tDischargeC: Double? = null,
     val tLiquidC: Double? = null,
@@ -95,6 +97,7 @@ data class HistoryPoint(
             electricalPowerFactor == other.electricalPowerFactor &&
             pLowBarG == other.pLowBarG &&
             pHighBarG == other.pHighBarG &&
+            vacuumBarG == other.vacuumBarG &&
             tSuctionC == other.tSuctionC &&
             tDischargeC == other.tDischargeC &&
             tLiquidC == other.tLiquidC &&

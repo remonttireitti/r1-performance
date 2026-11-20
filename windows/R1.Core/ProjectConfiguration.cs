@@ -137,6 +137,13 @@ public sealed class ProjectConfiguration {
     public string? MeasurementProfileId {get;init;}
     /// <summary>Käyttäjä on merkinnyt projektin pump down -tilaan webissä.</summary>
     public bool PumpDown {get;init;}
+    /// <summary>measurement | recovery | tightness | vacuum. Puuttuva on suoritusmittaus.</summary>
+    public string? ProjectKind {get;init;}
+    public PressureTest.Baseline? TestBaseline {get;init;}
+    public PressureTest.Channels TestChannels {get;init;}=new(true,false);
+    public Dictionary<string,string> TestSensorLabels {get;init;}=new();
+    public bool IsPressureTest=>PressureTest.IsTestKind(ProjectKind);
+    public PressureTest.Kind? TestKind=>PressureTest.KindOf(ProjectKind);
     /// <summary>Mittausprofiili, jota tässä mittauksessa käytetään.</summary>
     public MeasurementProfile MeasurementProfile=>MeasurementProfiles.For(Equipment,HighPressureMeasured,MeasurementProfileId);
     /// Onko laite ilma-ilmalämpöpumppu (ILP), jossa korkeapaine jää usein
@@ -284,7 +291,14 @@ public sealed class ProjectConfiguration {
         var setup=MeasurementSetup.Parse(row.TryGetProperty("measurement_setup",out var setupRow)?setupRow:null);
         var circuit=row.TryGetProperty("circuit",out var circuitRow)?circuitRow:default;
         var layout=PortableLayout.Parse(circuit);
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,PumpDown=pumpDown,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,ElectricalMeterFactor=meterFactor,MediumOverrides=mediumOverrides,HighPressureMeasured=highPressure,MollierEnabled=mollierEnabled,MollierHumidityMeasured=mollierHumidity,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout};
+        // Tiiveys- ja tyhjiöintikokeen kentät. Puuttuva sarake (migraatio ei
+        // ole ajettu) ei saa kaata projektin lukea.
+        var projectKind=S("project_kind");
+        if(projectKind is not "measurement" and not "recovery" and not "tightness" and not "vacuum")projectKind="";
+        var testBaseline=PressureTest.ParseBaselineFromProject(row);
+        var testChannels=PressureTest.ParseChannels(row);
+        var testLabels=PressureTest.ParseLabels(row);
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,PumpDown=pumpDown,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,ElectricalMeterFactor=meterFactor,MediumOverrides=mediumOverrides,HighPressureMeasured=highPressure,MollierEnabled=mollierEnabled,MollierHumidityMeasured=mollierHumidity,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout,ProjectKind=string.IsNullOrEmpty(projectKind)?null:projectKind,TestBaseline=testBaseline,TestChannels=testChannels,TestSensorLabels=testLabels};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {
