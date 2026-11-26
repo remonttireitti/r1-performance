@@ -160,5 +160,45 @@ public sealed class AppUpdateClient : IDisposable {
         return text==""?null:text;
     }
     /// <summary>Suljee HTTP-yhteyden.</summary>
+    /// <summary>
+    /// Lataa päivityspaketin kansioon ja tarkistaa sen SHA-256-summan.
+    ///
+    /// Paketti tallennetaan ensin .part-tiedostoksi. Jos summa puuttuu tai ei
+    /// täsmää, tiedosto poistetaan eikä sitä avata.
+    /// </summary>
+    /// <returns>tarkistetun paketin polku</returns>
+    public async Task<string> DownloadAsync(AppUpdateInfo info,string folder,CancellationToken ct=default) {
+        if(string.IsNullOrWhiteSpace(info.Sha256))throw new InvalidOperationException("Päivityksen tarkistussumma puuttuu, joten pakettia ei avata.");
+        Directory.CreateDirectory(folder);
+        var target=Path.Combine(folder,$"R1-Mittari-PC-{info.VersionName}-portable.zip");
+        var partial=target+".part";
+        using(var download=new HttpClient{Timeout=TimeSpan.FromMinutes(15)})
+        using(var response=await download.GetAsync(info.DownloadUrl,HttpCompletionOption.ResponseHeadersRead,ct)) {
+            if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Lataus epäonnistui (HTTP {(int)response.StatusCode}).");
+            await using var input=await response.Content.ReadAsStreamAsync(ct);
+            await using var output=File.Create(partial);
+            await input.CopyToAsync(output,ct);
+        }
+        if(!UpdateChecksum.Matches(partial,info.Sha256)) {
+            File.Delete(partial);
+            throw new InvalidOperationException("Tarkistussumma ei täsmää, joten pakettia ei avata.");
+        }
+        File.Move(partial,target,true);
+        return target;
+    }
     public void Dispose()=>http.Dispose();
+}
+
+/// <summary>SHA-256-tarkistus ladatulle päivitykselle.</summary>
+public static class UpdateChecksum {
+    public static string Sha256Hex(string path) {
+        using var stream=File.OpenRead(path);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
+    }
+    /// <summary>Täsmääkö tiedosto odotettuun summaan (kirjainkoko ei merkitse). Puuttuva summa = ei täsmää.</summary>
+    public static bool Matches(string path,string? expected) {
+        var want=(expected??"").Trim().ToLowerInvariant();
+        if(want.Length!=64||!File.Exists(path))return false;
+        return Sha256Hex(path)==want;
+    }
 }

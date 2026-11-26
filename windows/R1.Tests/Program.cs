@@ -2163,6 +2163,19 @@ Test("Ruutunäkymä: oletus on aiempi kaavionäkymä, JSON ja asettelu ilman koo
     try{TileLayouts.Save(root,"p1",moved);Assert(TileLayouts.Load(root,"p1").Tiles.Count==3,"tallennus projektikohtaisesti");Assert(TileLayouts.Load(root,"p2").Tiles.Count==1,"toinen projekti = oletus");TileLayouts.Save(root,"p1",null);Assert(TileLayouts.Load(root,"p1").Tiles.Count==1,"palauta oletus");}
     finally{Directory.Delete(root,true);}
 });
+Test("Päivityspaketin SHA-256: täsmäävä hyväksytään, väärä tai puuttuva hylätään",()=>{
+    var path=Path.GetTempFileName();
+    try {
+        File.WriteAllText(path,"abc");
+        const string abc="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        Assert(UpdateChecksum.Sha256Hex(path)==abc,"summa");
+        Assert(UpdateChecksum.Matches(path,abc),"täsmää");
+        Assert(UpdateChecksum.Matches(path," "+abc.ToUpperInvariant()+" "),"kirjainkoko");
+        Assert(!UpdateChecksum.Matches(path,abc.Replace('b','c')),"väärä summa");
+        Assert(!UpdateChecksum.Matches(path,null)&&!UpdateChecksum.Matches(path,"")&&!UpdateChecksum.Matches(path,"abc"),"puuttuva summa");
+        Assert(!UpdateChecksum.Matches(path+".none",abc),"puuttuva tiedosto");
+    } finally {File.Delete(path);}
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

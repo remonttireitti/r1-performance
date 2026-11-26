@@ -630,19 +630,30 @@ public sealed class Station : Notify, IDisposable {
             Changed(nameof(UpdateAvailable));Changed(nameof(HasUpdate));Changed(nameof(UpdateCheckMessage));Changed(nameof(UpdateButtonLabel));Refresh();
         });
     }
-    /// <summary>Avaa päivityspaketin selaimessa.</summary>
-    public void OpenUpdateDownload() {
-        var url=UpdateAvailable?.DownloadUrl??"";
+    /// <summary>Päivityksen lataus on käynnissä.</summary>
+    private bool updateDownloading;
+    /// <summary>
+    /// Lataa päivityspaketin sovelluksen sisällä Lataukset-kansioon, tarkistaa
+    /// sen SHA-256-summan ja näyttää tarkistetun zipin Resurssienhallinnassa.
+    /// Käyttäjä purkaa zipin ja korvaa exen itse. Väärä summa: pakettia ei avata.
+    /// </summary>
+    public async Task OpenUpdateDownload() {
+        if(updateDownloading||UpdateAvailable is not {} info)return;
+        var url=info.DownloadUrl??"";
         if(url==""){Message="Päivityksen latausosoite puuttuu.";Refresh();return;}
         if(!url.StartsWith("http://",StringComparison.OrdinalIgnoreCase)&&!url.StartsWith("https://",StringComparison.OrdinalIgnoreCase)) {
-            // Vain verkko-osoite avataanan, jotta väärä arvo ei käynnistä mitään muuta.
+            // Vain verkko-osoite ladataan, jotta väärä arvo ei käynnistä mitään muuta.
             Message="Päivityksen latausosoite ei ole kelvollinen.";Refresh();return;
         }
+        updateDownloading=true;Message=$"Ladataan päivitystä {info.VersionName}…";Refresh();
         try {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});
-        } catch(Exception e) {
-            Message="Latauksen avaaminen epäonnistui: "+e.Message;Refresh();
-        }
+            var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+            var zip=await updateClient.DownloadAsync(info,folder,life.Token);
+            Message=$"Päivitys {info.VersionName} ladattu ja tarkistettu: {zip}. Sulje ohjelma, pura zip ja korvaa vanha exe.";Refresh();
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe","/select,\""+zip+"\""){UseShellExecute=true});
+        } catch(Exception e) when(e is not OperationCanceledException) {
+            Message="Päivityksen lataus epäonnistui: "+e.Message;Refresh();
+        } finally {updateDownloading=false;}
     }
     /// <summary>Suorittaa toiminnon käyttöliittymän säikeellä.</summary>
     private void OnUiThread(Action action) {
