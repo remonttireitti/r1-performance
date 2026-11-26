@@ -47,6 +47,16 @@ import fi.remonttireitti.r1.measurement.clampCheck
 import fi.remonttireitti.r1.measurement.slotValue
 import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.ui.theme.R1Colors
+import androidx.compose.ui.platform.LocalContext
+import fi.remonttireitti.r1.measurement.LogPhAvailability
+import fi.remonttireitti.r1.store.TileLayoutStore
+import fi.remonttireitti.r1.ui.tiles.COP_SOURCE
+import fi.remonttireitti.r1.ui.tiles.ProjectLayout
+import fi.remonttireitti.r1.ui.tiles.TileConfig
+import fi.remonttireitti.r1.ui.tiles.TileEditBar
+import fi.remonttireitti.r1.ui.tiles.TileGrid
+import fi.remonttireitti.r1.ui.tiles.TileLayouts
+import fi.remonttireitti.r1.ui.tiles.TileType
 import java.time.Duration
 import java.time.Instant
 import kotlin.math.cos
@@ -60,8 +70,10 @@ import kotlin.math.sin
  * -sovelluksessa. Sen lisäksi näytetään projektin omat mittauspisteet, joten
  * sama sovellus näyttää aina juuri kohteen mittauspisteet.
  *
- * Kaaviota ei ole: kaikki mitattu näkyy suoraan näytöllä, valmius on yksi
- * rivi mittareiden alla. Tallennusjakso aloitetaan ja lopetetaan sivun
+ * Näkymä koostuu ruuduista (ui/tiles): oletuksena painemittarit,
+ * mittauspisteet, valmius, käsinsyöttö ja tulokset. Käyttäjä voi
+ * muokkaustilassa lisätä, poistaa, järjestää ja muuttaa ruutujen kokoa
+ * (myös arvo-, trendi- ja log p-h -ruudut). Tallennusjakso aloitetaan ja lopetetaan sivun
  * alareunan napista.
  *
  * @param state sovelluksen tila
@@ -191,77 +203,194 @@ fun LivePage(
         }
     }
 
+    // Mittausnäkymä on järjestetty lista ruutuja (Molaplanin periaate).
+    // Asettelu tallennetaan projektikohtaisesti tabletille; oletusnäkymä on
+    // aiempi etusivu sellaisenaan.
+    val context = LocalContext.current
+    val layoutStore = remember { TileLayoutStore(context) }
+    var layout by remember(state.projectId) { mutableStateOf(layoutStore.load(state.projectId)) }
+    var editingLayout by remember { mutableStateOf(false) }
+    fun changeLayout(next: ProjectLayout) {
+        layout = next
+        layoutStore.save(state.projectId, next)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (gauges.isNotEmpty()) {
-            WebCard {
-                WebSectionHead(
-                    kicker = "Testo Smart",
-                    title = "Painemittarit",
-                    subtitle = "Napauta mittaria, jos haluat täydentää puuttuvan lukeman käsin",
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                GaugeGrid(points = gauges, onEdit = { editing = it })
-            }
-        }
+        TileEditBar(
+            editing = editingLayout,
+            onToggle = { editingLayout = !editingLayout },
+            onAdd = { type, source -> changeLayout(TileLayouts.add(layout, type, source)) },
+            onReset = {
+                layoutStore.reset(state.projectId)
+                layout = TileLayouts.default()
+            },
+        )
 
-        if (numbers.isNotEmpty()) {
-            WebCard {
-                WebSectionHead(
-                    kicker = "Välitettävät lukemat",
-                    title = project?.name ?: "Mittauspisteet",
-                    subtitle = "Lukemat tulevat mittareilta. Napauta pistettä, jos anturi puuttuu.",
+        TileGrid(
+            layout = layout,
+            editing = editingLayout,
+            onLayoutChange = { changeLayout(it) },
+        ) { tile ->
+            when (tile.type) {
+                TileType.Gauges -> if (gauges.isNotEmpty()) {
+                    WebCard {
+                        WebSectionHead(
+                            kicker = "Testo Smart",
+                            title = "Painemittarit",
+                            subtitle = "Napauta mittaria, jos haluat täydentää puuttuvan lukeman käsin",
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        GaugeGrid(points = gauges, onEdit = { editing = it })
+                    }
+                } else if (editingLayout) {
+                    EmptyTile("Ei painemittareita tässä projektissa")
+                }
+
+                TileType.Readings -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (numbers.isNotEmpty()) {
+                        WebCard {
+                            WebSectionHead(
+                                kicker = "Välitettävät lukemat",
+                                title = project?.name ?: "Mittauspisteet",
+                                subtitle = "Lukemat tulevat mittareilta. Napauta pistettä, jos anturi puuttuu.",
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            NumberGrid(
+                                points = numbers,
+                                clampSummary = clamp?.summary,
+                                clampOk = clamp?.ok == true,
+                                clampOpen = clampOpen,
+                                onEdit = { editing = it },
+                                onToggleClamp = { clampOpen = !clampOpen },
+                            )
+                        }
+                    } else if (editingLayout) {
+                        EmptyTile("Ei mittauspisteitä")
+                    }
+
+                    if (clampOpen) {
+                        WebCard {
+                            ClampCheckPanel(
+                                electrical = state.electrical,
+                                threePhase = state.supplyPhase.usesThreeMeters,
+                                measuresPhases = state.electricalSource.measuresPhases,
+                            )
+                        }
+                    }
+                }
+
+                TileType.Readiness -> ReadinessStrip(
+                    rows = rows,
+                    expanded = readinessOpen,
+                    onToggle = { readinessOpen = !readinessOpen },
+                    onRow = { row ->
+                        when (row.id) {
+                            ReadyId.Project -> onOpenProject()
+                            ReadyId.Testo -> onOpenDevice(DeviceTarget.Testo)
+                            ReadyId.Electrical -> onOpenDevice(DeviceTarget.Electrical)
+                            ReadyId.Cloud -> onOpenDevice(DeviceTarget.Cloud)
+                        }
+                    },
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                NumberGrid(
-                    points = numbers,
+
+                TileType.ManualInput -> WebGhostButton(
+                    text = "Käsinsyöttö",
+                    onClick = { manualOpen = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                // Tulokset: vain rivit, joilla on lukema.
+                TileType.Results -> ResultsPanel(state = state)
+
+                TileType.Value -> ValueTile(
+                    tile = tile,
+                    state = state,
+                    points = points,
                     clampSummary = clamp?.summary,
                     clampOk = clamp?.ok == true,
                     clampOpen = clampOpen,
                     onEdit = { editing = it },
                     onToggleClamp = { clampOpen = !clampOpen },
                 )
-            }
-        }
 
-        if (clampOpen) {
-            WebCard {
-                ClampCheckPanel(
-                    electrical = state.electrical,
-                    threePhase = state.supplyPhase.usesThreeMeters,
-                    measuresPhases = state.electricalSource.measuresPhases,
-                )
-            }
-        }
+                TileType.Trend -> TrendCombinedChartCard(history = state.history)
 
-        ReadinessStrip(
-            rows = rows,
-            expanded = readinessOpen,
-            onToggle = { readinessOpen = !readinessOpen },
-            onRow = { row ->
-                when (row.id) {
-                    ReadyId.Project -> onOpenProject()
-                    ReadyId.Testo -> onOpenDevice(DeviceTarget.Testo)
-                    ReadyId.Electrical -> onOpenDevice(DeviceTarget.Electrical)
-                    ReadyId.Cloud -> onOpenDevice(DeviceTarget.Cloud)
+                // Log p-h piirretään vasta, kun kaikki sen lukemat ovat olemassa.
+                TileType.LogPh -> if (LogPhAvailability.canDraw(state.effectiveSensors)) {
+                    LogPhPage(state = state)
+                } else {
+                    EmptyTile("Log p-h -kaavio näkyy, kun kaikki sen tarvitsemat lukemat ovat olemassa")
                 }
-            },
-        )
-
-        WebGhostButton(
-            text = "Käsinsyöttö",
-            onClick = { manualOpen = true },
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        // Tulokset: vain rivit, joilla on lukema.
-        ResultsPanel(state = state)
+            }
+        }
 
         FriendlyErrorBlock(raw = state.recordingError, place = ErrorPlace.Cloud)
+    }
+}
+
+/**
+ * Yksittäisen arvon ruutu.
+ *
+ * Paineet näytetään ympyrämittarina ja muut numerokorttina, kuten
+ * mittauspisteiden ruudukossa. COP luetaan laskennan tuloksesta.
+ */
+@Composable
+private fun ValueTile(
+    tile: TileConfig,
+    state: AppState,
+    points: List<LivePoint>,
+    clampSummary: String?,
+    clampOk: Boolean,
+    clampOpen: Boolean,
+    onEdit: (LivePoint) -> Unit,
+    onToggleClamp: () -> Unit,
+) {
+    if (tile.source == COP_SOURCE) {
+        NumberCard(
+            point = LivePoint(null, "COP", state.cop?.cop, "", ""),
+            onEdit = {},
+        )
+        return
+    }
+    val role = runCatching { ProbeRole.valueOf(tile.source.orEmpty()) }.getOrNull() ?: run {
+        EmptyTile("Tuntematon arvo")
+        return
+    }
+    val point = points.firstOrNull { it.role == role } ?: LivePoint(
+        role = role,
+        label = role.label,
+        value = liveRoleValue(role, state.effectiveSensors, state.effectivePowerKw),
+        unit = unitFor(role),
+        channel = sourceChannel(state, role).ifBlank { channelLabel(state, role) },
+    ).let { if (role == ProbeRole.ElectricalPower) it.asElectrical(state) else it }
+    val electrical = role == ProbeRole.ElectricalPower
+    if (point.range() != null) {
+        GaugeCard(point = point, onEdit = { onEdit(point) })
+    } else {
+        NumberCard(
+            point = point,
+            onEdit = { if (electrical) onToggleClamp() else onEdit(point) },
+            footer = if (electrical) clampSummary else null,
+            footerOk = clampOk,
+            hint = if (electrical) {
+                if (clampOpen) "Sulje pihtitarkistus" else "Pihtien tarkistus"
+            } else {
+                null
+            },
+        )
+    }
+}
+
+/** Tyhjän ruudun paikkamerkki muokkaustilassa. */
+@Composable
+private fun EmptyTile(text: String) {
+    WebCard {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = R1Colors.TextMuted)
     }
 }
 
