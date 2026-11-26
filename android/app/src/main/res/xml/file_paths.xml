@@ -8,4 +8,8 @@
     <files-path
         name="reports"
         path="reports/" />
+    <!-- Ladattu ja tarkistettu päivitys-APK, jonka Androidin asentaja avaa. -->
+    <cache-path
+        name="updates"
+        path="updates/" />
 </paths>

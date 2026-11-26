@@ -22,6 +22,7 @@ import java.net.URL
  * @param sizeBytes APK-tiedoston koko tavuina
  * @param notes päivityksen pääkohdat (valinnainen)
  * @param publishedAt julkaisuajankohta (valinnainen)
+ * @param sha256 APK-tiedoston SHA-256-tarkistussumma (valinnainen; ilman sitä ei asenneta)
  */
 data class AppUpdateInfo(
     val versionName: String,
@@ -29,6 +30,7 @@ data class AppUpdateInfo(
     val sizeBytes: Long,
     val notes: String?,
     val publishedAt: String?,
+    val sha256: String? = null,
 )
 
 /**
@@ -230,6 +232,7 @@ class AppUpdateClient(
                 sizeBytes = obj.longOrNull("sizeBytes") ?: 0L,
                 notes = obj.stringOrNull("notes")?.trim()?.takeIf { it.isNotEmpty() },
                 publishedAt = obj.stringOrNull("publishedAt")?.trim()?.takeIf { it.isNotEmpty() },
+                sha256 = obj.stringOrNull("sha256")?.trim()?.takeIf { it.isNotEmpty() },
             )
         }
 

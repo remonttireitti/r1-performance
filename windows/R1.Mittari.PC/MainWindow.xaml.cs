@@ -316,7 +316,7 @@ public partial class MainWindow : Window {
     /// <summary>
     /// Avaa päivityspaketin oletusselaimeen.
     /// </summary>
-    private void OpenUpdateClick(object sender,RoutedEventArgs e)=>station.OpenUpdateDownload();
+    private async void OpenUpdateClick(object sender,RoutedEventArgs e)=>await Guard(station.OpenUpdateDownload);
     /// <summary>
     /// Syöttövaihe ja sähkömittari tulevat mittausprojektista.
     ///

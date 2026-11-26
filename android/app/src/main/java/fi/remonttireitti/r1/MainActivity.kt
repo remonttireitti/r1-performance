@@ -6,7 +6,9 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,6 +18,10 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import fi.remonttireitti.r1.update.ApkDownloadResult
+import fi.remonttireitti.r1.update.ApkDownloader
+import kotlinx.coroutines.launch
 import fi.remonttireitti.r1.service.MeasurementKeepAliveService
 import fi.remonttireitti.r1.ui.MeasurementViewModel
 import fi.remonttireitti.r1.ui.R1AppScreen
@@ -167,21 +173,52 @@ class MainActivity : ComponentActivity() {
         notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
+    /** Päivityksen lataus on käynnissä: toista latausta ei aloiteta. */
+    private var updateDownloading = false
+
     /**
-     * Avaa uusin sovellusversio selaimessa, jotta APK voidaan ladata ja
-     * asentaa.
+     * Lataa uusimman version sovelluksen sisällä, tarkistaa sen SHA-256-summan
+     * ja avaa Androidin oman asentajan, joka kysyy käyttäjältä vahvistuksen.
      *
-     * Tyhjä tai virheellinen osoite jätetään huomiotta: päivitys on
-     * vapaaehtoinen eikä sen puuttuminen saa kaataa sovellusta.
+     * Ensimmäisellä kerralla Android vaatii luvan asentaa tästä sovelluksesta:
+     * avataan asetus, ja käyttäjä painaa päivitystä uudelleen luvan jälkeen.
+     * Väärä tai puuttuva tarkistussumma estää asennuksen.
      *
      * @param url APK-tiedoston osoite
      */
     private fun openUpdate(url: String) {
-        if (url.isBlank()) return
-        runCatching {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        if (url.isBlank() || updateDownloading) return
+        val info = viewModel.state.value.updateAvailable?.takeIf { it.apkUrl == url } ?: return
+        if (!packageManager.canRequestPackageInstalls()) {
+            toast("Salli asennus tästä sovelluksesta ja paina päivitystä uudelleen.")
+            runCatching {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
+                )
+            }
+            return
+        }
+        updateDownloading = true
+        toast("Ladataan päivitystä ${info.versionName}…")
+        lifecycleScope.launch {
+            val result = ApkDownloader.download(info, File(cacheDir, "updates"))
+            updateDownloading = false
+            when (result) {
+                is ApkDownloadResult.Failed -> toast(result.message)
+                is ApkDownloadResult.Ready -> runCatching {
+                    val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", result.file)
+                    startActivity(
+                        Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        },
+                    )
+                }.onFailure { toast("Asentajan avaus epäonnistui: ${it.message}") }
+            }
         }
     }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     /**
      * Jakaa valmiin PDF-raportin käyttäjän valitsemalle sovellukselle.
