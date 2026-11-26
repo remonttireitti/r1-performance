@@ -2148,6 +2148,21 @@ static PressureTest.Baseline Baseline(long start,double pressure,double temperat
     return PressureTest.ParseBaseline(json.RootElement)!;
 }
 
+Test("Ruutunäkymä: oletus on aiempi kaavionäkymä, JSON ja asettelu ilman koordinaatteja",()=>{
+    var def=TileLayouts.Default();
+    Assert(def.Tiles.Count==1&&def.Tiles[0].Type==TileType.Schematic&&def.Tiles[0].Size==TileSize.Wide,"oletus = koko leveyden kaavio");
+    var layout=TileLayouts.Add(TileLayouts.Add(def,TileType.Value,"p_low_barg"),TileType.Value,"cop");
+    var round=TileLayouts.Decode(TileLayouts.Encode(layout));
+    Assert(round.Tiles.Select(t=>t.Source).SequenceEqual(layout.Tiles.Select(t=>t.Source))&&round.Tiles[1].Type==TileType.Value,"JSON-kierros");
+    Assert(TileLayouts.Decode("{rikki").Tiles.Count==1,"viallinen JSON -> oletus");
+    var moved=TileLayouts.Move(layout,layout.Tiles[2].Id,-5);Assert(moved.Tiles[0].Source=="cop","siirto alkuun");
+    var rows=TileLayouts.Rows(moved.Tiles,2);Assert(rows.Count==3&&rows[0].Count==1&&rows[1].Single().Type==TileType.Schematic,"leveä ruutu omalle rivilleen");
+    Assert(TileLayouts.CycleSize(moved,moved.Tiles[0].Id).Tiles[0].Size==TileSize.Wide,"koko vaihtuu");
+    Assert(TileLayouts.Remove(moved,moved.Tiles[0].Id).Tiles.Count==2,"poisto");
+    var root=Path.Combine(Path.GetTempPath(),"r1-tiles-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
+    try{TileLayouts.Save(root,"p1",moved);Assert(TileLayouts.Load(root,"p1").Tiles.Count==3,"tallennus projektikohtaisesti");Assert(TileLayouts.Load(root,"p2").Tiles.Count==1,"toinen projekti = oletus");TileLayouts.Save(root,"p1",null);Assert(TileLayouts.Load(root,"p1").Tiles.Count==1,"palauta oletus");}
+    finally{Directory.Delete(root,true);}
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

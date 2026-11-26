@@ -25,7 +25,7 @@ public partial class MainWindow : Window {
         // lasketaan uudelleen, jotta koko näytön tila ei mene näytön ulkopuolelle.
         FitToWorkArea();
         var args=Environment.GetCommandLineArgs();var index=Array.IndexOf(args,"--smoke");smoke=index>=0;
-        try{station=new Station(smoke);DataContext=station;}
+        try{station=new Station(smoke);DataContext=station;Board.Attach(station);}
         catch(Exception e){MessageBox.Show("R1 Mittari PC ei voinut avata paikallisia asetuksia. Tiedostoja ei poistettu.\n"+e.Message,"R1 Mittari PC");throw;}
         Loaded+=async(_,_)=> {
             station.Start();
