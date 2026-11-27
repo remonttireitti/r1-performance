@@ -126,6 +126,8 @@ public record PowerData(Dictionary<string,double?> Values) {
     public double? EspCondInC {get;init;}
     /// <summary>Lauhduttimen väliaine ulos, °C.</summary>
     public double? EspCondOutC {get;init;}
+    /// <summary>Paketissa on ainakin yksi käyttökelpoinen paine tai lämpötila. Pelkät lämpötilat (myös LoRa-solmujen) riittävät.</summary>
+    public bool HasEspValue => EspLowBarG!=null || EspHighBarG!=null || EspSuctionC!=null || EspDischargeC!=null || EspExpansionOutC!=null || EspLiquidC!=null || EspEvapInC!=null || EspEvapOutC!=null || EspCondInC!=null || EspCondOutC!=null;
     public double? EffectiveKw(bool threePhase) => Values.GetValueOrDefault(threePhase ? "tp" : "p1");
     public static PowerData Parse(string body) {
         using var doc=JsonDocument.Parse(body); var root=doc.RootElement;

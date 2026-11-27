@@ -1046,8 +1046,8 @@ public sealed class Station : Notify, IDisposable {
             Save();
         } finally{editing=false;}
     }
-    /// Onko ESP32-paine tuore ja käyttökelpoinen.
-    private bool EspPressureFresh=>lastEspPressure is {} seen && DateTimeOffset.UtcNow-seen<TimeSpan.FromSeconds(15) && espPressure is {} parsed && (parsed.EspLowBarG!=null || parsed.EspHighBarG!=null);
+    /// Onko ESP32-pääyksikön data tuore ja käyttökelpoinen: paine tai pelkkä lämpötila riittää.
+    private bool EspPressureFresh=>lastEspPressure is {} seen && DateTimeOffset.UtcNow-seen<TimeSpan.FromSeconds(15) && espPressure is {} parsed && parsed.HasEspValue;
     /// Teston painekanava tai sidottu painepaikka voittaa ESP32:n samalla puolella.
     private bool TestoPressureAssigned(string role) {
         if(Rows.Any(r=>r.Role==role && r.Channel.Kind==Kind.Pressure)) return true;

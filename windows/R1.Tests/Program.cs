@@ -110,6 +110,14 @@ Test("ESP pressure fills only the side Testo is not assigned to",()=>{
     Near(reading.payload["p_low_barg"],2.1);
     Assert(reading.payload["p_high_barg"]==null,"korkeapaine jää Testolle");
 });
+Test("ESP temperatures without pressures count as live data",()=>{
+    var parsed=PowerData.Parse("{\"v_supply\":5.17,\"ratio_low\":0.0128,\"ratio_high\":0.0000,\"fault_low\":1,\"fault_high\":1,\"fault_supply\":0,\"p_low\":null,\"p_high\":null,\"t_suction\":null,\"t_evap_in\":15.03,\"t_evap_out\":null}");
+    Assert(parsed.EspLowBarG==null && parsed.EspHighBarG==null,"vialliset paineet pysyvät nullina");
+    Near(parsed.EspEvapInC,15.03);
+    Assert(parsed.HasEspValue,"pelkkä LoRa-lämpötila riittää");
+    var empty=PowerData.Parse("{\"fault_low\":1,\"fault_high\":1,\"fault_supply\":0,\"p_low\":null,\"p_high\":null,\"t_evap_in\":null}");
+    Assert(!empty.HasEspValue,"ei arvoja, ei tuoretta dataa");
+});
 Test("ESP temperatures parse and fill unassigned points",()=>{
     var parsed=PowerData.Parse("{\"p_low\":2.15,\"p_high\":18.4,\"fault_low\":0,\"fault_high\":0,\"fault_supply\":0,\"t_suction\":8.25,\"t_discharge\":78.1,\"t_expansion\":6.5,\"t_liquid\":null,\"t_evap_in\":7.1,\"t_evap_out\":4.2,\"t_cond_in\":30.0,\"t_cond_out\":0}");
     Near(parsed.EspSuctionC,8.25);
