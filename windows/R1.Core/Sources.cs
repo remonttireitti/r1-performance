@@ -223,6 +223,9 @@ public static class EspPressureRelay {
         return list;
     }
 
+    /// <summary>Onko joukossa tuore, käyttökelpoinen arvo tälle roolille.</summary>
+    public static bool HasRole(IEnumerable<Input> inputs,string role)=>inputs.Any(i=>i.Role==role && i.Fresh && i.Channel.Value is {} value && double.IsFinite(value));
+
     /// <summary>Väliaineen tulo- tai lähtörooli puolen tyypin mukaan. Null = piilossa.</summary>
     public static string? MediumRole(string prefix,string? side,bool inlet) {
         if(side=="direct")return null;
