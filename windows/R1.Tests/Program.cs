@@ -142,6 +142,14 @@ Test("ESP temperatures parse and fill unassigned points",()=>{
     Assert(EspPressureRelay.MediumRole("Evap","direct",true)==null);
     Assert(EspPressureRelay.MediumRole("Cond",null,true)=="CondInTemperature","ilman projektia neste");
 });
+Test("Fresh ESP temperatures count as measured, so manuals yield",()=>{
+    var esp=EspPressureRelay.TemperatureInputs(_=>false,"brine","water",null,null,null,null,34.31,34.75,null,null);
+    Assert(EspPressureRelay.HasRole(esp,"EvapInTemperature"),"keruu sisään ESP:ltä");
+    Assert(EspPressureRelay.HasRole(esp,"EvapOutTemperature"),"keruu ulos ESP:ltä");
+    Assert(!EspPressureRelay.HasRole(esp,"CondInTemperature"),"ei lauhdutinta");
+    var stale=new[]{new Input(new Channel("ESP32","ESP32","EvapInTemperature","EvapInTemperature",Kind.Temperature,4.0,"°C"),"EvapInTemperature",false)};
+    Assert(!EspPressureRelay.HasRole(stale,"EvapInTemperature"),"vanhentunut ESP ei voita käsinarvoa");
+});
 Test("Testo-mittari lähettää virran ja 3-vaiheen arvion",()=>{
     var current=new Channel("t","T770","ClampCurrentAC","1",Kind.Current,4.2,"A");
     var reading=engine.Build("PC-T",new[]{new Input(current,"ElectricalCurrent",true)},null,true,"R410A",new(),time,out _,electricalMeter:"testo");

@@ -510,7 +510,7 @@ public sealed class Station : Notify, IDisposable {
     /// </summary>
     private bool MeterHasElectricalReading=>Current?.payload.GetValueOrDefault("electrical_power_w") is {} powerW&&powerW>0
         ||Current?.payload.GetValueOrDefault("electrical_current_a") is {} currentA&&currentA>0;
-    private IEnumerable<ManualInput> ActiveManualInputs=>ManualInputs.Where(m=>m.Value!=null && (m.Role.Id=="ElectricalPower" || IsRoleRelevant(m.Role.Id)) && !(m.Role.Id=="ElectricalPower"&&MeterHasElectricalReading&&(!HasProject||SupplyPhase!=null)) && !Rows.Any(r=>r.Role==m.Role.Id && r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow)));
+    private IEnumerable<ManualInput> ActiveManualInputs=>ManualInputs.Where(m=>m.Value!=null && (m.Role.Id=="ElectricalPower" || IsRoleRelevant(m.Role.Id)) && !(m.Role.Id=="ElectricalPower"&&MeterHasElectricalReading&&(!HasProject||SupplyPhase!=null)) && !Rows.Any(r=>r.Role==m.Role.Id && r.Channel.Value!=null && r.Link.Fresh(DateTimeOffset.UtcNow)) && !EspPressureRelay.HasRole(EspPressureInputs(DateTimeOffset.UtcNow),m.Role.Id));
     private IEnumerable<ManualCalculatedInput> ActiveManualCalculated=>ManualCalculatedInputs.Where(m=>m.Value!=null);
     /// <summary>
     /// Projektin käsinsyötetyt arvot, jotka ovat tällä hetkellä käytössä.
@@ -853,7 +853,7 @@ public sealed class Station : Notify, IDisposable {
             return Format(value)+(hand?" (käsin)":"");
         }
     }
-    public Dictionary<string,double?> LiveRoles=>Rows.Where(r=>r.Role!="None" && IsRoleRelevant(r.Role) && r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>new KeyValuePair<string,double?>(r.Role,r.Channel.Value)).Concat(projectInputs.Select(i=>new KeyValuePair<string,double?>(i.Role,i.Channel.Value))).Concat(ActiveManualInputs.Select(m=>new KeyValuePair<string,double?>(m.Role.Id,m.Value))).GroupBy(r=>r.Key).ToDictionary(g=>g.Key,g=>g.Last().Value);
+    public Dictionary<string,double?> LiveRoles=>Rows.Where(r=>r.Role!="None" && IsRoleRelevant(r.Role) && r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>new KeyValuePair<string,double?>(r.Role,r.Channel.Value)).Concat(EspPressureInputs(DateTimeOffset.UtcNow).Select(i=>new KeyValuePair<string,double?>(i.Role,i.Channel.Value))).Concat(projectInputs.Select(i=>new KeyValuePair<string,double?>(i.Role,i.Channel.Value))).Concat(ActiveManualInputs.Select(m=>new KeyValuePair<string,double?>(m.Role.Id,m.Value))).GroupBy(r=>r.Key).ToDictionary(g=>g.Key,g=>g.Last().Value);
     public PowerData? LivePower=>MeterFresh?EffectivePower:null;
     public int? SupplyPhase=>EffectiveSupplyPhase;
     public bool ElectricalEnabled=>SelectedProjectConfiguration?.ElectricalEnabled??true;
@@ -1432,8 +1432,9 @@ public sealed class Station : Notify, IDisposable {
             if(role==null||!double.IsFinite(point.Value))continue;
             // Kohteen kokoonpanoon kuulumaton piste jätetään pois.
             if(!(project?.IsRelevantRole(role)??true))continue;
-            // Anturin arvo on aina ensisijainen.
+            // Anturin arvo on aina ensisijainen: Testo tai tuore ESP.
             if(Rows.Any(r=>r.Role==role&&r.Channel.Value!=null&&r.Link.Fresh(now)))continue;
+            if(EspPressureRelay.HasRole(EspPressureInputs(now),role))continue;
             var unit=Measurement.FieldUnit(role);
             result.Add(new Input(new Channel("PROJEKTI-"+role,"Projekti",role,"1",Roles.Find(role).Kind,point.Value,unit),role,true));
         }
