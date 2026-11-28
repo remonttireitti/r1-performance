@@ -13,13 +13,19 @@ public sealed class ManualValueWindow : Window {
     /// <summary>Syötetty teksti, tai tyhjä jos käsinarvo poistetaan. Null, jos peruutettiin.</summary>
     public string? Result {get;private set;}
 
-    public ManualValueWindow(string caption,string unit,string current,bool hasManual) {
+    public ManualValueWindow(string caption,string unit,string current,bool hasManual,string? note=null) {
         Title="Käsinarvo";
         Width=360;SizeToContent=SizeToContent.Height;ResizeMode=ResizeMode.NoResize;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         Background=Brush("#12151C");Foreground=Brush("#FFFFFF");
         var root=new StackPanel{Margin=new Thickness(16,14,16,16)};
         root.Children.Add(Label(caption.ToUpperInvariant(),11,Brush("#A0AAB8"),true));
+        if(!string.IsNullOrWhiteSpace(note)) {
+            root.Children.Add(new TextBlock{
+                Text=note.Trim(),
+                TextWrapping=TextWrapping.Wrap,Foreground=Brush("#E8D48B"),FontSize=12,Margin=new Thickness(0,8,0,0),
+            });
+        }
         root.Children.Add(new TextBlock{
             Text="Anturin lukema voittaa käsinarvon. Poisto palauttaa mittaukseen tai arvioon. Arvoa ei lähetetä anturimittauksena.",
             TextWrapping=TextWrapping.Wrap,Foreground=Brush("#C6B68B"),FontSize=11,Margin=new Thickness(0,6,0,10),
@@ -54,8 +60,8 @@ public sealed class ManualValueWindow : Window {
     }
 
     /// <summary>Avaa ikkunan. Palauttaa uuden tekstin, tyhjän poistoa varten, tai null jos peruutettiin.</summary>
-    public static string? Ask(Window? owner,string caption,string unit,string current,bool hasManual) {
-        var window=new ManualValueWindow(caption,unit,current,hasManual){Owner=owner};
+    public static string? Ask(Window? owner,string caption,string unit,string current,bool hasManual,string? note=null) {
+        var window=new ManualValueWindow(caption,unit,current,hasManual,note){Owner=owner};
         return window.ShowDialog()==true?window.Result:null;
     }
 

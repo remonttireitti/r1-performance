@@ -61,13 +61,13 @@ public sealed class CircuitView : FrameworkElement {
     private bool IsManualRole(string role)=>ManualRoles?.Contains(role)==true;
     private string SourceLabel(string label,string role)=>label;
     /// <summary>Kaavion arvoruudun käsinarvon muokkauspyyntö (rooli, otsikko, yksikkö).</summary>
-    public event Action<string,string,string>? ManualPointEdit;
-    private readonly List<(Rect Box,string Role,string Caption,string Unit)> manualHits=new();
-    private void Hit(Rect box,string role,string caption,string? unit=null) {
+    public event Action<string,string,string,string?>? ManualPointEdit;
+    private readonly List<(Rect Box,string Role,string Caption,string Unit,string? Note)> manualHits=new();
+    private void Hit(Rect box,string role,string caption,string? unit=null,string? note=null) {
         if(string.IsNullOrEmpty(role))return;
-        manualHits.Add((box,role,caption,unit??Measurement.FieldUnit(role)));
+        manualHits.Add((box,role,caption,unit??Measurement.FieldUnit(role),note));
     }
-    private (Rect Box,string Role,string Caption,string Unit)? HitAt(double sx,double sy) {
+    private (Rect Box,string Role,string Caption,string Unit,string? Note)? HitAt(double sx,double sy) {
         for(var i=manualHits.Count-1;i>=0;i--)if(manualHits[i].Box.Contains(sx,sy))return manualHits[i];
         return null;
     }
@@ -475,9 +475,9 @@ public sealed class CircuitView : FrameworkElement {
         var flowKind=air?SourceKindFor(flow!=null,IsManualRole(flowRole)):SourceKindFor(flow!=null,IsManualRole(flowRole),estimate!=null,flow:true);
         if(flowKind!=null){TextLeft(dc,SourceLabel(air?"ILMAMÄÄRÄ":"VIRTAAMA",flowRole),x-57,topY+224,8.5,Muted);SourceTag(dc,flowKind,x+57,topY+224);}
         else Text(dc,SourceLabel(air?"ILMAMÄÄRÄ":"VIRTAAMA",flowRole),x,topY+224,8.5,Muted,false,true);
-        var flowText=flow==null?(air? "ei mitattu":FlowEstimateNote(side)??"ei arviota"):estimate!=null?F(estimate.LitresPerSecond,2)+" l/s ("+F(flow,1)+" l/min)":F(flow,air?0:1)+" "+(air?"m³/h":"l/min");
+        var flowText=flow==null?(air? "ei mitattu":"ei arviota"):estimate!=null?F(estimate.LitresPerSecond,2)+" l/s ("+F(flow,1)+" l/min)":F(flow,air?0:1)+" "+(air?"m³/h":"l/min");
         Text(dc,flowText,x,topY+238,flow==null?9:estimate!=null?11:12,flow==null?Faint:Ink,true);
-        Hit(new Rect(x-63,topY+214,126,40),flowRole,air?"ILMAMÄÄRÄ":"VIRTAAMA",air?"m³/h":"l/min");
+        Hit(new Rect(x-63,topY+214,126,40),flowRole,air?"ILMAMÄÄRÄ":"VIRTAAMA",air?"m³/h":"l/min",air?null:FlowEstimateNote(side));
     }
     /// <summary>
     /// Lämmitys- ja keruupiiri kiinni lauhduttimessa ja höyrystimessä.
@@ -509,9 +509,9 @@ public sealed class CircuitView : FrameworkElement {
             dc.DrawRectangle(Surface,new Pen(Line,.8),new(box.X,box.Y,box.W,box.H));
             if(kind!=null){TextLeft(dc,box.Caption,box.X+6,box.Y+10,9.5,Muted);SourceTag(dc,kind,box.X+box.W-5,box.Y+10);}
             else Text(dc,box.Caption,box.X+box.W/2,box.Y+10,9.5,Muted);
-            var valueText=value==null?(isFlow&&(box.Key=="evap_flow"||box.Key=="cond_flow")?FlowEstimateNote(box.Key=="evap_flow"?"evap":"cond")??"ei arviota":"ei mitattu"):estimate!=null?F(estimate.LitresPerSecond,2)+" l/s ("+F(value,1)+" l/min)":F(value)+" "+box.Unit;
+            var valueText=value==null?(isFlow&&(box.Key=="evap_flow"||box.Key=="cond_flow")?"ei arviota":"ei mitattu"):estimate!=null?F(estimate.LitresPerSecond,2)+" l/s ("+F(value,1)+" l/min)":F(value)+" "+box.Unit;
             Text(dc,valueText,box.X+box.W/2,box.Y+(estimate?.LowReliability==true?24:26),value==null?9:estimate!=null?10:14,value==null?Faint:Ink);
-            if(BoxRoles.TryGetValue(box.Key,out var boxRole))Hit(new Rect(box.X,box.Y,box.W,box.H),boxRole,box.Caption,box.Unit);
+            if(BoxRoles.TryGetValue(box.Key,out var boxRole))Hit(new Rect(box.X,box.Y,box.W,box.H),boxRole,box.Caption,box.Unit,isFlow&&(box.Key=="evap_flow"||box.Key=="cond_flow")?FlowEstimateNote(box.Key=="evap_flow"?"evap":"cond"):null);
         }
         foreach(var text in drawing.Texts)TextAt(dc,text.Text,text.X,text.Y,text.Size,text.Size>=10?Muted:Ink,text.Anchor,text.Weight>=600);
     }
@@ -743,7 +743,7 @@ public sealed class CircuitView : FrameworkElement {
         }
         var hit=HitAt(sx,sy);
         if(hit!=null){
-            ManualPointEdit?.Invoke(hit.Value.Role,hit.Value.Caption,hit.Value.Unit);
+            ManualPointEdit?.Invoke(hit.Value.Role,hit.Value.Caption,hit.Value.Unit,hit.Value.Note);
             e.Handled=true;
         }
     }
