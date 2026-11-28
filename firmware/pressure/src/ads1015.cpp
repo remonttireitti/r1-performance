@@ -20,7 +20,11 @@ constexpr uint16_t CONFIG_BASE =
 
 bool Ads1015::begin(uint8_t i2cAddress, int sda, int scl) {
     address = i2cAddress;
-    return Wire.begin(sda, scl);
+    Wire.end();
+    if (!Wire.begin(sda, scl)) return false;
+    // Varmista, että ADS1015 vastaa. Pelkkä väylän avaus ei riitä.
+    Wire.beginTransmission(address);
+    return Wire.endTransmission() == 0;
 }
 
 bool Ads1015::readVolts(uint8_t channel, float &volts) {

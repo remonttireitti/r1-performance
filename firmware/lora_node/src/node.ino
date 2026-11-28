@@ -25,19 +25,26 @@ Adafruit_MAX31865 *rtds[R1_LORA_CHANNELS] = {&rtd1, &rtd2, &rtd3, &rtd4};
 SX1262 radio = new Module(R1_LORA_CS_PIN, R1_LORA_DIO1_PIN, R1_LORA_RST_PIN, R1_LORA_BUSY_PIN);
 
 uint32_t lastSend = 0;
+uint32_t lastRtdRetry[R1_LORA_CHANNELS] = {0, 0, 0, 0};
+constexpr uint32_t SENSOR_RETRY_MS = 3000;
 
 constexpr int kChannels = NODE_CHANNELS < 1
                               ? 1
                               : (NODE_CHANNELS > R1_LORA_CHANNELS ? R1_LORA_CHANNELS : NODE_CHANNELS);
 
-bool readRtd(Adafruit_MAX31865 &rtd, int16_t &cC) {
+void maybeRecoverRtd(Adafruit_MAX31865 &rtd, int index, uint32_t now) {
+    if (now - lastRtdRetry[index] < SENSOR_RETRY_MS) return;
+    lastRtdRetry[index] = now;
+    rtd.clearFault();
+    rtd.begin(MAX31865_2WIRE);
+}
+
+bool readRtd(Adafruit_MAX31865 &rtd, int index, uint32_t now, int16_t &cC) {
     const float celsius = rtd.temperature(RTD_NOMINAL_OHM, RTD_REF_OHM);
     const uint8_t fault = rtd.readFault();
-    if (fault != 0) {
+    if (fault != 0 || isnan(celsius) || isinf(celsius) || celsius < RTD_MIN_C || celsius > RTD_MAX_C) {
         rtd.clearFault();
-        return false;
-    }
-    if (isnan(celsius) || isinf(celsius) || celsius < RTD_MIN_C || celsius > RTD_MAX_C) {
+        maybeRecoverRtd(rtd, index, now);
         return false;
     }
     const int scaled = static_cast<int>(lroundf(celsius * 100.0f));
@@ -50,11 +57,12 @@ void fillPacket(R1LoraTemps &pkt) {
     pkt.magic = R1_LORA_MAGIC;
     pkt.node = NODE_ID;
     pkt.valid = 0;
+    const uint32_t now = millis();
     for (int i = 0; i < R1_LORA_CHANNELS; i++) {
         pkt.t_cC[i] = 0;
         if (i >= kChannels) continue;
         int16_t cC = 0;
-        if (readRtd(*rtds[i], cC)) {
+        if (readRtd(*rtds[i], i, now, cC)) {
             pkt.valid |= static_cast<uint8_t>(1u << i);
             pkt.t_cC[i] = cC;
         }

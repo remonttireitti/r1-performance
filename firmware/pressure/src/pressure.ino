@@ -88,6 +88,10 @@ float nvsOffsetLow = 0.0f;
 float nvsOffsetHigh = 0.0f;
 uint32_t zeroAt = 0;
 bool zeroed = false;
+bool adcReady = false;
+uint32_t lastAdcRetry = 0;
+uint32_t lastRtdRetry[4] = {0, 0, 0, 0};
+constexpr uint32_t SENSOR_RETRY_MS = 3000;
 
 float clampf(float value, float lo, float hi) {
     if (value < lo) return lo;
@@ -248,15 +252,20 @@ void appendTemp(char *buffer, size_t size, const char *key, const TempReading &r
     strncat(buffer, piece, size - strlen(buffer) - 1);
 }
 
-TempReading readRtd(Adafruit_MAX31865 &rtd) {
+void maybeRecoverRtd(Adafruit_MAX31865 &rtd, int index, uint32_t now) {
+    if (now - lastRtdRetry[index] < SENSOR_RETRY_MS) return;
+    lastRtdRetry[index] = now;
+    rtd.clearFault();
+    rtd.begin(MAX31865_2WIRE);
+}
+
+TempReading readRtd(Adafruit_MAX31865 &rtd, int index, uint32_t now) {
     TempReading reading;
     const float celsius = rtd.temperature(RTD_NOMINAL_OHM, RTD_REF_OHM);
     const uint8_t fault = rtd.readFault();
-    if (fault != 0) {
+    if (fault != 0 || isnan(celsius) || isinf(celsius) || celsius < RTD_MIN_C || celsius > RTD_MAX_C) {
         rtd.clearFault();
-        return reading;
-    }
-    if (isnan(celsius) || isinf(celsius) || celsius < RTD_MIN_C || celsius > RTD_MAX_C) {
+        maybeRecoverRtd(rtd, index, now);
         return reading;
     }
     reading.ok = true;
@@ -265,10 +274,25 @@ TempReading readRtd(Adafruit_MAX31865 &rtd) {
 }
 
 void readTemps(Reading &reading) {
-    reading.tSuction = readRtd(rtdSuction);
-    reading.tDischarge = readRtd(rtdDischarge);
-    reading.tExpansion = readRtd(rtdExpansion);
-    reading.tLiquid = readRtd(rtdLiquid);
+    const uint32_t now = millis();
+    reading.tSuction = readRtd(rtdSuction, 0, now);
+    reading.tDischarge = readRtd(rtdDischarge, 1, now);
+    reading.tExpansion = readRtd(rtdExpansion, 2, now);
+    reading.tLiquid = readRtd(rtdLiquid, 3, now);
+}
+
+bool beginAdc() {
+    lastAdcRetry = millis();
+    adcReady = adc.begin(ADS1015_ADDRESS, I2C_SDA_PIN, I2C_SCL_PIN);
+    if (!adcReady) Serial.println("[R1-PAINE] I2C-alustus epaonnistui");
+    else Serial.println("[R1-PAINE] I2C valmis");
+    return adcReady;
+}
+
+void maybeRetryAdc(uint32_t now) {
+    if (adcReady) return;
+    if (now - lastAdcRetry < SENSOR_RETRY_MS) return;
+    beginAdc();
 }
 
 bool remoteFresh(const RemoteNode &node, uint32_t now) {
@@ -532,9 +556,7 @@ void setup() {
     beginOled();
     // Tallennettu nollaus ladataan. Uutta nollausta ei tehdä tässä.
     loadOffsets();
-    if (!adc.begin(ADS1015_ADDRESS, I2C_SDA_PIN, I2C_SCL_PIN)) {
-        Serial.println("[R1-PAINE] I2C-alustus epaonnistui");
-    }
+    beginAdc();
     rtdSuction.begin(MAX31865_2WIRE);
     rtdDischarge.begin(MAX31865_2WIRE);
     rtdExpansion.begin(MAX31865_2WIRE);
@@ -561,9 +583,11 @@ void loop() {
     }
     pollLora();
     pollCommands();
+    maybeRetryAdc(now);
     if (now - lastPublish >= PUBLISH_INTERVAL_MS) {
         lastPublish = now;
         Reading reading = readPublishSample();
+        if (!reading.adcOk) adcReady = false;
         readTemps(reading);
         publish(reading);
     }
