@@ -319,14 +319,6 @@ public partial class MainWindow : Window {
     /// Avaa päivityspaketin oletusselaimeen.
     /// </summary>
     private async void OpenUpdateClick(object sender,RoutedEventArgs e)=>await Guard(station.OpenUpdateDownload);
-    /// <summary>
-    /// Syöttövaihe ja sähkömittari tulevat mittausprojektista.
-    ///
-    /// Valinta tehdään verkkokäyttöliittymässä, joten PC vain lukee asetukset
-    /// eikä tarjoa omaa valintaa.
-    /// </summary>
-    private void OpenManualValues(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=2;ManualEditor.IsExpanded=true;}
-
     // Piirikaavion ympärillä olevat paneelit voi piilottaa, jotta kaavio saa
     // enemmän tilaa. Tila pidetään vain täällä, ei ViewModelissa.
     private bool headerHidden;
@@ -415,7 +407,7 @@ public partial class MainWindow : Window {
     }
 
     /// <summary>Piilottaa tai palauttaa arvio- ja diagnoosirivin.</summary>
-    /// <summary>Kaavion arvoruudun käsinarvo: sama tallennus kuin MITTAUS → Käsinarvot.</summary>
+    /// <summary>Kaavion arvoruudun käsinarvo: tallennus projektiin (manual_points).</summary>
     private void OnSchematicManualEdit(string role,string caption,string unit) {
         if(station.SelectedProjectConfiguration==null){
             MessageBox.Show("Valitse mittausprojekti, jotta käsinarvo tallentuu projektiin.","Käsinarvo",MessageBoxButton.OK,MessageBoxImage.Information);
@@ -431,7 +423,6 @@ public partial class MainWindow : Window {
         }
     }
 
-    private void ClearManualValues(object sender,RoutedEventArgs e){foreach(var entry in station.ManualInputs)entry.Text="";foreach(var entry in station.ManualCalculatedInputs)entry.Text="";}
     private void OpenSensorSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=1;}
     private async void RemoveSavedUser(object sender,RoutedEventArgs e){
         if(MessageBox.Show("Poistetaanko tallennettu käyttäjä tältä PC:ltä? Pilvilähetys lopetetaan. PC:n paritus ja paikalliset mittaukset säilyvät.","Poista käyttäjä",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;

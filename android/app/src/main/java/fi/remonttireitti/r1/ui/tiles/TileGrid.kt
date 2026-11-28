@@ -167,7 +167,7 @@ private fun AddTileDialog(onDismiss: () -> Unit, onAdd: (TileType, String?) -> U
                         DialogRow(label) { onAdd(TileType.Value, key) }
                     }
                 } else {
-                    TileType.entries.forEach { type ->
+                    TileType.entries.filter { it != TileType.ManualInput }.forEach { type ->
                         DialogRow(type.label) {
                             if (type == TileType.Value) pickingSource = true else onAdd(type, null)
                         }

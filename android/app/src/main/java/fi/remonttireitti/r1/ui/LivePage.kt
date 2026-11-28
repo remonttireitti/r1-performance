@@ -160,7 +160,6 @@ fun LivePage(
     val numbers = points.filter { it.range() == null }
         .sortedBy { if (it.role == ProbeRole.ElectricalPower) 0 else 1 }
     var editing by remember { mutableStateOf<LivePoint?>(null) }
-    var manualOpen by remember { mutableStateOf(false) }
     var readinessOpen by remember { mutableStateOf(false) }
     var clampOpen by remember { mutableStateOf(false) }
     val rows = state.readinessRows()
@@ -182,27 +181,6 @@ fun LivePage(
             onSave = onManualSensorChange,
         )
     }
-    if (manualOpen) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { manualOpen = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 640.dp)
-                    .clip(WebCardShape)
-                    .background(R1Colors.BgSurface)
-                    .verticalScroll(androidx.compose.foundation.rememberScrollState())
-                    .padding(12.dp),
-            ) {
-                ManualSensorPanel(state = state, onManualSensorChange = onManualSensorChange)
-                WebGhostButton(
-                    text = "Sulje",
-                    onClick = { manualOpen = false },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-
     // Mittausnäkymä on järjestetty lista ruutuja (Molaplanin periaate).
     // Asettelu tallennetaan projektikohtaisesti tabletille; oletusnäkymä on
     // aiempi etusivu sellaisenaan.
@@ -298,11 +276,7 @@ fun LivePage(
                     },
                 )
 
-                TileType.ManualInput -> WebGhostButton(
-                    text = "Käsinsyöttö",
-                    onClick = { manualOpen = true },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                TileType.ManualInput -> { }
 
                 // Tulokset: vain rivit, joilla on lukema.
                 TileType.Results -> ResultsPanel(state = state)

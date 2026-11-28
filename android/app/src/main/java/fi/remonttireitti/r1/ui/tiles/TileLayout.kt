@@ -96,7 +96,6 @@ object TileLayouts {
             TileConfig("gauges", TileType.Gauges, size = TileSize.Wide),
             TileConfig("readings", TileType.Readings, size = TileSize.Wide),
             TileConfig("readiness", TileType.Readiness, size = TileSize.Wide),
-            TileConfig("manual", TileType.ManualInput, size = TileSize.Wide),
             TileConfig("results", TileType.Results, size = TileSize.Wide),
         ),
     )
@@ -115,10 +114,10 @@ object TileLayouts {
     /** Lukee tallennetun näkymän; viallinen tai tyhjä tieto antaa oletusnäkymän. */
     fun decode(text: String?): ProjectLayout {
         if (text.isNullOrBlank()) return default()
-        return runCatching { json.decodeFromString<ProjectLayout>(text) }
-            .getOrNull()
-            ?.takeIf { it.tiles.isNotEmpty() }
-            ?: default()
+        val loaded = runCatching { json.decodeFromString<ProjectLayout>(text) }.getOrNull()
+        val tiles = loaded?.tiles?.filter { it.type != TileType.ManualInput }.orEmpty()
+        if (tiles.isEmpty()) return default()
+        return loaded!!.copy(tiles = tiles)
     }
 
     fun add(layout: ProjectLayout, type: TileType, source: String? = null): ProjectLayout {

@@ -315,7 +315,7 @@ public sealed class CircuitView : FrameworkElement {
         var footerTop=scene.BaseHeight-78;
         var extras=new List<string>();foreach(var pair in new[]{("Humidity","Kosteus","%"),("DewPoint","Kastepiste","°C"),("CoilTemperature","Kenno CH4","°C")})if(Role(pair.Item1) is {} extraValue)extras.Add(pair.Item2+" "+F(extraValue)+" "+pair.Item3);if(extras.Count>0)Text(dc,string.Join("     ·     ",extras),layout.Width/2,footerTop+18,11,Muted);
         // Vihje: kaikki puuttuvat arvot voi täydentää käsin.
-        Text(dc,"Napsauta lukemaa: aseta tai poista käsinarvo. Vaihtoehto: MITTAUS → Käsinarvot"+(ManualRoles?.Length>0?"   ·   KÄSIN = projektin käsinarvo":""),layout.Width/2,footerTop+40,10,Muted);
+        Text(dc,"Napsauta lukemaa: aseta tai poista käsinarvo."+(ManualRoles?.Length>0?"   ·   KÄSIN = projektin käsinarvo":""),layout.Width/2,footerTop+40,10,Muted);
         // Väriselite: putkien väri kertoo, mitä putkessa kulkee. Selite on
         // vasemmalla ja kylmäaineen nimi oikealla, kuten webissä. Vesipuolen
         // värit näytetään vain, kun kaaviossa on lämmitys- tai kerupiiri.
@@ -475,7 +475,7 @@ public sealed class CircuitView : FrameworkElement {
         var flowKind=air?SourceKindFor(flow!=null,IsManualRole(flowRole)):SourceKindFor(flow!=null,IsManualRole(flowRole),estimate!=null,flow:true);
         if(flowKind!=null){TextLeft(dc,SourceLabel(air?"ILMAMÄÄRÄ":"VIRTAAMA",flowRole),x-57,topY+224,8.5,Muted);SourceTag(dc,flowKind,x+57,topY+224);}
         else Text(dc,SourceLabel(air?"ILMAMÄÄRÄ":"VIRTAAMA",flowRole),x,topY+224,8.5,Muted,false,true);
-        var flowText=flow==null?(air? "ei mitattu":FlowEstimateNote(side)??"ei mitattu"):estimate!=null?F(estimate.LitresPerSecond,2)+" l/s ("+F(flow,1)+" l/min)":F(flow,air?0:1)+" "+(air?"m³/h":"l/min");
+        var flowText=flow==null?(air? "ei mitattu":FlowEstimateNote(side)??"ei arviota"):estimate!=null?F(estimate.LitresPerSecond,2)+" l/s ("+F(flow,1)+" l/min)":F(flow,air?0:1)+" "+(air?"m³/h":"l/min");
         Text(dc,flowText,x,topY+238,flow==null?9:estimate!=null?11:12,flow==null?Faint:Ink,true);
         Hit(new Rect(x-63,topY+214,126,40),flowRole,air?"ILMAMÄÄRÄ":"VIRTAAMA",air?"m³/h":"l/min");
     }
@@ -509,7 +509,7 @@ public sealed class CircuitView : FrameworkElement {
             dc.DrawRectangle(Surface,new Pen(Line,.8),new(box.X,box.Y,box.W,box.H));
             if(kind!=null){TextLeft(dc,box.Caption,box.X+6,box.Y+10,9.5,Muted);SourceTag(dc,kind,box.X+box.W-5,box.Y+10);}
             else Text(dc,box.Caption,box.X+box.W/2,box.Y+10,9.5,Muted);
-            var valueText=value==null?(isFlow&&(box.Key=="evap_flow"||box.Key=="cond_flow")?FlowEstimateNote(box.Key=="evap_flow"?"evap":"cond")??"ei mitattu":"ei mitattu"):estimate!=null?F(estimate.LitresPerSecond,2)+" l/s ("+F(value,1)+" l/min)":F(value)+" "+box.Unit;
+            var valueText=value==null?(isFlow&&(box.Key=="evap_flow"||box.Key=="cond_flow")?FlowEstimateNote(box.Key=="evap_flow"?"evap":"cond")??"ei arviota":"ei mitattu"):estimate!=null?F(estimate.LitresPerSecond,2)+" l/s ("+F(value,1)+" l/min)":F(value)+" "+box.Unit;
             Text(dc,valueText,box.X+box.W/2,box.Y+(estimate?.LowReliability==true?24:26),value==null?9:estimate!=null?10:14,value==null?Faint:Ink);
             if(BoxRoles.TryGetValue(box.Key,out var boxRole))Hit(new Rect(box.X,box.Y,box.W,box.H),boxRole,box.Caption,box.Unit);
         }
