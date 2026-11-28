@@ -425,6 +425,16 @@ Test("Projektin manual_points ja virtaamasarakkeet ovat sama tieto kuin webissä
     var onlyHand=engine.Build("PC-T",new[]{hand},null,false,"R410A",new(),time,out _);
     Near(onlyHand.payload["p_low_barg"],4);
 });
+Test("Arvioitu virtaama Q/(cp·ρ·ΔT), sähkötehoa ei keksitä",()=>{
+    var evap=EstimatedFlow.Liquid("brine",4,-4,12);
+    Assert(evap!=null && evap.LitresPerMinute>0,"höyrystimen arvio");
+    Assert(evap!.LowReliability==false,"ΔT 8 K on luotettava");
+    Assert(EstimatedFlow.Liquid("brine",50,50.5,12)==null,"alle 1 K ei riitä");
+    Assert(EstimatedFlow.CondCapacityKw(12,null)==null,"sähkötehoa ei keksitä");
+    Assert(EstimatedFlow.CondCapacityKw(12,3)==15,"lauhdutin = kylmäteho + mitattu sähkö");
+    var reason=EstimatedFlow.MissingReason("water",50,51,null,condSide:true,hasElectricalPower:false);
+    Assert(reason!=null && reason.Contains("Sähkötehoa ei keksitä"),"lauhduttimen syy");
+});
 Test("Käsisyötetty sähköteho laskee COP:n, vaikka mittaria ei ole",()=>{var manual=new Input(new Channel("MANUAL-ElectricalPower","Käsin","ElectricalPower","1",Kind.Power,5000,"W"),"ElectricalPower",true);var inputs=new[]{new Input(new Channel("e","T115i","Temperature","1",Kind.Temperature,20,"°C"),"EvapAirInTemperature",true),new Input(new Channel("e2","T115i","Temperature","2",Kind.Temperature,10,"°C"),"EvapAirOutTemperature",true),new Input(new Channel("f","T405i","VolumeFlow","1",Kind.VolumeFlow,600,"m³/h"),"AirVolumeFlow",true),manual};var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,highPressureMeasured:false);Assert(reading.calculated["cop"]!=null,"COP käsisyötetyllä sähköteholla");Near(reading.payload["electrical_power_w"],5000);});
 Test("New refrigerant points keep their own payload keys",()=>{var inputs=new[]{new Input(new Channel("t1","T115i","Temperature","1",Kind.Temperature,8,"°C"),"ExpansionOutTemperature",true),new Input(new Channel("t2","T115i","Temperature","2",Kind.Temperature,16,"°C"),"SuctionTemperature",true)};var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _);Near(reading.payload["t_expansion_out_c"],8);Near(reading.payload["t_suction_c"],16);});
 Test("Imupuolella on vain yksi mitattu lämpötila: imuputki",()=>{
