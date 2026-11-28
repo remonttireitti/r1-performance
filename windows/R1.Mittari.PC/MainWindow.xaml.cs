@@ -408,14 +408,14 @@ public partial class MainWindow : Window {
 
     /// <summary>Piilottaa tai palauttaa arvio- ja diagnoosirivin.</summary>
     /// <summary>Kaavion arvoruudun käsinarvo: tallennus projektiin (manual_points).</summary>
-    private void OnSchematicManualEdit(string role,string caption,string unit) {
+    private void OnSchematicManualEdit(string role,string caption,string unit,string? note=null) {
         if(station.SelectedProjectConfiguration==null){
             MessageBox.Show("Valitse mittausprojekti, jotta käsinarvo tallentuu projektiin.","Käsinarvo",MessageBoxButton.OK,MessageBoxImage.Information);
             return;
         }
         var entry=station.ManualInputs.FirstOrDefault(m=>m.Role.Id==role);
         if(entry==null)return;
-        var next=ManualValueWindow.Ask(this,string.IsNullOrWhiteSpace(caption)?entry.Label:caption,string.IsNullOrWhiteSpace(unit)?entry.Unit:unit,entry.Text,entry.Value!=null);
+        var next=ManualValueWindow.Ask(this,string.IsNullOrWhiteSpace(caption)?entry.Label:caption,string.IsNullOrWhiteSpace(unit)?entry.Unit:unit,entry.Text,entry.Value!=null,note);
         if(next==null)return;
         entry.Text=next;
         if(entry.Error!=""){
