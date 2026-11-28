@@ -60,6 +60,17 @@ public sealed class CircuitView : FrameworkElement {
     public string[]? ManualRoles {get=>(string[]?)GetValue(ManualRolesProperty);set=>SetValue(ManualRolesProperty,value);}
     private bool IsManualRole(string role)=>ManualRoles?.Contains(role)==true;
     private string SourceLabel(string label,string role)=>label;
+    /// <summary>Kaavion arvoruudun käsinarvon muokkauspyyntö (rooli, otsikko, yksikkö).</summary>
+    public event Action<string,string,string>? ManualPointEdit;
+    private readonly List<(Rect Box,string Role,string Caption,string Unit)> manualHits=new();
+    private void Hit(Rect box,string role,string caption,string? unit=null) {
+        if(string.IsNullOrEmpty(role))return;
+        manualHits.Add((box,role,caption,unit??Measurement.FieldUnit(role)));
+    }
+    private (Rect Box,string Role,string Caption,string Unit)? HitAt(double sx,double sy) {
+        for(var i=manualHits.Count-1;i>=0;i--)if(manualHits[i].Box.Contains(sx,sy))return manualHits[i];
+        return null;
+    }
     private static readonly Brush MeasuredMark=B("#22C55E"),ManualMark=B("#F59E0B"),EstimatedMark=B("#FBBF24");
     private enum SourceKind { Measured, Manual, Estimated }
     /// <summary>Virtaamalla ei ole mittaria: vain KÄSIN tai ARVIO.</summary>
@@ -222,6 +233,7 @@ public sealed class CircuitView : FrameworkElement {
     }
     protected override void OnRender(DrawingContext dc) {
         base.OnRender(dc);
+        manualHits.Clear();
         // Kaavio piirtyy aina lasketusta layoutista, joten kuva on sama kuin
         // webissä myös vanhoissa projekteissa.
         var scene=BuildScene();var layout=scene.Layout;
@@ -303,7 +315,7 @@ public sealed class CircuitView : FrameworkElement {
         var footerTop=scene.BaseHeight-78;
         var extras=new List<string>();foreach(var pair in new[]{("Humidity","Kosteus","%"),("DewPoint","Kastepiste","°C"),("CoilTemperature","Kenno CH4","°C")})if(Role(pair.Item1) is {} extraValue)extras.Add(pair.Item2+" "+F(extraValue)+" "+pair.Item3);if(extras.Count>0)Text(dc,string.Join("     ·     ",extras),layout.Width/2,footerTop+18,11,Muted);
         // Vihje: kaikki puuttuvat arvot voi täydentää käsin.
-        Text(dc,"Puuttuvat arvot (ei mitattu) voi syöttää käsin: MITTAUS → Käsinarvot"+(ManualRoles?.Length>0?"   ·   KÄSIN = projektin käsinarvo":""),layout.Width/2,footerTop+40,10,Muted);
+        Text(dc,"Napsauta lukemaa: aseta tai poista käsinarvo. Vaihtoehto: MITTAUS → Käsinarvot"+(ManualRoles?.Length>0?"   ·   KÄSIN = projektin käsinarvo":""),layout.Width/2,footerTop+40,10,Muted);
         // Väriselite: putkien väri kertoo, mitä putkessa kulkee. Selite on
         // vasemmalla ja kylmäaineen nimi oikealla, kuten webissä. Vesipuolen
         // värit näytetään vain, kun kaaviossa on lämmitys- tai kerupiiri.
@@ -379,6 +391,8 @@ public sealed class CircuitView : FrameworkElement {
             if(legacyKind!=null){TextLeft(dc,(userLabel??SchematicTexts.CaptionFor(instrument.MetricKey)).ToUpper(),instrument.X-w/2+6,instrument.Y-9,9.5,Muted);SourceTag(dc,legacyKind,instrument.X+w/2-5,instrument.Y-9);}
             else Text(dc,(userLabel??SchematicTexts.CaptionFor(instrument.MetricKey)).ToUpper(),instrument.X,instrument.Y-9,9.5,Muted);
             Text(dc,value==null?"ei mitattu":F(value,2)+" °C",instrument.X,instrument.Y+7,value==null?10:13,value==null?Faint:Ink,true);
+            var legacyRole=Measurement.RoleForField(instrument.MetricKey);
+            if(legacyRole!=null)Hit(new Rect(instrument.X-w/2,instrument.Y-h/2,w,h),legacyRole,(userLabel??SchematicTexts.CaptionFor(instrument.MetricKey)).ToUpper(),"°C");
             return;
         }
         var below=instrument.Place=="below";
@@ -398,6 +412,8 @@ public sealed class CircuitView : FrameworkElement {
         if(kind!=null){TextLeft(dc,caption,instrument.X-boxW/2+6,tagY+7,SchematicTexts.BoxCaptionSize,Muted);SourceTag(dc,kind,instrument.X+boxW/2-5,tagY+7);}
         else Text(dc,caption,instrument.X,tagY+7,SchematicTexts.BoxCaptionSize,Muted);
         Text(dc,value==null?"ei mitattu":F(value,1)+" °C",instrument.X,tagY+18,value==null?10:12,value==null?Faint:Ink,true);
+        var probeRole=Measurement.RoleForField(instrument.MetricKey);
+        if(probeRole!=null)Hit(new Rect(instrument.X-boxW/2,tagY,boxW,SchematicTexts.BoxH),probeRole,caption,"°C");
         // Käyttäjän antama paikan nimi mittarin vieressä, kuten webissä. Jos
         // paikalle on jo jokin muu teksti, nimi siirtyy omaan riviinsä.
         // Kuumakaasun kohdalla nimeä käytetään kompressorin omaa nimeä, joten
@@ -445,11 +461,13 @@ public sealed class CircuitView : FrameworkElement {
             if(kind!=null){TextLeft(dc,SourceLabel(port.Item3,portRole),x-57,port.Item2+13,9.5,Muted);SourceTag(dc,kind,x+57,port.Item2+13);}
             else Text(dc,SourceLabel(port.Item3,portRole),x,port.Item2+13,9.5,Muted);
             Text(dc,temperature==null?"ei mitattu":F(temperature)+" °C",x,port.Item2+27,temperature==null?10:14,temperature==null?Faint:Ink,true);
+            Hit(new Rect(x-63,port.Item2,126,35),portRole,port.Item3,"°C");
         }
         var coilKind=SourceKindFor(coil!=null,IsManualRole(prefix+"CoilTemperature"));
         if(coilKind!=null){TextLeft(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x-57,topY+178,9.5,Muted);SourceTag(dc,coilKind,x+57,topY+178);}
         else Text(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x,topY+178,9.5,Muted);
         Text(dc,coil==null?"ei mitattu":F(coil)+" °C",x,topY+193,coil==null?10:14,coil==null?Faint:Ink,true);
+        Hit(new Rect(x-63,topY+170,126,35),prefix+"CoilTemperature","KENNON LÄMPÖTILA","°C");
         var flowRole=air?(side=="evap"?"AirVolumeFlow":"CondAirVolumeFlow"):(side=="evap"?"WaterFlow":"CondWaterFlow");
         var storedFlow=air?V(side=="evap"?"evap_airflow_m3h":"cond_airflow_m3h"):Role(side=="evap"?"WaterFlow":"CondWaterFlow");
         var estimate=air||storedFlow!=null?null:FlowEstimate(side);
@@ -459,6 +477,7 @@ public sealed class CircuitView : FrameworkElement {
         else Text(dc,SourceLabel(air?"ILMAMÄÄRÄ":"VIRTAAMA",flowRole),x,topY+224,8.5,Muted,false,true);
         var flowText=flow==null?(air? "ei mitattu":FlowEstimateNote(side)??"ei mitattu"):estimate!=null?F(estimate.LitresPerSecond,2)+" l/s ("+F(flow,1)+" l/min)":F(flow,air?0:1)+" "+(air?"m³/h":"l/min");
         Text(dc,flowText,x,topY+238,flow==null?9:estimate!=null?11:12,flow==null?Faint:Ink,true);
+        Hit(new Rect(x-63,topY+214,126,40),flowRole,air?"ILMAMÄÄRÄ":"VIRTAAMA",air?"m³/h":"l/min");
     }
     /// <summary>
     /// Lämmitys- ja keruupiiri kiinni lauhduttimessa ja höyrystimessä.
@@ -492,6 +511,7 @@ public sealed class CircuitView : FrameworkElement {
             else Text(dc,box.Caption,box.X+box.W/2,box.Y+10,9.5,Muted);
             var valueText=value==null?(isFlow&&(box.Key=="evap_flow"||box.Key=="cond_flow")?FlowEstimateNote(box.Key=="evap_flow"?"evap":"cond")??"ei mitattu":"ei mitattu"):estimate!=null?F(estimate.LitresPerSecond,2)+" l/s ("+F(value,1)+" l/min)":F(value)+" "+box.Unit;
             Text(dc,valueText,box.X+box.W/2,box.Y+(estimate?.LowReliability==true?24:26),value==null?9:estimate!=null?10:14,value==null?Faint:Ink);
+            if(BoxRoles.TryGetValue(box.Key,out var boxRole))Hit(new Rect(box.X,box.Y,box.W,box.H),boxRole,box.Caption,box.Unit);
         }
         foreach(var text in drawing.Texts)TextAt(dc,text.Text,text.X,text.Y,text.Size,text.Size>=10?Muted:Ink,text.Anchor,text.Weight>=600);
     }
@@ -721,13 +741,18 @@ public sealed class CircuitView : FrameworkElement {
             if(electricalExpanded)ShowElectricalPopup(p.X+12,p.Y+12);
             e.Handled=true;return;
         }
+        var hit=HitAt(sx,sy);
+        if(hit!=null){
+            ManualPointEdit?.Invoke(hit.Value.Role,hit.Value.Caption,hit.Value.Unit);
+            e.Handled=true;
+        }
     }
     protected override void OnMouseMove(MouseEventArgs e) {
         base.OnMouseMove(e);
         if(renderScale<=0)return;
         var p=e.GetPosition(this);
         var sx=(p.X-renderTx)/renderScale;var sy=(p.Y-renderTy)/renderScale;
-        Cursor=stripRect.Contains(sx,sy)?Cursors.Hand:Cursors.Arrow;
+        Cursor=stripRect.Contains(sx,sy)||HitAt(sx,sy)!=null?Cursors.Hand:Cursors.Arrow;
     }
     /// <summary>Avaa tai sulkee sähkön vaihetiedot.</summary>
     private void SetElectricalExpanded(bool value) {
@@ -750,6 +775,7 @@ public sealed class CircuitView : FrameworkElement {
         foreach(var temp in temps)TextHalo(dc,temp.Text,temp.X,temp.Y,12,Muted);
         dc.DrawRectangle(Readout,new Pen(accent,1),new(cx-42,cy+12,84,32));Text(dc,F(value,2)+" bar",cx,cy+22,15,Ink,true,true);
         if(value!=null)SourceTag(dc,SourceKindFor(true,manual),cx,cy+36,"middle");
+        Hit(new Rect(cx-42,cy+12,84,32),high?"HighPressure":"LowPressure",caption,"bar(g)");
         // Laskettu kylmäaineen lämpötila paineen mukaan on referenssi, jonka
         // yläpuolella näkyy tulistus tai alijäähdytys.
         var saturation=value is {} v?thermo.SaturationAtGauge(Fluid,v,high):null;

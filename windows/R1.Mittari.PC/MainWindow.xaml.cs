@@ -27,6 +27,7 @@ public partial class MainWindow : Window {
         var args=Environment.GetCommandLineArgs();var index=Array.IndexOf(args,"--smoke");smoke=index>=0;
         try{station=new Station(smoke);DataContext=station;Board.Attach(station);}
         catch(Exception e){MessageBox.Show("R1 Mittari PC ei voinut avata paikallisia asetuksia. Tiedostoja ei poistettu.\n"+e.Message,"R1 Mittari PC");throw;}
+        SchematicView.ManualPointEdit+=OnSchematicManualEdit;
         Loaded+=async(_,_)=> {
             station.Start();
             if(smoke) {
@@ -155,6 +156,7 @@ public partial class MainWindow : Window {
         view.SetBinding(CircuitView.ManualRolesProperty, new System.Windows.Data.Binding("ManualRoles"));
         view.SetBinding(CircuitView.HeatingModeProperty, new System.Windows.Data.Binding("HeatingMode"));
         view.SetBinding(CircuitView.RecordingActiveProperty, new System.Windows.Data.Binding("RecordingActive"));
+        view.ManualPointEdit+=OnSchematicManualEdit;
         var viewbox = new Grid { Children = { view } };
         var hint = new TextBlock {
             Text = "ESC tai F11 sulkee · kaksoisnapsautus sulkee",
@@ -413,6 +415,22 @@ public partial class MainWindow : Window {
     }
 
     /// <summary>Piilottaa tai palauttaa arvio- ja diagnoosirivin.</summary>
+    /// <summary>Kaavion arvoruudun käsinarvo: sama tallennus kuin MITTAUS → Käsinarvot.</summary>
+    private void OnSchematicManualEdit(string role,string caption,string unit) {
+        if(station.SelectedProjectConfiguration==null){
+            MessageBox.Show("Valitse mittausprojekti, jotta käsinarvo tallentuu projektiin.","Käsinarvo",MessageBoxButton.OK,MessageBoxImage.Information);
+            return;
+        }
+        var entry=station.ManualInputs.FirstOrDefault(m=>m.Role.Id==role);
+        if(entry==null)return;
+        var next=ManualValueWindow.Ask(this,string.IsNullOrWhiteSpace(caption)?entry.Label:caption,string.IsNullOrWhiteSpace(unit)?entry.Unit:unit,entry.Text,entry.Value!=null);
+        if(next==null)return;
+        entry.Text=next;
+        if(entry.Error!=""){
+            MessageBox.Show(entry.Error,"Käsinarvo",MessageBoxButton.OK,MessageBoxImage.Warning);
+        }
+    }
+
     private void ClearManualValues(object sender,RoutedEventArgs e){foreach(var entry in station.ManualInputs)entry.Text="";foreach(var entry in station.ManualCalculatedInputs)entry.Text="";}
     private void OpenSensorSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=1;}
     private async void RemoveSavedUser(object sender,RoutedEventArgs e){

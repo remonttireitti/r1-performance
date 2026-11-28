@@ -399,7 +399,8 @@ fun ManualPointDialog(
                 } else {
                     Text(
                         "Käsinarvo täydentää vain puuttuvan anturin. Anturin lukema voittaa. " +
-                            "Arvo ei lähde pilveen anturidatana.",
+                            "Poisto palauttaa mittaukseen. Arvoa ei lähetetä anturidatana. " +
+                            "Jos projekti on valittu, arvo tallentuu samaan paikkaan kuin webissä ja PC:llä.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = R1Colors.TextMuted,
                     )
@@ -433,8 +434,21 @@ fun ManualPointDialog(
         },
         dismissButton = {
             if (manualKey != null) {
-                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Peruuta")
+                Row {
+                    if (initialText.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                onSave(manualKey, null)
+                                onDismiss()
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("Poista käsinarvo")
+                        }
+                    }
+                    TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Peruuta")
+                    }
                 }
             }
         },

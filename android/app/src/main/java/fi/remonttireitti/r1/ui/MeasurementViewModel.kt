@@ -82,6 +82,7 @@ import fi.remonttireitti.r1.ui.theme.ThemeMode
 import fi.remonttireitti.r1.update.AppUpdateClient
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import fi.remonttireitti.r1.update.AppUpdateInfo
 import fi.remonttireitti.r1.update.AppVersion
 import fi.remonttireitti.r1.update.UpdateInfoSource
@@ -1711,6 +1712,39 @@ class MeasurementViewModel(
     fun setManualSensor(key: ManualSensorKey, value: Double?) {
         engine.setManualSensor(key, value)
         syncEngineState()
+        persistProjectManualPoint(key, value)
+    }
+
+    /**
+     * Kirjoittaa käsinarvon projektiin samaan manual_points-objektiin
+     * kuin web ja PC. Virtaama kirjoitetaan myös sarakkeeseen (0 tyhjentää).
+     */
+    private fun persistProjectManualPoint(key: ManualSensorKey, value: Double?) {
+        val project = _state.value.projects.firstOrNull { it.id == _state.value.projectId } ?: return
+        val next = project.manualPoints.toMutableMap()
+        if (value == null) next.remove(key.payloadKey) else next[key.payloadKey] = value
+        val updated = project.copy(manualPoints = next)
+        _state.value = _state.value.copy(
+            projects = _state.value.projects.map { if (it.id == project.id) updated else it },
+        )
+        engine.setProjectValues(projectManualValues(next))
+        syncEngineState()
+        viewModelScope.launch {
+            val token = deviceStore.accessToken() ?: return@launch
+            val body = buildJsonObject {
+                putJsonObject("manual_points") {
+                    next.forEach { (point, number) -> put(point, number) }
+                }
+                put("updated_at", java.time.Instant.now().toString())
+                when (key.payloadKey) {
+                    "evap_flow" -> put("evap_flow_l_min", value?.takeIf { it > 0 } ?: 0.0)
+                    "cond_flow" -> put("cond_flow_l_min", value?.takeIf { it > 0 } ?: 0.0)
+                }
+            }.toString()
+            supabase.patchProjectJson(token, project.id, body).onFailure { error ->
+                _state.value = _state.value.copy(syncError = error.message)
+            }
+        }
     }
 
     /** Asettaa vertailu-COP:n. */
