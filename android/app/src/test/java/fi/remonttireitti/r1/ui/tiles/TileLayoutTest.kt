@@ -7,7 +7,7 @@ class TileLayoutTest {
     @Test
     fun defaultLayoutKeepsPreviousSectionsInOrder() {
         assertEquals(
-            listOf(TileType.Gauges, TileType.Readings, TileType.Readiness, TileType.ManualInput, TileType.Results),
+            listOf(TileType.Gauges, TileType.Readings, TileType.Readiness, TileType.Results),
             TileLayouts.default().tiles.map { it.type },
         )
     }
@@ -28,7 +28,7 @@ class TileLayoutTest {
         layout = TileLayouts.cycleSize(layout, "results")
         assertEquals(TileSize.Tall, layout.tiles.first().size)
         layout = TileLayouts.remove(layout, "results")
-        assertEquals(4, layout.tiles.size)
+        assertEquals(3, layout.tiles.size)
     }
 
     @Test
