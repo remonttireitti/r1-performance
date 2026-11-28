@@ -58,7 +58,13 @@ public sealed class CircuitView : FrameworkElement {
     private double? Role(string role)=>LiveRoles?.GetValueOrDefault(role);
     public static readonly DependencyProperty ManualRolesProperty=DependencyProperty.Register(nameof(ManualRoles),typeof(string[]),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
     public string[]? ManualRoles {get=>(string[]?)GetValue(ManualRolesProperty);set=>SetValue(ManualRolesProperty,value);}
-    private string SourceLabel(string label,string role)=>ManualRoles?.Contains(role)==true?label+" · KÄSIN":label;
+    private bool IsManualRole(string role)=>ManualRoles?.Contains(role)==true;
+    private string SourceLabel(string label,string role)=>label;
+    private static readonly Brush MeasuredMark=B("#22C55E"),ManualMark=B("#F59E0B");
+    /// <summary>Arvon lähde itse ruudussa: vihreä MITATTU tai oranssi KÄSIN.</summary>
+    private void SourceTag(DrawingContext dc,bool manual,double x,double y) {
+        Text(dc,manual?"KÄSIN":"MITATTU",x,y,6.8,manual?ManualMark:MeasuredMark,false,true);
+    }
     private static Brush B(string s)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString(s));
     /// <summary>
     /// Kaavion tumma teema (SCADA-tyylinen).
@@ -343,7 +349,7 @@ public sealed class CircuitView : FrameworkElement {
             // Painemittarit piirtyvät omana vyöhykkeenään kaavion yläosassa.
             var low=instrument.MetricKey=="p_low_barg";
             var pressureRole=low?"LowPressure":"HighPressure";
-            Gauge(dc,instrument.X,instrument.Y,(low?"IMUPAINE":"KORKEAPAINE")+(ManualRoles?.Contains(pressureRole)==true?" · KÄSIN":""),value,!low);
+            Gauge(dc,instrument.X,instrument.Y,low?"IMUPAINE":"KORKEAPAINE",value,!low,ManualRoles?.Contains(pressureRole)==true);
             return;
         }
         var slot=Project?.Setup.Slots.FirstOrDefault(s=>s.Key==instrument.MetricKey);
@@ -351,15 +357,16 @@ public sealed class CircuitView : FrameworkElement {
         // paikan nimi piirtyy erilliseksi tekstiksi mittarin viereen, joten
         // pitkä nimi ei peitä laatikoa eikä naapurin otsikkoa.
         var manualKeys=ManualKeys();
-        var caption=SchematicTexts.BoxCaption(instrument.MetricKey,manualKeys);
+        var caption=SchematicTexts.CaptionFor(instrument.MetricKey);
         var boxWidth=SchematicTexts.BoxWidth(instrument.MetricKey,manualKeys);
         var userLabel=slot?.Label;
         if(instrument.Place is null) {
             // Vanha tallennus: laatikko oli keskitetty mittaripisteen päälle.
             const double w=110,h=36;
             dc.DrawRectangle(Surface,new Pen(Tone(instrument.Tone),1),new(instrument.X-w/2,instrument.Y-h/2,w,h));
-            Text(dc,(userLabel??caption).ToUpper(),instrument.X,instrument.Y-9,9.5,Muted);
+            Text(dc,(userLabel??SchematicTexts.CaptionFor(instrument.MetricKey)).ToUpper(),instrument.X,instrument.Y-9,9.5,Muted);
             Text(dc,value==null?"ei mitattu":F(value,2)+" °C",instrument.X,instrument.Y+7,value==null?10:13,value==null?Faint:Ink,true);
+            if(value!=null)SourceTag(dc,manualKeys.Contains(instrument.MetricKey),instrument.X,instrument.Y+16);
             return;
         }
         var below=instrument.Place=="below";
@@ -373,9 +380,10 @@ public sealed class CircuitView : FrameworkElement {
         // Mittaripiste täytetään putken värisellä, joten putki näyttää jatkuvan
         // mittarin läpi eikä pääty tyhjään renkaaseen.
         dc.DrawEllipse(tone,new Pen(Ink,1.1),new(instrument.X,below?instrument.Y+8:instrument.Y-8),3.4,3.4);
-        dc.DrawRectangle(Surface,new Pen(tone,1),new(instrument.X-boxWidth/2,tagY,boxWidth,SchematicTexts.BoxH));
-        Text(dc,caption,instrument.X,tagY+8,SchematicTexts.BoxCaptionSize,Muted);
-        Text(dc,value==null?"ei mitattu":F(value,1)+" °C",instrument.X,tagY+19,value==null?10:12,value==null?Faint:Ink,true);
+        dc.DrawRectangle(Surface,new Pen(tone,1),new(instrument.X-boxWidth/2,tagY,boxWidth,SchematicTexts.BoxH+8));
+        Text(dc,caption,instrument.X,tagY+7,SchematicTexts.BoxCaptionSize,Muted);
+        Text(dc,value==null?"ei mitattu":F(value,1)+" °C",instrument.X,tagY+18,value==null?10:12,value==null?Faint:Ink,true);
+        if(value!=null)SourceTag(dc,manualKeys.Contains(instrument.MetricKey),instrument.X,tagY+29);
         // Käyttäjän antama paikan nimi mittarin vieressä, kuten webissä. Jos
         // paikalle on jo jokin muu teksti, nimi siirtyy omaan riviinsä.
         // Kuumakaasun kohdalla nimeä käytetään kompressorin omaa nimeä, joten
@@ -418,15 +426,19 @@ public sealed class CircuitView : FrameworkElement {
         foreach(var port in new[]{("In",topY+32,"SISÄÄN"),("Out",topY+88,"ULOS")}) {
             var temperature=Role(prefix+(air?"Air":"")+port.Item1+"Temperature");
             dc.DrawRectangle(Surface,new Pen(Line,.8),new(x-63,port.Item2,126,35));
-            Text(dc,SourceLabel(port.Item3,prefix+(air?"Air":"")+port.Item1+"Temperature"),x,port.Item2+13,9.5,Muted);
-            Text(dc,temperature==null?"ei mitattu":F(temperature)+" °C",x,port.Item2+29,temperature==null?10:14,temperature==null?Faint:Ink,true);
+            var portRole=prefix+(air?"Air":"")+port.Item1+"Temperature";
+            Text(dc,SourceLabel(port.Item3,portRole),x,port.Item2+13,9.5,Muted);
+            Text(dc,temperature==null?"ei mitattu":F(temperature)+" °C",x,port.Item2+27,temperature==null?10:14,temperature==null?Faint:Ink,true);
+            if(temperature!=null)SourceTag(dc,IsManualRole(portRole),x,port.Item2+37);
         }
         Text(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x,topY+178,9.5,Muted);
-        Text(dc,coil==null?"ei mitattu":F(coil)+" °C",x,topY+195,coil==null?10:14,coil==null?Faint:Ink,true);
+        Text(dc,coil==null?"ei mitattu":F(coil)+" °C",x,topY+193,coil==null?10:14,coil==null?Faint:Ink,true);
+        if(coil!=null)SourceTag(dc,IsManualRole(prefix+"CoilTemperature"),x,topY+205);
         var flowRole=air?(side=="evap"?"AirVolumeFlow":"CondAirVolumeFlow"):(side=="evap"?"WaterFlow":"CondWaterFlow");
         var flow=air?V(side=="evap"?"evap_airflow_m3h":"cond_airflow_m3h"):Role(side=="evap"?"WaterFlow":"CondWaterFlow");
         Text(dc,SourceLabel(air?"ILMAMÄÄRÄ":"VIRTAAMA",flowRole),x,topY+224,8.5,Muted,false,true);
-        Text(dc,flow==null?"ei mitattu":F(flow,air?0:1)+" "+(air?"m³/h":"l/min"),x,topY+240,flow==null?10:12,flow==null?Faint:Ink,true);
+        Text(dc,flow==null?"ei mitattu":F(flow,air?0:1)+" "+(air?"m³/h":"l/min"),x,topY+238,flow==null?10:12,flow==null?Faint:Ink,true);
+        if(flow!=null)SourceTag(dc,IsManualRole(flowRole),x,topY+249);
     }
     /// <summary>
     /// Lämmitys- ja keruupiiri kiinni lauhduttimessa ja höyrystimessä.
@@ -452,8 +464,9 @@ public sealed class CircuitView : FrameworkElement {
         foreach(var box in drawing.Boxes) {
             var value=BoxValue(box.Key);var manual=IsManualBox(box.Key);
             dc.DrawRectangle(Surface,new Pen(Line,.8),new(box.X,box.Y,box.W,box.H));
-            Text(dc,manual?box.Caption+" · KÄSIN":box.Caption,box.X+box.W/2,box.Y+12,9.5,Muted);
-            Text(dc,value==null?"ei mitattu":F(value)+" "+box.Unit,box.X+box.W/2,box.Y+28,value==null?10:14,value==null?Faint:Ink);
+            Text(dc,box.Caption,box.X+box.W/2,box.Y+10,9.5,Muted);
+            Text(dc,value==null?"ei mitattu":F(value)+" "+box.Unit,box.X+box.W/2,box.Y+24,value==null?10:14,value==null?Faint:Ink);
+            if(value!=null)SourceTag(dc,manual,box.X+box.W/2,box.Y+box.H-7);
         }
         foreach(var text in drawing.Texts)TextAt(dc,text.Text,text.X,text.Y,text.Size,text.Size>=10?Muted:Ink,text.Anchor,text.Weight>=600);
     }
@@ -677,7 +690,7 @@ public sealed class CircuitView : FrameworkElement {
         if(!value)electricalPopup.IsOpen=false;
         InvalidateVisual();
     }
-    private void Gauge(DrawingContext dc,double cx,double cy,string caption,double? value,bool high) {
+    private void Gauge(DrawingContext dc,double cx,double cy,string caption,double? value,bool high,bool manual=false) {
         var accent=high?High:Low;var (min,max,step)=thermo.PressureScale(Fluid,high,value);
         const double r=68;Text(dc,caption,cx,cy-r-24,11,Muted,false,true);
         void Arc(double radius,Brush b){var g=new StreamGeometry();using(var c=g.Open()){c.BeginFigure(Polar(cx,cy,radius,0),false,false);c.ArcTo(Polar(cx,cy,radius,1),new(radius,radius),0,true,SweepDirection.Clockwise,true,false);}dc.DrawGeometry(null,new Pen(b,1),g);}
@@ -689,7 +702,8 @@ public sealed class CircuitView : FrameworkElement {
         if(value!=null)dc.DrawLine(new Pen(Ink,1.5),new(cx,cy),Polar(cx,cy,r-16,Math.Clamp((value.Value-min)/(max-min),0,1)));
         dc.DrawEllipse(accent,null,new(cx,cy),3.2,3.2);dc.DrawEllipse(null,new Pen(Ink,.8),new(cx,cy),6.2,6.2);
         foreach(var temp in temps)TextHalo(dc,temp.Text,temp.X,temp.Y,12,Muted);
-        dc.DrawRectangle(Readout,new Pen(accent,1),new(cx-42,cy+12,84,23));Text(dc,F(value,2)+" bar",cx,cy+24,15,Ink,true,true);
+        dc.DrawRectangle(Readout,new Pen(accent,1),new(cx-42,cy+12,84,32));Text(dc,F(value,2)+" bar",cx,cy+22,15,Ink,true,true);
+        if(value!=null)SourceTag(dc,manual,cx,cy+36);
         // Laskettu kylmäaineen lämpötila paineen mukaan on referenssi, jonka
         // yläpuolella näkyy tulistus tai alijäähdytys.
         var saturation=value is {} v?thermo.SaturationAtGauge(Fluid,v,high):null;
