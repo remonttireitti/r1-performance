@@ -9,7 +9,9 @@
  * määrittelyä.
  *
  * Taajuus 869,525 MHz on EU 869,4–869,65 MHz -kaista (10 % työjakso).
- * SF7 / 125 kHz / 11 tavua on ilmassa noin 40 ms, lähetys 5 s välein.
+ * SF10 / 125 kHz / CR 4/5 / 11 tavua on ilmassa noin 289 ms, lähetys 5 s
+ * välein: työjakso noin 5,8 % (raja 10 %). SF10 antaa pidemmän kantaman
+ * kuin SF7 (noin 41 ms).
  */
 
 #define R1_LORA_MAGIC 0xD1
@@ -19,12 +21,12 @@
 
 #define R1_LORA_FREQ_MHZ 869.525f
 #define R1_LORA_BW_KHZ 125.0f
-#define R1_LORA_SF 7
+#define R1_LORA_SF 10
 #define R1_LORA_CR 5
 #define R1_LORA_SYNC 0x12
 #define R1_LORA_PREAMBLE 8
 
-#define R1_LORA_POWER_NODE_DBM 14
+#define R1_LORA_POWER_NODE_DBM 22  // SX1262 maksimi
 #define R1_LORA_POWER_MASTER_DBM 10
 
 #define R1_LORA_SEND_INTERVAL_MS 5000
