@@ -375,8 +375,8 @@ public sealed class CircuitView : FrameworkElement {
             // Vanha tallennus: laatikko oli keskitetty mittaripisteen päälle.
             const double w=110,h=36;
             dc.DrawRectangle(Surface,new Pen(Tone(instrument.Tone),1),new(instrument.X-w/2,instrument.Y-h/2,w,h));
-            var kind=SourceKindFor(value!=null,manualKeys.Contains(instrument.MetricKey));
-            if(kind!=null){TextLeft(dc,(userLabel??SchematicTexts.CaptionFor(instrument.MetricKey)).ToUpper(),instrument.X-w/2+6,instrument.Y-9,9.5,Muted);SourceTag(dc,kind,instrument.X+w/2-5,instrument.Y-9);}
+            var legacyKind=SourceKindFor(value!=null,manualKeys.Contains(instrument.MetricKey));
+            if(legacyKind!=null){TextLeft(dc,(userLabel??SchematicTexts.CaptionFor(instrument.MetricKey)).ToUpper(),instrument.X-w/2+6,instrument.Y-9,9.5,Muted);SourceTag(dc,legacyKind,instrument.X+w/2-5,instrument.Y-9);}
             else Text(dc,(userLabel??SchematicTexts.CaptionFor(instrument.MetricKey)).ToUpper(),instrument.X,instrument.Y-9,9.5,Muted);
             Text(dc,value==null?"ei mitattu":F(value,2)+" °C",instrument.X,instrument.Y+7,value==null?10:13,value==null?Faint:Ink,true);
             return;
