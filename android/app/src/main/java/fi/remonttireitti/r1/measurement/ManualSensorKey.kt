@@ -50,6 +50,17 @@ enum class ManualSensorKey(
     ),
     ;
 
+    /** Projektin manual_points-avain, sama kuin webissä ja PC:llä. */
+    val payloadKey: String
+        get() = when (this) {
+            LowPressure -> "p_low_barg"
+            HighPressure -> "p_high_barg"
+            Suction -> "t_suction_c"
+            Discharge -> "t_discharge_c"
+            Liquid -> "t_liquid_c"
+            ExpansionOut -> "t_expansion_out_c"
+        }
+
     /**
      * Yhdistää mitatut ja käsin syötetyt arvot.
      *
