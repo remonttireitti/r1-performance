@@ -11,6 +11,7 @@ namespace R1.PC;
 public sealed class CircuitView : FrameworkElement {
     public CircuitView(){
         SizeChanged+=(_,_)=>UpdateContentHeight();
+        MouseWheel+=(_,e)=>{if((Keyboard.Modifiers&ModifierKeys.Control)==0)return;ZoomFactor=Math.Clamp(ZoomFactor+(e.Delta>0?.1:-.1),.7,2.4);e.Handled=true;};
         // Sähkön arvot avautuvat kaavion päälle omana ikkunanaan. Näin arvot
         // ovat yhdessä paikassa eivätkä kaavion alla, joten kaavio ei kasva
         // eikä sitä tarvitse vierittää.
@@ -30,6 +31,8 @@ public sealed class CircuitView : FrameworkElement {
     /// <summary>Piirikaavio täyttää ikkunan (kokonäyttönäkymä).</summary>
     public static readonly DependencyProperty FillViewProperty=DependencyProperty.Register(nameof(FillView),typeof(bool),typeof(CircuitView),new FrameworkPropertyMetadata(false,FrameworkPropertyMetadataOptions.AffectsRender,OnShowHydronicChanged));
     public bool FillView {get=>(bool)GetValue(FillViewProperty);set=>SetValue(FillViewProperty,value);}
+    public static readonly DependencyProperty ZoomFactorProperty=DependencyProperty.Register(nameof(ZoomFactor),typeof(double),typeof(CircuitView),new FrameworkPropertyMetadata(1.0,FrameworkPropertyMetadataOptions.AffectsRender));
+    public double ZoomFactor {get=>(double)GetValue(ZoomFactorProperty);set=>SetValue(ZoomFactorProperty,Math.Clamp(value,.7,2.4));}
     /// <summary>Projektin vaihtuessa piirikaavon korkeus kasvaa lämmityspiirin vuoksi.</summary>
     private static void OnProjectChanged(DependencyObject d,DependencyPropertyChangedEventArgs e){if(d is CircuitView view)view.UpdateContentHeight();}
     private static void OnShowHydronicChanged(DependencyObject d,DependencyPropertyChangedEventArgs e){if(d is CircuitView view)view.UpdateContentHeight();}
@@ -49,6 +52,8 @@ public sealed class CircuitView : FrameworkElement {
     /// <summary>Mitataanko lämmitystoimintoa: lämmityksessä lämpöteho mitataan lauhduttimen puolelta.</summary>
     public static readonly DependencyProperty HeatingModeProperty=DependencyProperty.Register(nameof(HeatingMode),typeof(bool),typeof(CircuitView),new FrameworkPropertyMetadata(false,FrameworkPropertyMetadataOptions.AffectsRender));
     public bool HeatingMode {get=>(bool)GetValue(HeatingModeProperty);set=>SetValue(HeatingModeProperty,value);}
+    public static readonly DependencyProperty OperatingStateProperty=DependencyProperty.Register(nameof(OperatingState),typeof(string),typeof(CircuitView),new FrameworkPropertyMetadata("",FrameworkPropertyMetadataOptions.AffectsRender));
+    public string OperatingState {get=>(string)GetValue(OperatingStateProperty);set=>SetValue(OperatingStateProperty,value);}
     public Dictionary<string,double?>? LiveRoles {get=>(Dictionary<string,double?>?)GetValue(LiveRolesProperty);set=>SetValue(LiveRolesProperty,value);}
     public PowerData? Power {get=>(PowerData?)GetValue(PowerProperty);set=>SetValue(PowerProperty,value);}
     public int? SupplyPhase {get=>(int?)GetValue(SupplyPhaseProperty);set=>SetValue(SupplyPhaseProperty,value);}
@@ -242,7 +247,7 @@ public sealed class CircuitView : FrameworkElement {
         // näkyvissä ilman vieritystä.
         var scaleByWidth=ActualWidth/totalWidth;
         var scaleByHeight=ActualHeight>0?ActualHeight/scene.ContentHeight:scaleByWidth;
-        var scale=Math.Min(scaleByWidth,scaleByHeight);
+        var scale=Math.Min(scaleByWidth,scaleByHeight)*ZoomFactor;
         if(!double.IsFinite(scale)||scale<=0)return;
         // Muunnosta säilytetään, jotta napsautus osuu oikeaan kohtaan.
         var tx=(ActualWidth-totalWidth*scale)/2-scene.MinX*scale;var ty=(ActualHeight-scene.ContentHeight*scale)/2;
@@ -292,7 +297,13 @@ public sealed class CircuitView : FrameworkElement {
             }
         }
         // Mittarit: painemittarit ja lämpötila-anturit.
-        foreach(var instrument in layout.Instruments)Instrument(dc,instrument,plan);
+        foreach(var instrument in layout.Instruments) {
+            if(Project?.IsAirHeatPump==true&&!Project.MeasuresHighPressure) {
+                var onlyKey=HeatingMode?"p_high_barg":"p_low_barg";
+                if(instrument.Kind=="pressure"&&instrument.MetricKey!=onlyKey)continue;
+            }
+            Instrument(dc,instrument,plan);
+        }
         // Kun lämmitys- tai keruupiiri on kiinnitetty lämpönvaihdimeen, sen
         // puolen lämpötilat näytetään piirin arvolaatikoissa. Verkkokäyttöliittymän
         // mukaisesti sivupaneeli jätetään silloin pois.
@@ -311,7 +322,7 @@ public sealed class CircuitView : FrameworkElement {
         TextAt(dc,badgeLabel,scene.MinX+100,21,11,RecordingActive?Recording:Faint,"middle",true);
         // Lämmitystoiminnossa siseyksikkö on lauhdutin ja ulkoyksikkö
         // höyrystin: hyödyllinen lämpöteho mitataan siseyksikön puolelta.
-        if(HeatingMode){Text(dc,"LÄMMITYSTOIMINTO",layout.Width/2,152,11,High,false,true);Text(dc,"Lämpöteho mitataan lauhduttimen puolelta",layout.Width/2,168,9.5,Muted);}
+        if(Project?.IsAirHeatPump==true){Text(dc,string.IsNullOrWhiteSpace(OperatingState)?(HeatingMode?"LÄMMITYS":"JÄÄHDYTYS"):OperatingState,layout.Width/2,152,11,OperatingState=="SULATUS"?High:Ink,false,true);if(HeatingMode)Text(dc,"Lämpöteho mitataan sisäyksikön puolelta",layout.Width/2,168,9.5,Muted);}
         var footerTop=scene.BaseHeight-78;
         var extras=new List<string>();foreach(var pair in new[]{("Humidity","Kosteus","%"),("DewPoint","Kastepiste","°C"),("CoilTemperature","Kenno CH4","°C")})if(Role(pair.Item1) is {} extraValue)extras.Add(pair.Item2+" "+F(extraValue)+" "+pair.Item3);if(extras.Count>0)Text(dc,string.Join("     ·     ",extras),layout.Width/2,footerTop+18,11,Muted);
         // Vihje: kaikki puuttuvat arvot voi täydentää käsin.
@@ -372,7 +383,10 @@ public sealed class CircuitView : FrameworkElement {
             // Painemittarit piirtyvät omana vyöhykkeenään kaavion yläosassa.
             var low=instrument.MetricKey=="p_low_barg";
             var pressureRole=low?"LowPressure":"HighPressure";
-            Gauge(dc,instrument.X,instrument.Y,low?"IMUPAINE":"KORKEAPAINE",value,!low,ManualRoles?.Contains(pressureRole)==true);
+            var pressureTitle=Project?.IsAirHeatPump==true&&!Project.MeasuresHighPressure
+                ? "P1 · "+(HeatingMode?"KORKEAPAINE":"IMUPAINE")
+                : low?"P1 · IMUPAINE":"P2 · KORKEAPAINE";
+            Gauge(dc,instrument.X,instrument.Y,pressureTitle,value,!low,ManualRoles?.Contains(pressureRole)==true);
             return;
         }
         var slot=Project?.Setup.Slots.FirstOrDefault(s=>s.Key==instrument.MetricKey);
@@ -381,6 +395,13 @@ public sealed class CircuitView : FrameworkElement {
         // pitkä nimi ei peitä laatikoa eikä naapurin otsikkoa.
         var manualKeys=ManualKeys();
         var caption=SchematicTexts.CaptionFor(instrument.MetricKey);
+        if(Project?.IsAirHeatPump==true)caption=instrument.MetricKey switch {
+            "t_expansion_out_c" when !HeatingMode=>"T1 · KYLM. MENO",
+            "t_suction_c" when !HeatingMode=>"T2 · KYLM. PALUU",
+            "t_liquid_c" when HeatingMode=>"T1 · KYLM. MENO",
+            "t_discharge_c" when HeatingMode=>"T2 · KYLM. PALUU",
+            _=>caption
+        };
         var boxWidth=SchematicTexts.BoxWidth(instrument.MetricKey,manualKeys);
         var userLabel=slot?.Label;
         if(instrument.Place is null) {
@@ -449,17 +470,22 @@ public sealed class CircuitView : FrameworkElement {
             Text(dc,coil==null?"ei mitattu":F(coil)+" °C",ownedX,ownedTop+16,coil==null?10:13,coil==null?Faint:Ink);
             return;
         }
-        var label=medium switch {"water"=>"VESI","glycol"=>"GLYKOLI","brine"=>"KERUULIUOS","air"=>"ILMA","direct"=>"ILMA",_=>medium.ToUpper()};
+        var label=Project?.IsAirHeatPump==true
+            ? ((HeatingMode?side=="evap":side=="cond")?"ULKOYKSIKKÖ":"SISÄYKSIKKÖ")
+            : medium switch {"water"=>"VESI","glycol"=>"GLYKOLI","brine"=>"KERUULIUOS","air"=>"ILMA","direct"=>"ILMA",_=>medium.ToUpper()};
         var x=side=="evap"?symbol.X-88:symbol.X+SchematicLayoutEngine.SymbolSize("condenser").W+82;
         var topY=symbol.Y;
         Text(dc,label,x,topY+7,10,Muted,false,true);
-        foreach(var port in new[]{("In",topY+32,"SISÄÄN"),("Out",topY+88,"ULOS")}) {
+        foreach(var port in new[]{("In",topY+32,Project?.IsAirHeatPump==true?"IMU":"SISÄÄN"),("Out",topY+88,Project?.IsAirHeatPump==true?"PUHALLUS":"ULOS")}) {
             var temperature=Role(prefix+(air?"Air":"")+port.Item1+"Temperature");
             dc.DrawRectangle(Surface,new Pen(Line,.8),new(x-63,port.Item2,126,35));
             var portRole=prefix+(air?"Air":"")+port.Item1+"Temperature";
             var kind=SourceKindFor(temperature!=null,IsManualRole(portRole));
-            if(kind!=null){TextLeft(dc,SourceLabel(port.Item3,portRole),x-57,port.Item2+13,9.5,Muted);SourceTag(dc,kind,x+57,port.Item2+13);}
-            else Text(dc,SourceLabel(port.Item3,portRole),x,port.Item2+13,9.5,Muted);
+            var isOutdoor=HeatingMode?side=="evap":side=="cond";
+            var sensor=Project?.IsAirHeatPump==true?(isOutdoor?(port.Item1=="In"?"T3":"T4"):(port.Item1=="In"?"T5":"T6")):null;
+            var pointCaption=sensor==null?SourceLabel(port.Item3,portRole):sensor+" · "+port.Item3;
+            if(kind!=null){TextLeft(dc,pointCaption,x-57,port.Item2+13,9.5,Muted);SourceTag(dc,kind,x+57,port.Item2+13);}
+            else Text(dc,pointCaption,x,port.Item2+13,9.5,Muted);
             Text(dc,temperature==null?"ei mitattu":F(temperature)+" °C",x,port.Item2+27,temperature==null?10:14,temperature==null?Faint:Ink,true);
             Hit(new Rect(x-63,port.Item2,126,35),portRole,port.Item3,"°C");
         }

@@ -107,13 +107,6 @@ public sealed class Thermo {
         var result=new Dictionary<string,double?>();
         foreach(var k in new[]{"cooling_capacity_kw","compressor_cop","mass_flow_kg_s","superheat_c","subcooling_c","evap_saturation_c","cond_saturation_c"}) result[k]=null;
         reason="";
-        // Korkeapainetta ei mitata: kylmäaineen tilaa (tulistus, alijäähdytys)
-        // ei voi laskea. COP lasketaan liuospuolesta (Measurement.Build), joten
-        // sitä ei tarvita tässä laskennassa.
-        if(!highPressureMeasured) {
-            reason+="Korkeapainetta ei mitata, joten kylmäaineen tilaa ei laskettu. ";
-            return result;
-        }
         var code=Refrigerants.Normalize(fluid);
         if(Refrigerants.IsKnown(code)&&!SaturationTables.Has(code)) {reason=Refrigerants.MissingTable+". ";return result;}
         var hasEnthalpy=tables.RootElement.GetProperty("fluids").TryGetProperty(code,out var t);
@@ -128,6 +121,12 @@ public sealed class Thermo {
         var shPartial=s.GetValueOrDefault("SuctionTemperature")-teValue;var scPartial=tcValue-s.GetValueOrDefault("LiquidTemperature");
         result["superheat_c"]=shPartial;result["subcooling_c"]=scPartial;result["evap_saturation_c"]=teValue;result["cond_saturation_c"]=tcValue;
         if(!hasEnthalpy) {reason+="Kyllästys on laskettu. Entalpiataulukkoa ei ole, joten massavirtaa ei lasketa. ";return result;}
+        if(!hasLow||!hasHigh) {
+            reason+=!highPressureMeasured
+                ? "Korkeapaine ei ole mitattu; näytetään vain käytettävissä olevan painepuolen kyllästyslämpötila ja siitä laskettava tulistus tai alijäähdytys. "
+                : "Toinen painetaso puuttuu; massavirtaa ja kylmäainepuolen tehoa ei lasketa. ";
+            return result;
+        }
         if(new[]{"LowPressure","HighPressure","SuctionTemperature","DischargeTemperature","LiquidTemperature"}.Any(k=>s.GetValueOrDefault(k)==null)){reason+="Kylmäainepuolen laskenta puuttuu: kylmäpiirin 2 painetta ja 3 lämpötilaa eivät ole kaikki käytettävissä.";return result;}
         if(teValue==null||tcValue==null){reason+="Paine on kylmäainetaulukon ulkopuolella. Laskentaa ei ekstrapoloida.";return result;}
         var sh=shPartial!.Value;var sc=scPartial!.Value;

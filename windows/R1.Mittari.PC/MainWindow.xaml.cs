@@ -146,6 +146,7 @@ public partial class MainWindow : Window {
         var view = new CircuitView {
             ShowHydronic = true,
             FillView = true,
+            ZoomFactor = 1.35,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
         };
@@ -161,19 +162,24 @@ public partial class MainWindow : Window {
         view.SetBinding(CircuitView.RecordingActiveProperty, new System.Windows.Data.Binding("RecordingActive"));
         view.ManualPointEdit+=OnSchematicManualEdit;
         var viewbox = new Grid { Children = { view } };
-        var hint = new TextBlock {
-            Text = "ESC tai F11 sulkee · kaksoisnapsautus sulkee",
-            Foreground = new SolidColorBrush(Color.FromRgb(0xA0, 0xAA, 0xB8)),
-            FontSize = 12,
-            Margin = new Thickness(0, 0, 0, 8),
-            HorizontalAlignment = HorizontalAlignment.Right,
-        };
+        var zoomText=new TextBlock{Text="135 %",Foreground=new SolidColorBrush(Color.FromRgb(0xE2,0xE8,0xF0)),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,0,4,0),MinWidth=48,TextAlignment=TextAlignment.Center};
+        void SetZoom(double value){view.ZoomFactor=Math.Clamp(value,.7,2.4);zoomText.Text=$"{view.ZoomFactor:P0}";}
+        Button ZoomButton(string text,string tip,Action action){var button=new Button{Content=text,ToolTip=tip,MinWidth=40,Padding=new Thickness(10,4,10,4),Margin=new Thickness(3,0,3,0)};button.Click+=(_,_)=>action();return button;}
+        var toolbar=new DockPanel{LastChildFill=true,Margin=new Thickness(0,0,0,8)};
+        var controls=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
+        controls.Children.Add(ZoomButton("−","Loitonna kaaviota",()=>SetZoom(view.ZoomFactor-.15)));
+        controls.Children.Add(zoomText);
+        controls.Children.Add(ZoomButton("+","Suurenna kaaviota",()=>SetZoom(view.ZoomFactor+.15)));
+        controls.Children.Add(ZoomButton("Sovita","Sovita koko kaavio näkymään",()=>SetZoom(1.0)));
+        DockPanel.SetDock(controls,Dock.Right);toolbar.Children.Add(controls);
+        var hint=new TextBlock{Text="ESC tai F11 sulkee · Ctrl + vieritys zoomaa",Foreground=new SolidColorBrush(Color.FromRgb(0xA0,0xAA,0xB8)),FontSize=12,VerticalAlignment=VerticalAlignment.Center};
+        toolbar.Children.Add(hint);
         var root = new Grid { Margin = new Thickness(16), Background = new SolidColorBrush(Color.FromRgb(0x12, 0x15, 0x1C)) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        Grid.SetRow(hint, 0);
+        Grid.SetRow(toolbar, 0);
         Grid.SetRow(viewbox, 1);
-        root.Children.Add(hint);
+        root.Children.Add(toolbar);
         root.Children.Add(viewbox);
         var window = new Window {
             Title = "R1 Mittari · piirikaavio",

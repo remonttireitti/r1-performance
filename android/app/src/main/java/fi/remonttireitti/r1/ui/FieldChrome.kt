@@ -279,8 +279,7 @@ fun FriendlyErrorBlock(raw: String?, place: ErrorPlace) {
  * Projektin asetukset lukutilassa.
  *
  * Kylmäaine, syöttövaihe ja mittausprofiili tulevat web-projektista.
- * Lämmitystoiminto jää yläreunan kytkimeen, koska PC-sovelluksessa se on
- * oma valintansa ilma-ilmalämpöpumpulle.
+ * Ilma-ilmalämpöpumpun toimintatila tunnistetaan mittausarvoista.
  */
 @Composable
 fun ProjectFactsCard(state: AppState) {
@@ -310,6 +309,7 @@ fun ProjectFactsCard(state: AppState) {
         )
         FactLine("Sähkömittari", state.electricalSource.label)
         val mode = when {
+            project.supportsHeatingMode() && state.defrosting -> "Sulatus"
             project.supportsHeatingMode() && state.heatingMode -> "Lämmitys"
             project.supportsHeatingMode() -> "Jäähdytys"
             else -> "Jäähdytys"
@@ -321,7 +321,7 @@ fun ProjectFactsCard(state: AppState) {
                 WEB_EDIT_HINT + ". Sähkömittarin osoite tallennetaan Laitteet-välilehdeltä, " +
                 "koska web ei ole lähiverkossa." +
                 if (project.supportsHeatingMode()) {
-                    " Lämmitystoiminto vaihdetaan yläreunan painikkeesta."
+                    " Käyttötila tunnistetaan automaattisesti yksiköiden lämpötiloista."
                 } else {
                     ""
                 },

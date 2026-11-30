@@ -58,7 +58,7 @@
           </ComboBox>
         </StackPanel>
         <WrapPanel Grid.Column="0" VerticalAlignment="Center" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,12,0,2">
-          <CheckBox Visibility="{Binding CanSelectHeatingMode,Converter={StaticResource VisibleIf}}" Content="Lämmitystoiminto" IsChecked="{Binding HeatingMode}" Foreground="#E5EBEF" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="Vain ilma-ilmalämpöpumpulla (ILP). Lämmityksessä lämpöteho mitataan lauhduttimen puolelta" />
+          <Border Visibility="{Binding CanSelectHeatingMode,Converter={StaticResource VisibleIf}}" Background="#17232D" BorderBrush="#344957" BorderThickness="1" CornerRadius="12" Padding="10,6" Margin="0,0,10,0"><TextBlock Text="{Binding IlpOperatingState}" Foreground="#E5EBEF" FontSize="11" FontWeight="SemiBold" /></Border>
           <Button Content="{Binding TestoChip}" ToolTip="{Binding TestoDetail}" Click="OpenConnectionSettings" Padding="9,6" Margin="0,0,6,0" />
           <Button Content="{Binding PowerChip}" ToolTip="{Binding PowerDetail}" Click="OpenElectricalSettings" Padding="9,6" Margin="0,0,6,0" />
           <Button Content="{Binding CloudChip}" ToolTip="{Binding CloudDetail}" Click="OpenCloudSettings" Padding="9,6" />
@@ -91,7 +91,7 @@
             <local:TileBoard x:Name="Board" Visibility="{Binding ShowCircuitMeasurement,Converter={StaticResource VisibleIf}}">
               <Border x:Name="SchematicHost" Background="#12151C" BorderBrush="#48545D" BorderThickness="1" Visibility="{Binding ShowCircuitMeasurement,Converter={StaticResource VisibleIf}}" CornerRadius="12">
                 <Grid>
-                  <local:CircuitView x:Name="SchematicView" ShowHydronic="True" Reading="{Binding DisplayReading}" Project="{Binding SelectedProjectConfiguration}" Fluid="{Binding EffectiveFluid}" LiveRoles="{Binding LiveRoles}" Power="{Binding LivePower}" SupplyPhase="{Binding SupplyPhase}" ManualRoles="{Binding ManualRoles}" HeatingMode="{Binding HeatingMode}" RecordingActive="{Binding RecordingActive}" />
+                  <local:CircuitView x:Name="SchematicView" ShowHydronic="True" Reading="{Binding DisplayReading}" Project="{Binding SelectedProjectConfiguration}" Fluid="{Binding EffectiveFluid}" LiveRoles="{Binding LiveRoles}" Power="{Binding LivePower}" SupplyPhase="{Binding SupplyPhase}" ManualRoles="{Binding ManualRoles}" HeatingMode="{Binding HeatingMode}" OperatingState="{Binding IlpOperatingState}" RecordingActive="{Binding RecordingActive}" />
                   <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Margin="0,10,34,0">
                     <Button x:Name="ResultsButton" Content="TULOKSET" Padding="10,4" Margin="0,0,8,0" Click="OpenResultsClick" ToolTip="Näytä laskentatulokset erillisenä ikkunana" Visibility="Collapsed" />
                     <Button x:Name="AssessmentButton" Content="{Binding AssessmentButtonLabel}" Padding="10,4" Margin="0,0,8,0" Click="OpenAssessmentClick" ToolTip="Näytä arvio ja diagnoosi erillisenä ikkunana" Visibility="Collapsed" />

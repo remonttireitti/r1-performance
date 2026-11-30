@@ -129,12 +129,37 @@ public sealed class Station : Notify, IDisposable {
     /// lämpöteho mitataan lauhduttimen puolelta.
     private bool heatingMode;
     public bool CanSelectHeatingMode=>SelectedProjectConfiguration?.AllowsHeatingMode==true;
-    public bool HeatingMode{get=>CanSelectHeatingMode&&heatingMode;set=>Set(ref heatingMode,CanSelectHeatingMode&&value);}
+    public bool HeatingMode{get=>CanSelectHeatingMode&&heatingMode; private set=>Set(ref heatingMode,CanSelectHeatingMode&&value);}
+    private int ilpModeCandidateTicks;
+    private double? previousOutdoorAirDelta;
+    private bool ilpDefrosting;
+    private string ilpOperatingState="TILAA EI VIELÄ TUNNISTETA";
+    public string IlpOperatingState=>ilpOperatingState;
+    private void DetectIlpOperatingState(Input[] inputs) {
+        if(!CanSelectHeatingMode)return;
+        double? Read(string role)=>inputs.LastOrDefault(i=>i.Fresh&&i.Role==role)?.Channel.Value;
+        var insideIn=Read("EvapAirInTemperature");var insideOut=Read("EvapAirOutTemperature");
+        var outsideIn=Read("CondAirInTemperature");var outsideOut=Read("CondAirOutTemperature");
+        var insideDelta=insideIn is {} ii&&insideOut is {} io?io-ii:(double?)null;
+        var outsideDelta=outsideIn is {} oi&&outsideOut is {} oo?oo-oi:(double?)null;
+        if(insideDelta is {} d) {
+            var candidate=d>=1.5?true:d<=-1.5?false:(bool?)null;
+            if(candidate is {} next&&next!=heatingMode) {
+                if(++ilpModeCandidateTicks>=3){HeatingMode=next;ilpModeCandidateTicks=0;}
+            } else ilpModeCandidateTicks=0;
+        }
+        if(!HeatingMode||insideDelta is {} recovered&&recovered>=1.5)ilpDefrosting=false;
+        if(HeatingMode&&insideDelta is {} indoor&&indoor<0.5&&outsideDelta is {} outdoor&&previousOutdoorAirDelta is {} old&&outdoor-old>=2)ilpDefrosting=true;
+        previousOutdoorAirDelta=outsideDelta;
+        var state=ilpDefrosting?"SULATUS":HeatingMode?"LÄMMITYS":"JÄÄHDYTYS";
+        if(ilpOperatingState!=state){ilpOperatingState=state;Changed(nameof(IlpOperatingState));}
+    }
     /// Mitataanko kylmäaineen korkeapaine tässä mittauksessa.
     /// Mittausprofiili voi jättää korkeapaineen pois, vaikka projekti
     /// olisi määritellyt sen mitattavaksi.
-    public bool MeasuresHighPressure=>ChosenMeasurementProfile?.HighPressure
-        ??(SelectedProjectConfiguration?.MeasuresHighPressure??true);
+    public bool MeasuresHighPressure=>SelectedProjectConfiguration?.IsAirHeatPump==true
+        ? SelectedProjectConfiguration.MeasuresHighPressure||HeatingMode
+        : ChosenMeasurementProfile?.HighPressure??(SelectedProjectConfiguration?.MeasuresHighPressure??true);
     /// <summary>
     /// Mittausprofiili, jota tässä mittauksessa käytetään.
     ///
@@ -510,7 +535,7 @@ public sealed class Station : Notify, IDisposable {
     private bool IsRoleRelevant(string role) {
         if(IsPressureTestProject && role is "HighPressure" or "VacuumPressure")return true;
         if(!(SelectedProjectConfiguration?.IsRelevantRole(role)??true))return false;
-        if(role=="HighPressure"&&!(ChosenMeasurementProfile?.HighPressure??true))return false;
+        if(role=="HighPressure"&&SelectedProjectConfiguration?.IsAirHeatPump!=true&&!(ChosenMeasurementProfile?.HighPressure??true))return false;
         var evap=SelectedProjectConfiguration?.EvapSide;
         var cond=SelectedProjectConfiguration?.CondSide;
         if(evap=="direct" && role is "EvapInTemperature" or "EvapOutTemperature" or "EvapAirInTemperature" or "EvapAirOutTemperature")return false;
@@ -873,7 +898,61 @@ public sealed class Station : Notify, IDisposable {
             return Format(value)+(hand?" (käsin)":"");
         }
     }
-    public Dictionary<string,double?> LiveRoles=>Rows.Where(r=>r.Role!="None" && IsRoleRelevant(r.Role) && r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>new KeyValuePair<string,double?>(r.Role,r.Channel.Value)).Concat(EspPressureInputs(DateTimeOffset.UtcNow).Select(i=>new KeyValuePair<string,double?>(i.Role,i.Channel.Value))).Concat(projectInputs.Select(i=>new KeyValuePair<string,double?>(i.Role,i.Channel.Value))).Concat(ActiveManualInputs.Select(m=>new KeyValuePair<string,double?>(m.Role.Id,m.Value))).GroupBy(r=>r.Key).ToDictionary(g=>g.Key,g=>g.Last().Value);
+    public Dictionary<string,double?> LiveRoles {
+        get {
+            var values=Rows.Where(r=>r.Role!="None"&&IsRoleRelevant(r.Role)&&r.Link.Fresh(DateTimeOffset.UtcNow)).Select(r=>new KeyValuePair<string,double?>(r.Role,r.Channel.Value))
+                .Concat(EspPressureInputs(DateTimeOffset.UtcNow).Select(i=>new KeyValuePair<string,double?>(i.Role,i.Channel.Value)))
+                .Concat(projectInputs.Select(i=>new KeyValuePair<string,double?>(i.Role,i.Channel.Value)))
+                .Concat(ActiveManualInputs.Select(m=>new KeyValuePair<string,double?>(m.Role.Id,m.Value)))
+                .GroupBy(r=>r.Key).ToDictionary(g=>g.Key,g=>g.Last().Value);
+            return AlignIlpAirRoles(AlignIlpPressureRoles(values));
+        }
+    }
+    private Dictionary<string,double?> AlignIlpAirRoles(Dictionary<string,double?> values) {
+        if(!CanSelectHeatingMode||!HeatingMode)return values;
+        var aligned=new Dictionary<string,double?>(values);
+        foreach(var pair in new[]{("EvapAirInTemperature","CondAirInTemperature"),("EvapAirOutTemperature","CondAirOutTemperature"),("EvapAirInHumidity","CondAirInHumidity"),("EvapAirOutHumidity","CondAirOutHumidity")}) {
+            var a=values.GetValueOrDefault(pair.Item1);var b=values.GetValueOrDefault(pair.Item2);
+            aligned[pair.Item1]=b;aligned[pair.Item2]=a;
+        }
+        return aligned;
+    }
+    private Dictionary<string,double?> AlignIlpPressureRoles(Dictionary<string,double?> values) {
+        if(SelectedProjectConfiguration?.IsAirHeatPump!=true)return values;
+        var present=new[]{"LowPressure","HighPressure"}.Where(role=>values.GetValueOrDefault(role) is {} v&&double.IsFinite(v)).ToArray();
+        if(present.Length!=1)return values;
+        var source=present[0];var target=HeatingMode?"HighPressure":"LowPressure";
+        var aligned=new Dictionary<string,double?>(values);var value=aligned[source];aligned.Remove(source);aligned[target]=value;return aligned;
+    }
+    private Input[] AlignIlpAirInputs(IEnumerable<Input> inputs) {
+        var list=inputs.ToArray();
+        if(!CanSelectHeatingMode||!HeatingMode)return list;
+        string Swap(string role)=>role switch {
+            "EvapAirInTemperature"=>"CondAirInTemperature","EvapAirOutTemperature"=>"CondAirOutTemperature",
+            "CondAirInTemperature"=>"EvapAirInTemperature","CondAirOutTemperature"=>"EvapAirOutTemperature",
+            "EvapAirInHumidity"=>"CondAirInHumidity","EvapAirOutHumidity"=>"CondAirOutHumidity",
+            "CondAirInHumidity"=>"EvapAirInHumidity","CondAirOutHumidity"=>"EvapAirOutHumidity",_=>role};
+        return list.Select(i=>i with {Role=Swap(i.Role)}).ToArray();
+    }
+    private Input[] AlignIlpPipeInputs(IEnumerable<Input> inputs) {
+        var list=inputs.ToArray();
+        if(!CanSelectHeatingMode||!HeatingMode)return list;
+        // Putkien tunnukset T1/T2 pysyvät fyysisesti paikoillaan. Venttiilin
+        // suunnan vaihtuessa niiden kylmäainetehtävä vaihtuu tässä laskentaan.
+        return list.Select(i=>i.Role switch {
+            "SuctionTemperature"=>i with {Role="DischargeTemperature"},
+            "ExpansionOutTemperature"=>i with {Role="LiquidTemperature"},
+            _=>i
+        }).ToArray();
+    }
+    private Input[] AlignIlpPressureInputs(IEnumerable<Input> inputs) {
+        var list=inputs.ToArray();
+        if(SelectedProjectConfiguration?.IsAirHeatPump!=true)return list;
+        var present=list.Where(i=>i.Fresh&&i.Channel.Value!=null&&i.Role is "LowPressure" or "HighPressure").ToArray();
+        if(present.Length!=1)return list;
+        var target=HeatingMode?"HighPressure":"LowPressure";
+        return list.Select(i=>ReferenceEquals(i,present[0])?i with {Role=target}:i).ToArray();
+    }
     public PowerData? LivePower=>MeterFresh?EffectivePower:null;
     public int? SupplyPhase=>EffectiveSupplyPhase;
     public bool ElectricalEnabled=>SelectedProjectConfiguration?.ElectricalEnabled??true;
@@ -1171,16 +1250,19 @@ public sealed class Station : Notify, IDisposable {
         var meterFactor=SelectedProjectConfiguration?.ElectricalMeterFactor??1;
         foreach(var r in Rows){r.Link.Expire(now);r.Refresh();}
         var measured=Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)).Concat(EspPressureInputs(now)).ToArray();
-        Current=engine.Build(HardwareId,measured,ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor,SelectedProjectConfiguration?.ElectricalMeterChannel??1);
+        DetectIlpOperatingState(measured);
+        var alignedPressure=AlignIlpPressureInputs(measured);
+        Current=engine.Build(HardwareId,alignedPressure,ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor,SelectedProjectConfiguration?.ElectricalMeterChannel??1);
+        if(CanSelectHeatingMode){Current.payload["_status_operating_mode"]=HeatingMode?1:0;Current.payload["_status_defrost"]=ilpOperatingState=="SULATUS"?1:0;}
         AttachVacuumPayload(Current,measured);
-        analysisReading=Current;
+        analysisReading=engine.Build(HardwareId,AlignIlpPipeInputs(AlignIlpAirInputs(alignedPressure)),ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor,SelectedProjectConfiguration?.ElectricalMeterChannel??1);
         var manual=ActiveManualInputs.ToArray();var manualCalculated=ActiveManualCalculated.ToArray();
         // Käsinarvot koskevat vain analyysiä. Lähetettava näyte (Current) pidetään
         // puhtaana, jotta käsinarvo ei päätyisi anturimittauksena pilveen.
         // Projektin käsin tallennetut arvot täydentävät antureita: ne tulevat
         // ensin, joten käyttäjän sovellukseen syöttämä arvo voittaa ne.
         var projectManual=ProjectManualInputs(now);projectInputs=projectManual;
-        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,measured.Concat(projectManual).Concat(manual.Select(m=>m.AsInput())),ElectricalEnabled&&MeterFresh&&(!HasProject||SupplyPhase!=null)?EffectivePower:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor,SelectedProjectConfiguration?.ElectricalMeterChannel??1);
+        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,AlignIlpPipeInputs(AlignIlpAirInputs(AlignIlpPressureInputs(alignedPressure.Concat(projectManual).Concat(manual.Select(m=>m.AsInput()))))),ElectricalEnabled&&MeterFresh&&(!HasProject||SupplyPhase!=null)?EffectivePower:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor,SelectedProjectConfiguration?.ElectricalMeterChannel??1);
         if(manualCalculated.Length>0)ManualCalculated.Apply(analysisReading,manualCalculated.ToDictionary(m=>m.Key,m=>m.Value));
         // Lähetettävä näyte ei saa käsinarvoja payloadiin, mutta lasketut
         // kentät tulevat samasta analyysistä. Muuten pilvi näkee tulistuksen
@@ -1644,7 +1726,7 @@ public sealed class Station : Notify, IDisposable {
             if(!HasUser||ChosenMeasurement?.Id!=id)return;
             var configuration=ProjectConfiguration.Parse(rows[0]);
             await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;channelDraft=null;baselineDraft=null;ApplyStoredManuals();ApplyMeterDraft(configuration);sampleCadence.Reset();SyncSlotRows();Refresh();
+            SelectedProjectConfiguration=configuration;heatingMode=false;ilpDefrosting=false;ilpModeCandidateTicks=0;previousOutdoorAirDelta=null;ilpOperatingState="TILAA EI VIELÄ TUNNISTETA";Changed(nameof(IlpOperatingState));channelDraft=null;baselineDraft=null;ApplyStoredManuals();ApplyMeterDraft(configuration);sampleCadence.Reset();SyncSlotRows();Refresh();
         }catch(Exception e){OpenMeasurementStatus="Projektin asetuksia ei voitu lukea: "+e.Message;Message=OpenMeasurementStatus;Refresh();}
     }
 
