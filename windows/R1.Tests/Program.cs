@@ -2214,6 +2214,17 @@ Test("Valid zero Shelly readings remain connected but invalid phases do not",()=
     var invalid=ShellyData.Parse(json.Replace("true","false"));
     Assert(!invalid.HasMeasurement);Assert(invalid.Phases.All(p=>p.ApparentPowerVa==null));
 });
+Test("Single-phase project uses selected Shelly C channel without summing A/B or multiplying",()=>{
+    var p=new PowerData(new Dictionary<string,double?>{{"p1",1},{"p2",2},{"p3",.42},{"u3",230},{"i3",2},{"pf3",.91},{"tp",3.42},{"i_total",15}});
+    var r=engine.Build("PC-C",Array.Empty<Input>(),p,false,"R410A",new(),time,out _,electricalMeter:"shelly_pro_3em",electricalMeterChannel:3);
+    Near(r.payload["electrical_power_w"],420);Near(r.payload["electrical_current_a"],2);Near(r.payload["electrical_voltage_v"],230);Near(r.payload["_status_electrical_channel"],3);
+    Assert(r.payload.GetValueOrDefault("_status_electrical_phase_estimate")!=1);
+    p.Values["p3"]=0;
+    var idle=engine.Build("PC-C",Array.Empty<Input>(),p,false,"R410A",new(),time,out _,electricalMeter:"shelly_pro_3em",electricalMeterChannel:3);
+    Near(idle.payload["electrical_power_w"],0);
+    using var json=JsonDocument.Parse("{\"id\":\"p\",\"electrical_meter_channel\":3}");
+    Assert(ProjectConfiguration.Parse(json.RootElement).ElectricalMeterChannel==3);
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

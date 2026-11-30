@@ -29,7 +29,7 @@ public partial class MainWindow : Window {
         catch(Exception e){MessageBox.Show("R1 Mittari PC ei voinut avata paikallisia asetuksia. Tiedostoja ei poistettu.\n"+e.Message,"R1 Mittari PC");throw;}
         SchematicView.ManualPointEdit+=OnSchematicManualEdit;
         Loaded+=async(_,_)=> {
-            station.Start();
+            if(Environment.GetEnvironmentVariable("R1_UI_PREVIEW_ROOT")==null) station.Start();
             if(smoke) {
                 // Reproducible, read-only live test of the real window; never starts recording or uploads.
                 var folder=index+1<args.Length ? args[index+1] : Environment.CurrentDirectory;
@@ -39,7 +39,7 @@ public partial class MainWindow : Window {
                     if(args.Contains("--verify-settings")) {
                         var original=station.Settings.SampleIntervalSeconds;bool comma=false,dot=false,invalid=false,persisted=false;
                         try {
-                            MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=2;UpdateLayout();
+                            MainTabs.SelectedIndex=3;SettingsTabs.SelectedIndex=0;UpdateLayout();
                             IntervalBox.SetCurrentValue(TextBox.TextProperty,"0,5");IntervalBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();comma=station.Settings.SampleIntervalSeconds==.5;
                             persisted=new Storage().LoadSettings().SampleIntervalSeconds==.5;
                             IntervalBox.SetCurrentValue(TextBox.TextProperty,"1.25");IntervalBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();dot=station.Settings.SampleIntervalSeconds==1.25;
@@ -52,9 +52,12 @@ public partial class MainWindow : Window {
                         MainTabs.SelectedIndex=0;UpdateLayout();
                     }
                     Capture(folder,"r1pc-window.png");
+                    MainTabs.SelectedIndex=1;ElectricalDeviceCard.IsExpanded=true;UpdateLayout();Capture(folder,"r1pc-devices.png");
+                    MainTabs.SelectedIndex=2;ResultsTabs.SelectedIndex=1;UpdateLayout();Capture(folder,"r1pc-results.png");
+                    MainTabs.SelectedIndex=0;UpdateLayout();
                     // Mittauksen jatkuvuus: automaattinen käynnistys ja
                     // jatkuvuusviesti näkyvät asetusvälilehdellä.
-                    MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=2;UpdateLayout();
+                    MainTabs.SelectedIndex=3;SettingsTabs.SelectedIndex=0;UpdateLayout();
                     await Task.Delay(700);
                     Capture(folder,"r1pc-continuity.png");
                     MainTabs.SelectedIndex=0;UpdateLayout();
@@ -297,8 +300,14 @@ public partial class MainWindow : Window {
         var bmp=new RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth*dpi.DpiScaleX),(int)Math.Ceiling(content.ActualHeight*dpi.DpiScaleY),dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);bmp.Render(visual);
         var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));using(var stream=File.Create(Path.Combine(folder,name)))png.Save(stream);
     }    private async Task Guard(Func<Task> action) {try{await action();}catch(Exception e){station.Message=e.Message;}}
-    private void OpenConnectionSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=0;}
-    private void OpenUserSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=3;}
+    private void DeviceCardExpanded(object sender,RoutedEventArgs e) {
+        if(e.OriginalSource!=sender)return;
+        foreach(var card in new[]{TestoDeviceCard,ElectricalDeviceCard,CloudDeviceCard})if(card!=null&&card!=sender)card.IsExpanded=false;
+    }
+    private void OpenElectricalSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;ElectricalDeviceCard.IsExpanded=true;}
+    private void OpenCloudSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;CloudDeviceCard.IsExpanded=true;}
+    private void OpenConnectionSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;TestoDeviceCard.IsExpanded=true;}
+    private void OpenUserSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=3;SettingsTabs.SelectedIndex=1;}
     /// <summary>
     /// Aloittaa tai lopettaa tallennusjakson.
     ///
@@ -363,14 +372,8 @@ public partial class MainWindow : Window {
     ///
     /// Tulokset eivät vie kaavion tilaa, ja sama painike sulkee ikkunan.
     /// </summary>
-    private LaskentaWindow? resultsWindow;
     private void OpenResultsClick(object sender,RoutedEventArgs e) {
-        if(resultsWindow is {}) {resultsWindow.Close();resultsWindow=null;return;}
-        var window=new LaskentaWindow {DataContext=station};
-        window.Owner=this;
-        window.Closed+=(_,_)=>resultsWindow=null;
-        resultsWindow=window;
-        window.Show();
+        MainTabs.SelectedIndex=2;ResultsTabs.SelectedIndex=1;
     }
 
     /// <summary>
@@ -396,14 +399,8 @@ public partial class MainWindow : Window {
     /// Painikkeen teksti kertoo huomautusten määrän, joten käyttäjä näkee
     /// heti, onko analyysissa löydöksiä.
     /// </summary>
-    private ArvioWindow? arvioWindow;
     private void OpenAssessmentClick(object sender,RoutedEventArgs e) {
-        if(arvioWindow is {}) {arvioWindow.Close();arvioWindow=null;return;}
-        var window=new ArvioWindow {DataContext=station};
-        window.Owner=this;
-        window.Closed+=(_,_)=>arvioWindow=null;
-        arvioWindow=window;
-        window.Show();
+        MainTabs.SelectedIndex=2;ResultsTabs.SelectedIndex=2;
     }
 
     /// <summary>Piilottaa tai palauttaa arvio- ja diagnoosirivin.</summary>
@@ -423,7 +420,7 @@ public partial class MainWindow : Window {
         }
     }
 
-    private void OpenSensorSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;SettingsTabs.SelectedIndex=1;}
+    private void OpenSensorSettings(object sender,RoutedEventArgs e){MainTabs.SelectedIndex=1;TestoDeviceCard.IsExpanded=true;}
     private async void RemoveSavedUser(object sender,RoutedEventArgs e){
         if(MessageBox.Show("Poistetaanko tallennettu käyttäjä tältä PC:ltä? Pilvilähetys lopetetaan. PC:n paritus ja paikalliset mittaukset säilyvät.","Poista käyttäjä",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
         await Guard(station.RemoveSavedUser);

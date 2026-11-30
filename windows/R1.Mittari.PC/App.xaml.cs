@@ -4,7 +4,7 @@ namespace R1.PC;
 public partial class App : Application {
     private Mutex? mutex;private bool ownsMutex;
     protected override void OnStartup(StartupEventArgs e) {
-        mutex=new Mutex(true,"Local\\R1.Mittari.PC",out ownsMutex);
+        mutex=new Mutex(true,Environment.GetEnvironmentVariable("R1_UI_PREVIEW_ROOT")!=null?"Local\\R1.Mittari.PC.Preview":"Local\\R1.Mittari.PC",out ownsMutex);
         if(!ownsMutex){MessageBox.Show("R1 Mittari PC on jo käynnissä. Käytä avoinna olevaa mittausasemaa.","R1 Mittari PC");Shutdown();return;}
         base.OnStartup(e);
         // Mittausasemaa käytetään vain kirjautuneena. Kirjautumisikkuna on

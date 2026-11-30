@@ -186,7 +186,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.76";
+    public const string AppVersion="1.0.77";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -362,7 +362,7 @@ public sealed class Measurement {
     /// päätellään lämpötilaeroista (sääntö 2), joten heatingMode ei vaikuta
     /// COP-arvoon.
     /// </summary>
-    public Reading Build(string hardwareId, IEnumerable<Input> input, PowerData? power, bool threePhase, string fluid, Compressor compressor, DateTimeOffset now, out string hint, bool highPressureMeasured=true, bool heatingMode=false, string? electricalMeter=null, IEnumerable<(SetupSlot Slot,double Value)>? slotValues=null, string? evapMedium=null, string? condMedium=null, MediumOverrides? mediumOverrides=null, double electricalMeterFactor=1.0) {
+    public Reading Build(string hardwareId, IEnumerable<Input> input, PowerData? power, bool threePhase, string fluid, Compressor compressor, DateTimeOffset now, out string hint, bool highPressureMeasured=true, bool heatingMode=false, string? electricalMeter=null, IEnumerable<(SetupSlot Slot,double Value)>? slotValues=null, string? evapMedium=null, string? condMedium=null, MediumOverrides? mediumOverrides=null, double electricalMeterFactor=1.0, int electricalMeterChannel=1) {
         var list=input.ToList();var values=new Dictionary<string,double?>();
         foreach(var i in list.Where(x=>x.Fresh && x.Role!="None" && x.Channel.Value!=null)) {
             // Mitattu anturi voittaa käsinarvon, vaikka käsinarvo tulisi listassa myöhemmin.
@@ -404,7 +404,7 @@ public sealed class Measurement {
         if(publishPhases && power!=null) {
             if(threePhase && activePhases==1) {
                 for(var phase=1;phase<=3;phase++) if(PhaseActive(power.Values.GetValueOrDefault("i"+phase),power.Values.GetValueOrDefault("p"+phase))) {singlePhase=phase;meterKw=power.Values.GetValueOrDefault("p"+phase);break;}
-            } else if(!threePhase) meterKw=power.Values.GetValueOrDefault("p1")??power.EffectiveKw(false);
+            } else if(!threePhase) {singlePhase=Math.Clamp(electricalMeterChannel,1,3);meterKw=power.Values.GetValueOrDefault("p"+singlePhase);}
             else meterKw=power.EffectiveKw(true);
         }
         var manualKw=manualPower!=null?manualPower/1000.0:(double?)null;
@@ -459,6 +459,8 @@ public sealed class Measurement {
                 if(factor!=null)payload["electrical_l"+phase+"_power_factor"]=factor;
             }
             if(singlePhase is {} only) {
+                payload["_status_electrical_channel"]=only;
+                if(!threePhase){payload["electrical_voltage_v"]=power.Values.GetValueOrDefault("u"+only);payload["electrical_power_factor"]=power.Values.GetValueOrDefault("pf"+only);}
                 var amps=power.Values.GetValueOrDefault("i"+only);
                 if(amps!=null)payload["electrical_current_a"]=amps;
             } else {

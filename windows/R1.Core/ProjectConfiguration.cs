@@ -75,6 +75,7 @@ public sealed class ProjectConfiguration {
     /// mittausasema ei voi lukea Shellyn lukemia.
     /// </summary>
     public string? ElectricalMeterHost {get;init;}
+    public int ElectricalMeterChannel {get;init;}=1;
     /// <summary>
     /// Sähkömittarin kerroin (sääntö 5).
     ///
@@ -298,7 +299,7 @@ public sealed class ProjectConfiguration {
         var testBaseline=PressureTest.ParseBaselineFromProject(row);
         var testChannels=PressureTest.ParseChannels(row);
         var testLabels=PressureTest.ParseLabels(row);
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,PumpDown=pumpDown,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,ElectricalMeterFactor=meterFactor,MediumOverrides=mediumOverrides,HighPressureMeasured=highPressure,MollierEnabled=mollierEnabled,MollierHumidityMeasured=mollierHumidity,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout,ProjectKind=string.IsNullOrEmpty(projectKind)?null:projectKind,TestBaseline=testBaseline,TestChannels=testChannels,TestSensorLabels=testLabels};
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,PumpDown=pumpDown,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,ElectricalMeterFactor=meterFactor,ElectricalMeterChannel=int.TryParse(S("electrical_meter_channel"),out var channel)&&channel is >=1 and <=3?channel:1,MediumOverrides=mediumOverrides,HighPressureMeasured=highPressure,MollierEnabled=mollierEnabled,MollierHumidityMeasured=mollierHumidity,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout,ProjectKind=string.IsNullOrEmpty(projectKind)?null:projectKind,TestBaseline=testBaseline,TestChannels=testChannels,TestSensorLabels=testLabels};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {

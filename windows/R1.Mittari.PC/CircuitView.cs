@@ -642,12 +642,12 @@ public sealed class CircuitView : FrameworkElement {
         // ESP32- ja Shelly-virrat tulevat suoraan mittarista, joten ne ovat
         // raakoja: ne skaalataan näytössä. Pihtimittarin virta on jo
         // skaalattu yllä.
-        var currentA=source.CurrentA is {} c ? (source.Meter is "esp32" or "shelly_pro_3em" ? c*factor : c) : (double?)null;
+        var currentA=source.CurrentA is {} c ? (source.Meter == "esp32" || (source.Meter == "shelly_pro_3em" && threePhase) ? c*factor : c) : (double?)null;
         var kw=source.PowerKw;
         var sourceText=source.Meter switch {
             "esp32"=>threePhase?"ESP32-mittari (3 vaihetta)":"ESP32-mittari (1 vaihe)",
             "testo"=>"Testo (1 vaihe)",
-            "shelly_pro_3em"=>"Shelly Pro 3EM (3 vaihetta)",
+            "shelly_pro_3em"=>"Shelly EM3 / Pro 3EM",
             "manual"=>"käsinsyötetty arvo",
             _=>"sähkömittaria ei ole yhteydessä"};
         var lines=new List<(string Text,double Size,Brush Brush,bool Mono,bool Bold)>();
@@ -687,7 +687,7 @@ public sealed class CircuitView : FrameworkElement {
         var data=ReadElectrical();
         var cx=region.X+region.W/2;
         var threePhase=SupplyPhase==3;
-        var phaseText=threePhase?"3 vaihetta (L1–L3)":SupplyPhase==1?"1 vaihe (L1)":"syöttövaihetta ei ole asetettu";
+        var phaseText=threePhase?"3 vaihetta (L1–L3)":SupplyPhase==1?"1 vaihe (L"+(Project?.ElectricalMeterChannel??1)+")":"syöttövaihetta ei ole asetettu";
         var connected=V("_status_electrical_connected");
         var stateText=Project?.ElectricalEnabled==false?"ei kuulu kokoonpanoon · syötä käsin":connected==1?"sähkömittari yhteydessä":connected==0?"sähkömittari ei ole yhteydessä · syötä käsin":"sähkömittarin tila tuntematon";
         dc.DrawRectangle(Surface,new Pen(Line,.9),new(region.X,region.Y,region.W,region.H));

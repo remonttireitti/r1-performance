@@ -71,10 +71,10 @@ public sealed record R1ElectricalSource(
         // myös kokonaisvirran, joka on sama lähde kuin teho.
         var current=meter switch {
             "esp32" => threePhase?null:power?.Values.GetValueOrDefault("i1"),
-            "shelly_pro_3em" => power?.Values.GetValueOrDefault("i_total"),
+            "shelly_pro_3em" => !threePhase ? clampCurrentA : power?.Values.GetValueOrDefault("i_total"),
             "testo" => clampCurrentA,
             _ => null };
-        var other=meter is "esp32" or "shelly_pro_3em"?clampCurrentA:null;
+        var other=threePhase && (meter is "esp32" or "shelly_pro_3em")?clampCurrentA:null;
         string? warning=null;
         if((meter=="esp32"||meter=="shelly_pro_3em")&&clampCurrentA is {} clamp&&clamp<0.5&&powerKw is > 0.1)
             warning="Pihtiamperimittari näyttää "+clamp.ToString("0.0",CultureInfo.GetCultureInfo("fi-FI"))+" A vaikka "+(meter=="shelly_pro_3em"?"Shelly":"ESP32")+" mittaa tehoa: tarkista mittarin asennus tai rooli";
