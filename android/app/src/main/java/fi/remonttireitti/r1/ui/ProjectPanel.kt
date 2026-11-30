@@ -148,33 +148,18 @@ fun ProjectPanel(
         }
 
         if (project.supportsHeatingMode()) {
-        // Toiminto: ilma-ilmalämpöpumpussa (ILP) lämmityksessä lämpöteho
-        // mitataan lauhduttimen puolelta.
-        Text(
-            "Mittauksen toiminto",
-            style = MaterialTheme.typography.labelLarge,
-            color = R1Colors.TextSecondary,
-        )
+        Text("Toimintatila · automaattinen", style = MaterialTheme.typography.labelLarge, color = R1Colors.TextSecondary)
         Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ModeButton(
-                label = "Jäähdytys",
-                selected = !state.heatingMode,
-                onClick = { onHeatingModeChange(false) },
-            )
-            ModeButton(
-                label = "Lämmitys",
-                selected = state.heatingMode,
-                onClick = { onHeatingModeChange(true) },
-            )
+        Row(
+            modifier = Modifier.clip(CircleShape).background(if (state.defrosting) R1Colors.WarnBg else R1Colors.BgSubtle).padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(when { state.defrosting -> "SULATUS"; state.heatingMode -> "LÄMMITYS"; else -> "JÄÄHDYTYS" }, style = MaterialTheme.typography.labelLarge, color = if (state.defrosting) R1Colors.Warning else R1Colors.Success)
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            if (state.heatingMode) {
-                "Lämmitys: lämpöteho mitataan lauhduttimen puolelta."
-            } else {
-                "Jäähdytys: jäähdytysteho mitataan höyrystimen puolelta."
-            },
+            "Tila ja lämmönvaihtimien roolit tunnistetaan lämpötiloista.",
             style = MaterialTheme.typography.bodySmall,
             color = R1Colors.TextSubtle,
         )

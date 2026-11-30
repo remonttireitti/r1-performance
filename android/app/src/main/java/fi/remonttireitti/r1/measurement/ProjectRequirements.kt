@@ -49,6 +49,19 @@ object ProjectRequirements {
      * @param project mittausprojekti
      */
     fun required(project: R1Project): List<Requirement> {
+        if (project.equipmentType == "air_to_air_hp") {
+            return buildList {
+                add(Requirement(ProbeRole.LowPressure, "P1 · imupaine / lämmityksessä korkeapaine"))
+                if (project.measuresHighPressure()) add(Requirement(ProbeRole.HighPressure, "P2 · toinen paine"))
+                add(Requirement(ProbeRole.ExpansionOutTemperature, "T1 · kylmäaineputki ohut"))
+                add(Requirement(ProbeRole.SuctionTemperature, "T2 · kylmäaineputki paksu"))
+                add(Requirement(ProbeRole.EvapAirInTemperature, "Sisäyksikkö · imu"))
+                add(Requirement(ProbeRole.EvapAirOutTemperature, "Sisäyksikkö · puhallus"))
+                add(Requirement(ProbeRole.CondAirInTemperature, "Ulkoyksikkö · imu"))
+                add(Requirement(ProbeRole.CondAirOutTemperature, "Ulkoyksikkö · puhallus"))
+                add(Requirement(ProbeRole.ElectricalPower, "Sähkömittari"))
+            }
+        }
         val result = CORE_ROLES
             .filter { it.first != ProbeRole.HighPressure || project.measuresHighPressure() }
             .map { Requirement(it.first, it.second) }

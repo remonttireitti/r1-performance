@@ -293,6 +293,7 @@ data class AppState(
      * lauhduttimen puolelta.
      */
     val heatingMode: Boolean = false,
+    val defrosting: Boolean = false,
 
     /** Onko tallennusjakso käynnissä. */
     val recordingActive: Boolean = false,
@@ -1045,7 +1046,7 @@ class MeasurementViewModel(
     private fun applyProjectMeasurementSettings() {
         val project = _state.value.projects.firstOrNull { it.id == _state.value.projectId }
         val equipment = project?.equipmentType
-        if (project?.supportsHeatingMode() != true) setHeatingMode(false)
+        engine.setAutomaticIlpMode(project?.supportsHeatingMode() == true)
         val measured = project?.measuresHighPressure() ?: true
         engine.setHighPressureMeasured(measured)
         // Syöttövaihe tulee verkkokäyttöliittymästä: kaikki sovellukset
@@ -2401,6 +2402,9 @@ class MeasurementViewModel(
                     electricalEnabled = electricalConnected ||
                         engineState.electricalSource == ElectricalSource.Esp32 ||
                         engineState.electricalSource == ElectricalSource.Shelly,
+                ) + mapOf(
+                    "_status_operating_mode" to if (engineState.heatingMode) 1.0 else 0.0,
+                    "_status_defrost" to if (engineState.defrosting) 1.0 else 0.0,
                 ),
                 electrical = engineState.electrical,
                 electricalSource = engineState.electricalSource,
@@ -2770,6 +2774,8 @@ class MeasurementViewModel(
             condCapacityMethod = engineState.condCapacityMethod,
             sideCop = engineState.sideCop,
             condSideCop = engineState.condSideCop,
+            heatingMode = engineState.heatingMode,
+            defrosting = engineState.defrosting,
             effectivePowerKw = engine.effectivePowerKw(engineState, engineState.sensors),
             electrical = engineState.electrical,
             scale = engineState.scale,

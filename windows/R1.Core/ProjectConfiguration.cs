@@ -41,7 +41,7 @@ public static class CircuitDocument {
     }
 }
 public sealed class ProjectConfiguration {
-    public string Id {get;init;}="";public string Name {get;init;}="";public string Fluid {get;init;}="";public string Equipment {get;init;}="";
+    public string Id {get;init;}="";public string Name {get;init;}="";public string Fluid {get;init;}="";public string Equipment {get;init;}="";public string? OperatingMode {get;init;}
     public string EvapSide {get;init;}="air";public string CondSide {get;init;}="water";public bool ElectricalEnabled {get;init;}=true;
     /// <summary>
     /// Projektiin valittu kompressori katalogista (uuid).
@@ -146,7 +146,7 @@ public sealed class ProjectConfiguration {
     public bool IsPressureTest=>PressureTest.IsTestKind(ProjectKind);
     public PressureTest.Kind? TestKind=>PressureTest.KindOf(ProjectKind);
     /// <summary>Mittausprofiili, jota tässä mittauksessa käytetään.</summary>
-    public MeasurementProfile MeasurementProfile=>MeasurementProfiles.For(Equipment,HighPressureMeasured,MeasurementProfileId);
+    public MeasurementProfile MeasurementProfile=>MeasurementProfiles.For(Equipment,HighPressureMeasured,MeasurementProfileId,OperatingMode);
     /// Onko laite ilma-ilmalämpöpumppu (ILP), jossa korkeapaine jää usein
     /// mittaamatta.
     public bool IsAirHeatPump=>Equipment is "air_to_air_hp";
@@ -202,6 +202,19 @@ public sealed class ProjectConfiguration {
     /// </summary>
     public IReadOnlyList<(string Key,string Label)> RequiredMeasurements {
         get {
+            if(IsAirHeatPump) {
+                var heating=OperatingMode=="heating";
+                return new List<(string,string)> {
+                    (heating?"p_high_barg":"p_low_barg",heating?"korkeapaine":"imupaine"),
+                    (heating?"t_discharge_c":"t_expansion_out_c",heating?"kuumakaasu · kylmäaine paluu":"kylmäaine meno paisuntaventtiilin jälkeen"),
+                    (heating?"t_liquid_c":"t_suction_c",heating?"lauhduttimen paluu · kylmäaine meno":"imuputken paluu"),
+                    ("evap_air_in_c",heating?"ulkoyksikön imu":"sisäyksikön imu"),
+                    ("evap_air_out_c",heating?"ulkoyksikön puhallus":"sisäyksikön puhallus"),
+                    ("cond_air_in_c",heating?"sisäyksikön imu":"ulkoyksikön imu"),
+                    ("cond_air_out_c",heating?"sisäyksikön puhallus":"ulkoyksikön puhallus"),
+                    (heating?"cond_airflow_m3h":"evap_airflow_m3h","sisäyksikön ilmamäärä"),
+                };
+            }
             var list=new List<(string,string)> {
                 ("p_low_barg","imupaine"),
                 ("t_suction_c","imukaasu"),
@@ -272,7 +285,8 @@ public sealed class ProjectConfiguration {
         // Mittausprofiili luetaan projektista. Puuttuva sarake (migraatio ei
         // ole ajettu) ei saa kaata projektin lukea, joten arvo jätetään
         // tyhjäksi ja laite määrää profiilin itse.
-        var profile=S("measurement_profile");string? measurementProfile=profile is "full_circuit" or "refrigeration_plant" or "split_cooling"?profile:null;
+        var profile=S("measurement_profile");string? measurementProfile=profile is "full_circuit" or "refrigeration_plant" or "split_cooling" or "split_heating"?profile:null;
+        var operatingMode=S("operating_mode");if(operatingMode is not "cooling" and not "heating")operatingMode=null;
         var fluid=Refrigerants.Normalize(S("refrigerant"));
         var pumpDown=row.TryGetProperty("pump_down",out var pump)&&(pump.ValueKind==JsonValueKind.True||pump.ValueKind==JsonValueKind.String&&pump.ToString() is "true" or "1"||pump.ValueKind==JsonValueKind.Number&&pump.TryGetDouble(out var pumpNumber)&&pumpNumber!=0);
         // Kompressorin laskentatiedot haetaan katalogista projektin
@@ -299,7 +313,7 @@ public sealed class ProjectConfiguration {
         var testBaseline=PressureTest.ParseBaselineFromProject(row);
         var testChannels=PressureTest.ParseChannels(row);
         var testLabels=PressureTest.ParseLabels(row);
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,PumpDown=pumpDown,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,ElectricalMeterFactor=meterFactor,ElectricalMeterChannel=int.TryParse(S("electrical_meter_channel"),out var channel)&&channel is >=1 and <=3?channel:1,MediumOverrides=mediumOverrides,HighPressureMeasured=highPressure,MollierEnabled=mollierEnabled,MollierHumidityMeasured=mollierHumidity,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout,ProjectKind=string.IsNullOrEmpty(projectKind)?null:projectKind,TestBaseline=testBaseline,TestChannels=testChannels,TestSensorLabels=testLabels};
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,OperatingMode=operatingMode,PumpDown=pumpDown,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,ElectricalMeterFactor=meterFactor,ElectricalMeterChannel=int.TryParse(S("electrical_meter_channel"),out var channel)&&channel is >=1 and <=3?channel:1,MediumOverrides=mediumOverrides,HighPressureMeasured=highPressure,MollierEnabled=mollierEnabled,MollierHumidityMeasured=mollierHumidity,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout,ProjectKind=string.IsNullOrEmpty(projectKind)?null:projectKind,TestBaseline=testBaseline,TestChannels=testChannels,TestSensorLabels=testLabels};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {

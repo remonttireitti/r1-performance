@@ -72,7 +72,7 @@ public static class MeasurementProfiles {
     public static readonly MeasurementProfile SplitCooling=new(
         "split_cooling",
         "Ilma-ilmalämpöpumppu (jäähdytys)",
-        "Ei korkeapainemittaria: imupaine, imuputken lämpö, sisäyksikön ilma ja kosteus sekä ilmavirta. Teho lasketaan kostean ilman entalpiamuutoksesta.",
+        "Yksi paine: imupaine. Kylmäaineen meno- ja paluulämpötila sekä sisä- ja ulkoyksikön imu- ja puhalluslämpötilat.",
         false,
         new[]{
             "LowPressure","SuctionTemperature","DischargeTemperature","LiquidTemperature",
@@ -84,8 +84,16 @@ public static class MeasurementProfiles {
             "evap_air_in_c","evap_air_out_c","evap_air_humidity_in_pct","evap_air_humidity_out_pct",
             "evap_airflow_m3h","cond_air_in_c","cond_air_out_c","electrical_power_w"});
 
+    public static readonly MeasurementProfile SplitHeating=new(
+        "split_heating",
+        "Ilma-ilmalämpöpumppu (lämmitys)",
+        "Yksi paine: korkeapaine. Kylmäaineen meno- ja paluulämpötila sekä sisä- ja ulkoyksikön imu- ja puhalluslämpötilat.",
+        true,
+        new[]{"HighPressure","DischargeTemperature","LiquidTemperature","EvapAirInTemperature","EvapAirOutTemperature","CondAirInTemperature","CondAirOutTemperature","CondAirVolumeFlow","ElectricalPower"},
+        new[]{"p_high_barg","t_discharge_c","t_liquid_c","evap_air_in_c","evap_air_out_c","cond_air_in_c","cond_air_out_c","cond_airflow_m3h","electrical_power_w"});
+
     /// <summary>Kaikki profiilit.</summary>
-    public static readonly MeasurementProfile[] All={FullCircuit,RefrigerationPlant,SplitCooling};
+    public static readonly MeasurementProfile[] All={FullCircuit,RefrigerationPlant,SplitCooling,SplitHeating};
 
     /// <summary>Mittauspisteen nimet suomeksi.</summary>
     public static readonly Dictionary<string,string> PointLabels=new(){
@@ -142,13 +150,14 @@ public static class MeasurementProfiles {
     /// <param name="equipment">laitetyyppi</param>
     /// <param name="highPressure">mitataanko korkeapaine projektissa</param>
     /// <param name="profileId">verkkokäyttöliittymässä valittu profiili</param>
-    public static MeasurementProfile For(string equipment,bool? highPressure,string? profileId=null){
+    public static MeasurementProfile For(string equipment,bool? highPressure,string? profileId=null,string? operatingMode=null){
+        if(equipment=="air_to_air_hp")return operatingMode=="heating"?SplitHeating:SplitCooling;
         if(!string.IsNullOrWhiteSpace(profileId)){
             var stored=All.FirstOrDefault(p=>p.Id==profileId);
             if(stored!=null)return stored;
         }
         if(equipment is "cold_room" or "freezer" or "air_conditioner")return RefrigerationPlant;
-        if(equipment=="air_to_air_hp"||highPressure==false)return SplitCooling;
+        if(highPressure==false)return SplitCooling;
         return FullCircuit;
     }
 }

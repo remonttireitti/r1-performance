@@ -77,6 +77,8 @@ data class MeasurementState(
      * lämpöteho saadaan puolen lämpötiloista ja virtauksesta.
      */
     val highPressureMeasured: Boolean = true,
+    /** Automaattinen ILP-tilan tulkinta sallitaan vain ILP-projekteissa. */
+    val automaticIlpMode: Boolean = false,
     /**
      * Mitataanko lämmitystoimintoa.
      *
@@ -85,6 +87,8 @@ data class MeasurementState(
      * puolelta.
      */
     val heatingMode: Boolean = false,
+    /** Sulatus päätellään lämmityksen aikaisesta lämpötilakäyttäytymisestä. */
+    val defrosting: Boolean = false,
     val cop: CopCalculator.Result? = null,
     /** Höyrystinpuolen lämpöteho (kW) - ilma- tai vesipuolelta. */
     val evapCapacityKw: Double? = null,
@@ -158,6 +162,9 @@ class MeasurementEngine(
 
     /** Milloin viimeisin historiapiste lisättiin. */
     private var lastHistoryAtMillis = 0L
+    private var ilpModeCandidate: Boolean? = null
+    private var ilpModeCandidateCount = 0
+    private var previousOutdoorAirDelta: Double? = null
 
     /**
      * Päivittää anturilukemat ja laskee COP:n.
@@ -165,8 +172,9 @@ class MeasurementEngine(
      * @return laskennan tulos, jos kaikki tarvittavat arvot olivat saatavilla
      */
     fun updateSensors(snapshot: SensorSnapshot): CopCalculator.Result? {
-        val current = _state.value
-        val effective = snapshot.mergeMissing(current.manualSensors).mergeMissing(current.projectSensors)
+        val before = _state.value
+        val current = detectIlpMode(before, snapshot)
+        val effective = calculationSensors(snapshot.mergeMissing(current.manualSensors).mergeMissing(current.projectSensors), current)
         val sides = computeSideCapacities(effective)
         val result = calculateRefrigerantCop(current, effective)
         val powerKw = effectivePowerKw(current, effective, sides)
@@ -210,7 +218,7 @@ class MeasurementEngine(
      * @return arvot, joita laskennassa käytetään
      */
     fun effectiveSensors(current: MeasurementState = _state.value): SensorSnapshot =
-        current.sensors.mergeMissing(current.manualSensors).mergeMissing(current.projectSensors)
+        calculationSensors(current.sensors.mergeMissing(current.manualSensors).mergeMissing(current.projectSensors), current)
 
     /**
      * Asettaa projektin käsinsyötetyt arvot ja laskee COP:n uudelleen.
@@ -289,6 +297,73 @@ class MeasurementEngine(
     fun setHeatingMode(value: Boolean) {
         _state.value = _state.value.copy(heatingMode = value)
         recalculate()
+    }
+
+    fun setAutomaticIlpMode(value: Boolean) {
+        ilpModeCandidate = null
+        ilpModeCandidateCount = 0
+        previousOutdoorAirDelta = null
+        _state.value = _state.value.copy(automaticIlpMode = value, heatingMode = false, defrosting = false)
+        recalculate()
+    }
+
+    private fun detectIlpMode(current: MeasurementState, snapshot: SensorSnapshot): MeasurementState {
+        if (!current.automaticIlpMode) return current
+        val indoorDelta = if (snapshot.evapAirInC != null && snapshot.evapAirOutC != null) snapshot.evapAirOutC - snapshot.evapAirInC else null
+        val outdoorDelta = if (snapshot.condAirInC != null && snapshot.condAirOutC != null) snapshot.condAirOutC - snapshot.condAirInC else null
+        val candidate = when {
+            indoorDelta == null -> null
+            indoorDelta >= 1.5 -> true
+            indoorDelta <= -1.5 -> false
+            else -> null
+        }
+        var confirmedMode: Boolean? = null
+        if (candidate != null && candidate != current.heatingMode) {
+            if (candidate == ilpModeCandidate) ilpModeCandidateCount++ else {
+                ilpModeCandidate = candidate
+                ilpModeCandidateCount = 1
+            }
+            if (ilpModeCandidateCount >= 3) {
+                confirmedMode = candidate
+                ilpModeCandidateCount = 0
+                ilpModeCandidate = null
+            }
+        } else if (candidate != null) {
+            ilpModeCandidate = null
+            ilpModeCandidateCount = 0
+        }
+        var heating = current.heatingMode
+        if (confirmedMode != null) heating = confirmedMode
+        var defrost = current.defrosting
+        if (!heating || (indoorDelta != null && indoorDelta >= 1.5)) defrost = false
+        val oldOutdoorDelta = previousOutdoorAirDelta
+        if (heating && indoorDelta != null && indoorDelta < 0.5 && outdoorDelta != null && oldOutdoorDelta != null && outdoorDelta - oldOutdoorDelta >= 2.0) defrost = true
+        previousOutdoorAirDelta = outdoorDelta
+        return current.copy(heatingMode = heating, defrosting = defrost)
+    }
+
+    /** Laskennan puoli- ja putkiroolit seuraavat automaattista ILP:n suuntavaihtoa. */
+    private fun calculationSensors(sensors: SensorSnapshot, current: MeasurementState): SensorSnapshot {
+        if (!current.automaticIlpMode || !current.heatingMode) return sensors
+        return sensors.copy(
+            tSuctionC = null,
+            tDischargeC = sensors.tSuctionC ?: sensors.tDischargeC,
+            tLiquidC = sensors.tExpansionOutC ?: sensors.tLiquidC,
+            evapAirInC = sensors.condAirInC,
+            evapAirOutC = sensors.condAirOutC,
+            evapAirFlowM3h = sensors.condAirFlowM3h,
+            evapAirInHumidityPct = sensors.condAirInHumidityPct,
+            evapAirOutHumidityPct = sensors.condAirOutHumidityPct,
+            evapAirInDewPointC = sensors.condAirInDewPointC,
+            evapAirOutDewPointC = sensors.condAirOutDewPointC,
+            condAirInC = sensors.evapAirInC,
+            condAirOutC = sensors.evapAirOutC,
+            condAirFlowM3h = sensors.evapAirFlowM3h,
+            condAirInHumidityPct = sensors.evapAirInHumidityPct,
+            condAirOutHumidityPct = sensors.evapAirOutHumidityPct,
+            condAirInDewPointC = sensors.evapAirInDewPointC,
+            condAirOutDewPointC = sensors.evapAirOutDewPointC,
+        )
     }
 
     /**

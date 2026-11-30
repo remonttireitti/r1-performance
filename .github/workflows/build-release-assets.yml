@@ -1,0 +1,86 @@
+name: Build R1 release assets
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pc:
+    name: Build PC portable package
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish PC app
+        shell: pwsh
+        run: >-
+          dotnet publish windows/R1.Mittari.PC/R1.Mittari.PC.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=None -p:DebugSymbols=false
+          -o windows/dist
+
+      - name: Package PC app
+        shell: pwsh
+        run: Compress-Archive -Path windows/dist/* -DestinationPath R1-Mittari-PC-1.0.78-portable.zip
+
+      - name: Upload PC package
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1-Mittari-PC-1.0.78-portable
+          path: R1-Mittari-PC-1.0.78-portable.zip
+          if-no-files-found: error
+
+  tablet:
+    name: Build signed Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Prepare signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Missing repository secret ANDROID_KEYSTORE_BASE64"
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/r1-release.keystore"
+
+      - name: Build signed APK
+        working-directory: android
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon assembleRelease \
+            -PRELEASE_STORE_FILE="$RUNNER_TEMP/r1-release.keystore" \
+            -PRELEASE_STORE_PASSWORD="$RELEASE_STORE_PASSWORD" \
+            -PRELEASE_KEY_ALIAS="$RELEASE_KEY_ALIAS" \
+            -PRELEASE_KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/R1-Mittari-Tabletti-1.0.57.apk"
+
+      - name: Upload tablet APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: R1-Mittari-Tabletti-1.0.57
+          path: R1-Mittari-Tabletti-1.0.57.apk
+          if-no-files-found: error

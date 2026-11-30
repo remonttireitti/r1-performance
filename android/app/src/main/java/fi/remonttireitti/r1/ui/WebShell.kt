@@ -136,13 +136,12 @@ fun WebTopBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Lämmitystoiminto vain ilmalämpöpumpuissa, kuten PC-sovelluksessa.
+            // ILP-tila tunnistetaan antureista eikä tätä vaihdeta käsin.
             if (project?.supportsHeatingMode() == true) {
                 HeaderChip(
                     label = "TOIMINTO",
-                    detail = if (state.heatingMode) "lämmitys" else "jäähdytys",
-                    ok = state.heatingMode,
-                    onClick = { onHeatingModeChange(!state.heatingMode) },
+                    detail = when { state.defrosting -> "sulatus"; state.heatingMode -> "lämmitys"; else -> "jäähdytys" },
+                    ok = !state.defrosting,
                 )
             }
             HeaderChip(
