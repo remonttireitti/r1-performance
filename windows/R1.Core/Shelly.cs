@@ -43,6 +43,8 @@ public sealed record ShellyData(
     double? TotalApparentPowerVa,
     IReadOnlyList<ShellyPhase> Phases) {
 
+    public bool HasMeasurement => Phases.Any(p => p.PowerW != null || p.CurrentA != null || p.VoltageV != null);
+
     /// <summary>
     /// Lukee Shellyn RPC-vastauksen.
     ///
@@ -59,6 +61,8 @@ public sealed record ShellyData(
         double? Num(JsonElement element,string key)=>element.TryGetProperty(key,out var x)&&x.ValueKind!=JsonValueKind.Null&&double.TryParse(x.ToString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var n)&&double.IsFinite(n)?n:null;
         // Gen1 (Shelly EM3): vaiheet taulukkona, kukin omilla kentillään.
         if(root.TryGetProperty("emeters",out var emeters)&&emeters.ValueKind==JsonValueKind.Array) {
+            if(emeters.GetArrayLength()!=3 || emeters.EnumerateArray().Any(p=>p.ValueKind!=JsonValueKind.Object))
+                throw new FormatException("Laite ei ole tuettu Shelly 3EM / Pro 3EM -sähkömittari. Tarkista IP-osoite.");
             var names=new[]{"L1","L2","L3"};
             var list=new List<ShellyPhase>();
             var index=0;
@@ -72,7 +76,7 @@ public sealed record ShellyData(
                     valid?voltage:null,
                     valid?current:null,
                     valid?Num(item,"power"):null,
-                    voltage!=null&&current!=null?voltage*current:null,
+                    valid&&voltage!=null&&current!=null?voltage*current:null,
                     valid?Num(item,"pf"):null));
                 index++;
             }
@@ -82,6 +86,9 @@ public sealed record ShellyData(
             double? totalApparent=list.Any(p=>p.ApparentPowerVa!=null)?(double?)list.Sum(p=>p.ApparentPowerVa??0):null;
             return new(totalPower,totalCurrent,totalApparent,list);
         }
+        // A relay/status response must never become three fabricated empty phases.
+        if(!new[]{"a","b","c"}.All(p=>root.TryGetProperty(p+"_voltage",out _) && root.TryGetProperty(p+"_current",out _) && (root.TryGetProperty(p+"_act_power",out _) || root.TryGetProperty(p+"_active_power",out _))))
+            throw new FormatException("Laite ei ole tuettu Shelly 3EM / Pro 3EM -sähkömittari. Tarkista IP-osoite.");
         // Gen2 (Shelly Pro 3EM): vaiheet a_, b_ ja c_.
         double? Num2(string key)=>Num(root,key);
         ShellyPhase Phase(string name,string prefix)=>new(

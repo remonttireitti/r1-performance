@@ -929,10 +929,10 @@ public sealed class Station : Notify, IDisposable {
                 if(!string.IsNullOrWhiteSpace(host)) {
                     var data=await shellyClient.Read(host,life.Token);
                     if(host!=ShellyHost)continue;
-                    shelly=data;lastShelly=DateTimeOffset.UtcNow;shellyError=null;
+                    shelly=data;lastShelly=data.HasMeasurement?DateTimeOffset.UtcNow:null;shellyError=data.HasMeasurement?null:"Sähkömittari vastaa, mutta kelvollisia mittausarvoja ei ole.";
                 }
             } catch(OperationCanceledException) when(life.IsCancellationRequested){break;}
-              catch(Exception e){shellyError=e is TaskCanceledException ? "HTTP-aikakatkaisu" : e is HttpRequestException ? "HTTP-yhteys epäonnistui" : e.Message;}
+              catch(Exception e){shelly=null;lastShelly=null;shellyError=e is TaskCanceledException ? "HTTP-aikakatkaisu" : e is HttpRequestException ? "HTTP-yhteys epäonnistui" : e.Message;}
             try{await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(0,1000-pollClock.Elapsed.TotalMilliseconds)),life.Token);}catch(OperationCanceledException){break;}
         }
     }
@@ -1577,6 +1577,7 @@ public sealed class Station : Notify, IDisposable {
         string? host=null;
         if(meter=="shelly_pro_3em"){try{host=ShellyClient.ValidateHost(ShellyHostDraft);}catch(Exception e){Message=e.Message;Refresh();return;}}
         try {
+            if(host!=null) await shellyClient.Read(host,life.Token);
             var token=await AccessToken();
             await cloud.Request(HttpMethod.Patch,"/rest/v1/r1_projects?id=eq."+Uri.EscapeDataString(project.Id),new Dictionary<string,string?>{["electrical_meter"]=meter,["electrical_meter_host"]=host},token,ct:life.Token,writeNulls:true);
             meterDraftDirty=false;Message="Sähkömittari tallennettu projektiin.";

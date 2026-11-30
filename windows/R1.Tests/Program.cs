@@ -2202,6 +2202,18 @@ Test("Päivityspaketin SHA-256: täsmäävä hyväksytään, väärä tai puuttu
         Assert(!UpdateChecksum.Matches(path+".none",abc),"puuttuva tiedosto");
     } finally {File.Delete(path);}
 });
+Test("Shelly relay and unrelated JSON cannot masquerade as a three-phase meter",()=>{
+    foreach(var json in new[]{"{}", "{\"meters\":[{\"power\":0,\"is_valid\":false}],\"relays\":[{}]}", "{\"result\":{\"code\":404}}", "{\"emeters\":[]}"}) {
+        bool rejected=false;try{ShellyData.Parse(json);}catch(FormatException){rejected=true;}Assert(rejected,json);
+    }
+});
+Test("Valid zero Shelly readings remain connected but invalid phases do not",()=>{
+    var phase="{\"power\":0,\"voltage\":230,\"current\":0,\"is_valid\":true}";
+    var json="{\"emeters\":["+string.Join(",",Enumerable.Repeat(phase,3))+"]}";
+    Assert(ShellyData.Parse(json).HasMeasurement);
+    var invalid=ShellyData.Parse(json.Replace("true","false"));
+    Assert(!invalid.HasMeasurement);Assert(invalid.Phases.All(p=>p.ApparentPowerVa==null));
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);
