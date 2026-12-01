@@ -35,6 +35,7 @@ import fi.remonttireitti.r1.measurement.ChargeAction
 import fi.remonttireitti.r1.measurement.DeviceType
 import fi.remonttireitti.r1.measurement.ElectricalSource
 import fi.remonttireitti.r1.measurement.HistoryPoint
+import fi.remonttireitti.r1.measurement.IlpOperatingMode
 import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.MeasurementEngine
 import fi.remonttireitti.r1.measurement.MeasurementPlan
@@ -294,6 +295,21 @@ data class AppState(
      */
     val heatingMode: Boolean = false,
     val defrosting: Boolean = false,
+
+    /**
+     * Onko ILP:n toimintila valittu käsin projektin asetuksista.
+     *
+     * Käsin valittu tila voittaa automaattisen tunnistuksen. null = tila
+     * tunnistetaan automaattisesti.
+     */
+    val ilpManualMode: Boolean? = null,
+
+    /**
+     * Sähkömittarin mittauskanava.
+     *
+     * 1-vaihetilanteessa kanava valitsee, minkä vaiheen lukemaa käytetään.
+     */
+    val electricalChannel: Int = 3,
 
     /** Onko tallennusjakso käynnissä. */
     val recordingActive: Boolean = false,
@@ -1047,6 +1063,14 @@ class MeasurementViewModel(
         val project = _state.value.projects.firstOrNull { it.id == _state.value.projectId }
         val equipment = project?.equipmentType
         engine.setAutomaticIlpMode(project?.supportsHeatingMode() == true)
+        // ILP:n toimintila: käsin valittu tila voittaa automaattisen
+        // tunnistuksen. "auto" ja tyhjä arvo jättävät tunnistuksen käyttöön.
+        val manualMode = if (project?.supportsHeatingMode() == true) {
+            IlpOperatingMode.manualMode(project.operatingMode)
+        } else {
+            null
+        }
+        engine.setManualIlpMode(manualMode)
         val measured = project?.measuresHighPressure() ?: true
         engine.setHighPressureMeasured(measured)
         // Syöttövaihe tulee verkkokäyttöliittymästä: kaikki sovellukset
@@ -1056,6 +1080,10 @@ class MeasurementViewModel(
             engine.setSupplyPhase(phase)
             _state.value = _state.value.copy(supplyPhase = phase)
         }
+        // Mittauskanava tulee samoin projektista: 1-vaihetilanteessa luetaan
+        // valitun vaiheen lukema (oletus C/L3), 3-vaihetilanteessa kanava ei
+        // vaikuta.
+        engine.setElectricalChannel(project?.electricalMeterChannel)
         // Kompressori tulee projektista: valinta on tehty verkkokäyttöliittymässä.
         val compressor = project?.compressorModelId?.let { _state.value.compressors[it] }
         engine.setCompressor(compressor)
@@ -2410,6 +2438,7 @@ class MeasurementViewModel(
                 ),
                 electrical = engineState.electrical,
                 electricalSource = engineState.electricalSource,
+                electricalChannel = engine.measurementChannel(engineState),
             ),
             calculated = R1PayloadMapper.buildCalculated(engineState.cop),
         )
@@ -2786,6 +2815,8 @@ class MeasurementViewModel(
             condSideCop = engineState.condSideCop,
             heatingMode = engineState.heatingMode,
             defrosting = engineState.defrosting,
+            ilpManualMode = engineState.manualIlpMode,
+            electricalChannel = engine.measurementChannel(engineState),
             effectivePowerKw = engine.effectivePowerKw(engineState, engineState.sensors),
             electrical = engineState.electrical,
             scale = engineState.scale,

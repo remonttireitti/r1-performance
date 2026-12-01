@@ -53,6 +53,26 @@ enum class ManualSensorKey(
         { it.ilpOutdoorAmbientC },
         { s, v -> s.copy(ilpOutdoorAmbientC = v) },
     ),
+    EvapAirFlow(
+        "Ilmamäärä (imupuoli)", "m³/h",
+        { it.evapAirFlowM3h },
+        { s, v -> s.copy(evapAirFlowM3h = v) },
+    ),
+    CondAirFlow(
+        "Ilmamäärä (lauhdutuspuoli)", "m³/h",
+        { it.condAirFlowM3h },
+        { s, v -> s.copy(condAirFlowM3h = v) },
+    ),
+    EvapWaterFlow(
+        "Nestevirtaus (imupuoli)", "l/min",
+        { it.evapWaterFlowLpm },
+        { s, v -> s.copy(evapWaterFlowLpm = v) },
+    ),
+    CondWaterFlow(
+        "Nestevirtaus (lauhdutuspuoli)", "l/min",
+        { it.condWaterFlowLpm },
+        { s, v -> s.copy(condWaterFlowLpm = v) },
+    ),
     ;
 
     /** Projektin manual_points-avain, sama kuin webissä ja PC:llä. */
@@ -65,6 +85,10 @@ enum class ManualSensorKey(
             Liquid -> "t_liquid_c"
             ExpansionOut -> "t_expansion_out_c"
             IlpOutdoorAmbient -> "ilp_outdoor_ambient_c"
+            EvapAirFlow -> "evap_airflow_m3h"
+            CondAirFlow -> "cond_airflow_m3h"
+            EvapWaterFlow -> "evap_flow"
+            CondWaterFlow -> "cond_flow"
         }
 
     /**

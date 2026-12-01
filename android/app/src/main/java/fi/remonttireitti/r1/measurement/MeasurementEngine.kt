@@ -20,6 +20,14 @@ data class MeasurementState(
     val deviceType: DeviceType = DeviceType.AirToWater,
     /** Kompressorin sähkösyöttö: 1 vaihe tai 3 vaihe. */
     val supplyPhase: SupplyPhase = SupplyPhase.ThreePhase,
+    /**
+     * Sähkömittarin mittauskanava.
+     *
+     * 1-vaihetilanteessa Shelly Pro 3EM mittaa vaiheet erikseen, mutta vain
+     * valitun kanavan lukema on mittaus: oletuksena C/L3 (kanava 3). 3-vaihe-
+     * tilanteessa kanava ei vaikuta, sillä vaiheet summataan. null = oletus.
+     */
+    val electricalChannel: Int? = null,
     /** Valittu kompressori (EN12900-kertoimella tai pyyhkäisytilavuudella). */
     val compressor: Compressor? = null,
     /** Yleistilan pyyhkäisytilavuus (m3/h), kun valmistajan tietoja ei käytetä. */
@@ -79,6 +87,15 @@ data class MeasurementState(
     val highPressureMeasured: Boolean = true,
     /** Automaattinen ILP-tilan tulkinta sallitaan vain ILP-projekteissa. */
     val automaticIlpMode: Boolean = false,
+    /**
+     * Käsin valittu ILP:n toimintila.
+     *
+     * null = automaattinen tunnistus. Käsin valittu tila ohjaa laskennan ja
+     * voittaa automaattisen tunnistuksen, koska automaattinen tunnistus
+     * sotkee laitetta, kun ilma-anturi vilkkuu tai kylmäaineen paine lukee
+     * hetkellisesti.
+     */
+    val manualIlpMode: Boolean? = null,
     /**
      * Mitataanko lämmitystoimintoa.
      *
@@ -149,6 +166,14 @@ class MeasurementEngine(
 
         /** Historian pisteiden minimiväli (ms). */
         const val HISTORY_INTERVAL_MS = 2_000L
+
+        /**
+         * Ilman lämpötilaerosta tehtävän tilavaihdon vahvistus.
+         *
+         * Kahden peräkkäisen lukeman on sanottava samaa, jotta yksi poikkeava
+         * lukema ei vaihda tilaa.
+         */
+        const val ILP_MODE_CONFIRMATIONS = 2
 
         /** Jos arvot eivät muutu, uusi piste lisätään tämän välein. */
         const val HISTORY_IDLE_MAX_MS = 60_000L
@@ -307,34 +332,111 @@ class MeasurementEngine(
         recalculate()
     }
 
+    /**
+     * Asettaa käsin valitun ILP:n toimintilan.
+     *
+     * Käsin valittu tila tulee projektin asetuksista ja voittaa automaattisen
+     * tunnistuksen. null palauttaa automaattisen tunnistuksen.
+     *
+     * @param value true = lämmitys, false = jäähdytys, null = automaattinen
+     */
+    fun setManualIlpMode(value: Boolean?) {
+        val current = _state.value
+        val heating = value ?: current.heatingMode
+        _state.value = current.copy(
+            manualIlpMode = value,
+            heatingMode = heating,
+            // Jäähdytyksessä ei sulatusta ole.
+            defrosting = if (heating) current.defrosting else false,
+        )
+        recalculate()
+    }
+
+    /**
+     * Asettaa sähkömittarin mittauskanavan.
+     *
+     * 1-vaihetilanteessa kanava valitsee, minkä vaiheen lukemaa käytetään
+     * (oletus C/L3). 3-vaihetilanteessa kanava ei vaikuta.
+     *
+     * @param value kanava 1–3 tai null = oletus
+     */
+    fun setElectricalChannel(value: Int?) {
+        _state.value = _state.value.copy(electricalChannel = value?.takeIf { it in 1..3 })
+        recalculate()
+    }
+
+    /**
+     * Mittauskanava, jota käytetään 1-vaihetilanteessa.
+     *
+     * 3-vaihetilanteessa kanava ei vaikuta, joten siellä käytetään kanavaa 1.
+     *
+     * @param current moottorin tila
+     * @return kanava 1–3
+     */
+    fun measurementChannel(current: MeasurementState): Int =
+        current.electricalChannel
+            ?: if (current.supplyPhase.usesThreeMeters) 1 else ThreePhaseElectrical.DEFAULT_SINGLE_PHASE_CHANNEL
+
+    /**
+     * Päättelee ILP:n toimintilan.
+     *
+     * Tila ratkaistaan näin:
+     *  1. Käsin valittu tila projektin asetuksesta.
+     *  2. Kylmäaineen lämpötilat: T1 (paksu putki) ja T3 (ulkoyksikön kenno).
+     *  3. Sisäyksikön ilman lämpötilaero, vahvistettuna kahdella lukemalla.
+     *  4. Edellinen tila, kun mikään yllä oleva ei ratkaise tilaa.
+     *
+     * Sulatuksessa käytetään lämmityksen kylmäainekiertoa, joten sulatus
+     * näkyy lämmitystilana.
+     *
+     * @param current moottorin tila
+     * @param snapshot viimeisin anturilukema
+     * @return päivitetty tila
+     */
     private fun detectIlpMode(current: MeasurementState, snapshot: SensorSnapshot): MeasurementState {
         if (!current.automaticIlpMode) return current
-        val indoorDelta = if (snapshot.evapAirInC != null && snapshot.evapAirOutC != null) snapshot.evapAirOutC - snapshot.evapAirInC else null
-        val candidate = when {
-            indoorDelta == null -> null
-            indoorDelta >= 1.5 -> true
-            indoorDelta <= -1.5 -> false
-            else -> null
-        }
-        var confirmedMode: Boolean? = null
-        if (candidate != null && candidate != current.heatingMode) {
-            if (candidate == ilpModeCandidate) ilpModeCandidateCount++ else {
-                ilpModeCandidate = candidate
-                ilpModeCandidateCount = 1
-            }
-            if (ilpModeCandidateCount >= 3) {
-                confirmedMode = candidate
-                ilpModeCandidateCount = 0
-                ilpModeCandidate = null
-            }
-        } else if (candidate != null) {
+        // Sisäyksikkö on se puoli, jossa on sekä tulo- että lähtölämpötila.
+        val indoorSide = IlpOperatingMode.indoorAirSide(
+            snapshot.evapAirInC,
+            snapshot.evapAirOutC,
+            snapshot.condAirInC,
+            snapshot.condAirOutC,
+        )
+        val indoorDelta = IlpOperatingMode.indoorAirDelta(
+            indoorSide,
+            if (indoorSide == IlpOperatingMode.Side.Condenser) snapshot.condAirInC else snapshot.evapAirInC,
+            if (indoorSide == IlpOperatingMode.Side.Condenser) snapshot.condAirOutC else snapshot.evapAirOutC,
+        )
+        // Kylmäaineen lämpötilat ovat fyysiset mittauspisteet: T1 on aina
+        // kompressorin puolella ja T3 ulkoyksikön kennolla, joten niiden
+        // suunta ei riipu siitä, mihin tilaa ollaan arvioimassa.
+        val refrigerantMode = IlpOperatingMode.refrigerantMode(snapshot.tSuctionC, snapshot.tLiquidC)
+        // Ilman lämpötilaero tarvitsee vahvistuksen, ettei yksi poikkeava
+        // lukema vaihda tilaa.
+        val airCandidate = if (refrigerantMode != null) null else IlpOperatingMode.indoorAirMode(indoorDelta)
+        var confirmedByAir: Boolean? = null
+        if (airCandidate == null || airCandidate == current.heatingMode) {
             ilpModeCandidate = null
             ilpModeCandidateCount = 0
+        } else if (airCandidate == ilpModeCandidate) {
+            ilpModeCandidateCount++
+            if (ilpModeCandidateCount >= ILP_MODE_CONFIRMATIONS) {
+                confirmedByAir = airCandidate
+                ilpModeCandidate = null
+                ilpModeCandidateCount = 0
+            }
+        } else {
+            ilpModeCandidate = airCandidate
+            ilpModeCandidateCount = 1
         }
-        var heating = current.heatingMode
-        if (confirmedMode != null) heating = confirmedMode
+        val heating = when {
+            current.manualIlpMode != null -> current.manualIlpMode
+            refrigerantMode != null -> refrigerantMode
+            confirmedByAir != null -> confirmedByAir
+            else -> current.heatingMode
+        }
         var defrost = current.defrosting
-        if (!heating || (indoorDelta != null && indoorDelta >= 1.5)) defrost = false
+        if (!heating || (indoorDelta != null && indoorDelta >= IlpOperatingMode.MODE_DELTA_K)) defrost = false
         val indoorCoilMean = if (snapshot.ilpIndoorCoilStartC != null && snapshot.ilpIndoorCoilEndC != null)
             (snapshot.ilpIndoorCoilStartC + snapshot.ilpIndoorCoilEndC) / 2.0 else null
         val oldIndoorCoilMean = previousIndoorCoilMean
@@ -354,25 +456,32 @@ class MeasurementEngine(
             tLiquidC = null,
             tDischargeC = null,
         )
+        // Lämmityksessä sisäyksikkö on lauhdutuspuoli. Jos ilma on jo
+        // lauhdutuspuolen avaimissa eikä imupuolella ole ilmaa lainkaan,
+        // sisäyksikön ilmaa ei vaihdeta: muuten se siirtyisi väärään rooliin.
+        val condHasAir = sensors.condAirInC != null || sensors.condAirOutC != null
+        val evapHasAir = sensors.evapAirInC != null || sensors.evapAirOutC != null
+        val indoorAlreadyOnCondenser = condHasAir && !evapHasAir
         return sensors.copy(
             pLowBarG = sensors.pHighBarG,
             pHighBarG = sensors.pLowBarG,
             tSuctionC = null,
             tDischargeC = sensors.tSuctionC ?: sensors.tDischargeC,
             tLiquidC = sensors.tExpansionOutC,
-            evapAirInC = sensors.condAirInC,
-            evapAirFlowM3h = sensors.condAirFlowM3h,
-            evapAirInHumidityPct = sensors.condAirInHumidityPct,
-            evapAirOutHumidityPct = sensors.condAirOutHumidityPct,
-            evapAirInDewPointC = sensors.condAirInDewPointC,
-            evapAirOutDewPointC = sensors.condAirOutDewPointC,
-            condAirInC = sensors.evapAirInC,
-            condAirOutC = sensors.evapAirOutC,
-            condAirFlowM3h = sensors.evapAirFlowM3h,
-            condAirInHumidityPct = sensors.evapAirInHumidityPct,
-            condAirOutHumidityPct = sensors.evapAirOutHumidityPct,
-            condAirInDewPointC = sensors.evapAirInDewPointC,
-            condAirOutDewPointC = sensors.evapAirOutDewPointC,
+            evapAirInC = if (indoorAlreadyOnCondenser) null else sensors.condAirInC,
+            evapAirOutC = if (indoorAlreadyOnCondenser) null else sensors.condAirOutC,
+            evapAirFlowM3h = if (indoorAlreadyOnCondenser) null else sensors.condAirFlowM3h,
+            evapAirInHumidityPct = if (indoorAlreadyOnCondenser) null else sensors.condAirInHumidityPct,
+            evapAirOutHumidityPct = if (indoorAlreadyOnCondenser) null else sensors.condAirOutHumidityPct,
+            evapAirInDewPointC = if (indoorAlreadyOnCondenser) null else sensors.condAirInDewPointC,
+            evapAirOutDewPointC = if (indoorAlreadyOnCondenser) null else sensors.condAirOutDewPointC,
+            condAirInC = if (indoorAlreadyOnCondenser) sensors.condAirInC else sensors.evapAirInC,
+            condAirOutC = if (indoorAlreadyOnCondenser) sensors.condAirOutC else sensors.evapAirOutC,
+            condAirFlowM3h = if (indoorAlreadyOnCondenser) sensors.condAirFlowM3h else sensors.evapAirFlowM3h,
+            condAirInHumidityPct = if (indoorAlreadyOnCondenser) sensors.condAirInHumidityPct else sensors.evapAirInHumidityPct,
+            condAirOutHumidityPct = if (indoorAlreadyOnCondenser) sensors.condAirOutHumidityPct else sensors.evapAirOutHumidityPct,
+            condAirInDewPointC = if (indoorAlreadyOnCondenser) sensors.condAirInDewPointC else sensors.evapAirInDewPointC,
+            condAirOutDewPointC = if (indoorAlreadyOnCondenser) sensors.condAirOutDewPointC else sensors.evapAirOutDewPointC,
         )
     }
 
@@ -657,10 +766,11 @@ class MeasurementEngine(
         sensors: SensorSnapshot = current.sensors,
     ): Double? = when (current.electricalSource) {
         // ESP32 ja Shelly mittaavat kaikki kolme vaihetta erikseen, joten
-        // teho tulee mittarista itsestään.
+        // teho tulee mittarista itsestään. 1-vaihetilanteessa käytetään vain
+        // valitun kanavan lukemaa, 3-vaihetilanteessa vaiheet summataan.
         ElectricalSource.Esp32,
         ElectricalSource.Shelly ->
-            current.electrical?.effectivePowerKw(current.supplyPhase.usesThreeMeters)
+            current.electrical?.effectivePowerKw(current.supplyPhase.usesThreeMeters, measurementChannel(current))
         ElectricalSource.Testo -> testoPhasePowerKw(current, sensors)
             ?.let { if (current.supplyPhase.usesThreeMeters) it * PHASE_BALANCE_FACTOR else it }
         ElectricalSource.Manual,

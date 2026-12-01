@@ -148,7 +148,15 @@ fun ProjectPanel(
         }
 
         if (project.supportsHeatingMode()) {
-        Text("Toimintatila · automaattinen", style = MaterialTheme.typography.labelLarge, color = R1Colors.TextSecondary)
+        Text(
+            when {
+                state.ilpManualMode == true -> "Toimintatila · käsin valittu"
+                state.ilpManualMode == false -> "Toimintatila · käsin valittu"
+                else -> "Toimintatila · automaattinen"
+            },
+            style = MaterialTheme.typography.labelLarge,
+            color = R1Colors.TextSecondary,
+        )
         Spacer(modifier = Modifier.height(4.dp))
         Row(
             modifier = Modifier.clip(CircleShape).background(if (state.defrosting) R1Colors.WarnBg else R1Colors.BgSubtle).padding(horizontal = 14.dp, vertical = 10.dp),
@@ -159,7 +167,12 @@ fun ProjectPanel(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            "Tila ja lämmönvaihtimien roolit tunnistetaan lämpötiloista.",
+            when {
+                state.ilpManualMode != null ->
+                    "Tila on valittu projektin asetuksista ja se ohjaa laskentaa."
+                else ->
+                    "Tila ja lämmönvaihtimien roolit tunnistetaan lämpötiloista."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = R1Colors.TextSubtle,
         )

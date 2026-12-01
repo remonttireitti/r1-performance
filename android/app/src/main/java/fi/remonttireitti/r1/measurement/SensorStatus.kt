@@ -202,6 +202,22 @@ object SensorStatus {
         ProbeRole.EvapOutTemperature -> sensors.evapOutC
         ProbeRole.CondInTemperature -> sensors.condInC
         ProbeRole.CondOutTemperature -> sensors.condOutC
+        ProbeRole.AirVelocity -> sensors.evapAirVelocityMs
+        ProbeRole.CondAirVelocity -> sensors.condAirVelocityMs
+        ProbeRole.AirVolumeFlow -> sensors.evapAirFlowM3h
+        ProbeRole.CondAirVolumeFlow -> sensors.condAirFlowM3h
+        ProbeRole.WaterFlow -> sensors.evapWaterFlowLpm
+        ProbeRole.CondWaterFlow -> sensors.condWaterFlowLpm
+        ProbeRole.Humidity -> sensors.humidityPct
+        ProbeRole.DewPoint -> sensors.dewPointC
+        ProbeRole.EvapAirInHumidity -> sensors.evapAirInHumidityPct
+        ProbeRole.EvapAirOutHumidity -> sensors.evapAirOutHumidityPct
+        ProbeRole.CondAirInHumidity -> sensors.condAirInHumidityPct
+        ProbeRole.CondAirOutHumidity -> sensors.condAirOutHumidityPct
+        ProbeRole.EvapAirInDewPoint -> sensors.evapAirInDewPointC
+        ProbeRole.EvapAirOutDewPoint -> sensors.evapAirOutDewPointC
+        ProbeRole.CondAirInDewPoint -> sensors.condAirInDewPointC
+        ProbeRole.CondAirOutDewPoint -> sensors.condAirOutDewPointC
         else -> null
     }
 }

@@ -60,6 +60,14 @@ data class R1Project(
      */
     @SerialName("electrical_meter_host") val electricalMeterHost: String? = null,
     /**
+     * Sähkömittarin mittauskanava.
+     *
+     * 1-vaihetilanteessa Shelly Pro 3EM mittaa vaiheet erikseen, mutta vain
+     * valitun kanavan lukema on mittaus. Oletuksena C/L3 (kanava 3).
+     * 3-vaihetilanteessa kanava ei vaikuta, sillä vaiheet summataan.
+     */
+    @SerialName("electrical_meter_channel") val electricalMeterChannel: Int? = null,
+    /**
      * Projektiin valittu kompressori katalogista.
      *
      * Valinta tehdään verkkokäyttöliittymässä, jossa katalogi on. Sovellus
@@ -75,6 +83,14 @@ data class R1Project(
      * tehty ja laite päättää itse laitetyypin mukaan.
      */
     @SerialName("high_pressure_measured") val highPressureMeasured: Boolean? = null,
+    /**
+     * ILP:n toimintila.
+     *
+     * `auto` = sovellus tunnistaa tilan itse, `cooling` ja `heating` = käsin
+     * valittu tila, joka voittaa automaattisen tunnistuksen. Muilla laitteilla
+     * arvo on tyhjä.
+     */
+    @SerialName("operating_mode") val operatingMode: String? = null,
     @SerialName("evap_flow_l_min") val evapFlowLMin: Double = 18.0,
     @SerialName("cond_flow_l_min") val condFlowLMin: Double = 18.0,
     @SerialName("evap_airflow_m3h") val evapAirflowM3h: Double = 0.0,
