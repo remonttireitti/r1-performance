@@ -55,8 +55,8 @@ object ProjectRequirements {
                 if (project.measuresHighPressure()) add(Requirement(ProbeRole.HighPressure, "P2 · toinen paine"))
                 add(Requirement(ProbeRole.SuctionTemperature, "T1 · paksu kylmäaineputki"))
                 add(Requirement(ProbeRole.ExpansionOutTemperature, "T2 · ohut kylmäaineputki"))
-                add(Requirement(ProbeRole.CondAirInTemperature, "T3 · ulkoyksikön imu"))
-                add(Requirement(ProbeRole.CondAirOutTemperature, "T4 · ulkoyksikön puhallus"))
+                add(Requirement(ProbeRole.LiquidTemperature, "T3 · nestelinja"))
+                add(Requirement(ProbeRole.DischargeTemperature, "T4 · kuumakaasu"))
                 add(Requirement(ProbeRole.EvapAirInTemperature, "T5 · sisäyksikön imu"))
                 add(Requirement(ProbeRole.EvapAirOutTemperature, "T6 · sisäyksikön puhallus"))
                 add(Requirement(ProbeRole.ElectricalPower, "Sähkömittari"))
@@ -97,6 +97,12 @@ object ProjectRequirements {
         channelRoles: Map<String, ProbeRole>,
         sensors: SensorSnapshot,
     ): List<Requirement> {
+        // ILP:n P1/P2 ja keskusyksikön T1–T4 tulevat suoraan R1-laitteesta,
+        // eivät Testo-kanavien rooliluettelosta. Niiden olemassaolo ratkaistaan
+        // viimeisimmästä fyysisestä lukemasta.
+        if (project.equipmentType == "air_to_air_hp") {
+            return required(project).filter { valueOf(it.role, sensors) == null }
+        }
         val assigned = channelRoles.values.toSet()
         return required(project).filter { requirement ->
             requirement.role !in assigned || valueOf(requirement.role, sensors) == null

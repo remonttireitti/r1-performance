@@ -2402,6 +2402,7 @@ class MeasurementViewModel(
                     electricalEnabled = electricalConnected ||
                         engineState.electricalSource == ElectricalSource.Esp32 ||
                         engineState.electricalSource == ElectricalSource.Shelly,
+                    ilp = _state.value.projects.firstOrNull { it.id == _state.value.projectId }?.equipmentType == "air_to_air_hp",
                 ) + mapOf(
                     "_status_operating_mode" to if (engineState.heatingMode) 1.0 else 0.0,
                     "_status_defrost" to if (engineState.defrosting) 1.0 else 0.0,

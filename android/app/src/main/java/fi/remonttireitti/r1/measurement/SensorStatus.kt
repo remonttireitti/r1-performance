@@ -29,7 +29,7 @@ object SensorStatus {
         ProbeRole.SuctionTemperature,
         ProbeRole.DischargeTemperature,
         ProbeRole.LiquidTemperature,
-        ProbeRole.CoilTemperature,
+        ProbeRole.ExpansionOutTemperature,
     )
 
     /** Veden lämpötila-anturit (höyrystin ja lauhdutin). */
@@ -95,7 +95,25 @@ object SensorStatus {
         sensors: SensorSnapshot,
         electricalConnected: Boolean,
         electricalEnabled: Boolean,
+        ilp: Boolean = false,
     ): Map<String, Double?> = buildMap {
+        if (ilp) {
+            // ILP:n keskusyksikössä on aina kaksi paine- ja neljä kylmäaineen
+            // lämpötilakanavaa. Etäyksiköt ovat erillinen ryhmä: 2 LoRa-solmua,
+            // kummassakin 2 PT1000-kanavaa.
+            put("_status_pressure_connected", listOf(sensors.pLowBarG, sensors.pHighBarG).count { it != null }.toDouble())
+            put("_status_pressure_total", 2.0)
+            put("_status_refrigerant_temp_connected", listOf(sensors.tSuctionC, sensors.tDischargeC, sensors.tExpansionOutC, sensors.tLiquidC).count { it != null }.toDouble())
+            put("_status_refrigerant_temp_total", 4.0)
+            val lora = listOf(sensors.evapInC, sensors.evapOutC, sensors.condInC, sensors.condOutC)
+            put("_status_lora_temp_connected", lora.count { it != null }.toDouble())
+            put("_status_lora_temp_total", 4.0)
+            put("_status_lora_unit_connected", listOf(
+                sensors.condInC != null || sensors.condOutC != null,
+                sensors.evapInC != null || sensors.evapOutC != null,
+            ).count { it }.toDouble())
+            put("_status_lora_unit_total", 2.0)
+        } else {
         val pressure = countRoles(channelRoles, sensors, pressureRoles)
         val refrigerantTemps = countRoles(channelRoles, sensors, refrigerantTempRoles)
         val waterTemps = countRoles(channelRoles, sensors, waterTempRoles)
@@ -120,6 +138,7 @@ object SensorStatus {
         if (airTemps.second > 0) {
             put("_status_air_temp_connected", airTemps.first.toDouble())
             put("_status_air_temp_total", airTemps.second.toDouble())
+        }
         }
 
         // Sähkömittarin tila lähetetään aina: verkko-UI näyttää "Ei käytössä",

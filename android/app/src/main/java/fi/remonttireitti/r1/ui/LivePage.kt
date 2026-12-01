@@ -132,7 +132,7 @@ fun LivePage(
             LivePoint(
                 role = role,
                 label = ilpPointLabel(project?.equipmentType == "air_to_air_hp", state, role, requirements.firstOrNull { it.role == role }?.label ?: role.label),
-                value = ilpLiveValue(project?.equipmentType == "air_to_air_hp", state, role, sensors),
+                value = liveRoleValue(role, sensors, state.effectivePowerKw),
                 unit = unitFor(role),
                 channel = sourceChannel(state, role).ifBlank { channelLabel(state, role) },
             )
@@ -311,21 +311,19 @@ fun LivePage(
 private fun ilpPointLabel(isIlp: Boolean, state: AppState, role: ProbeRole, fallback: String): String {
     if (!isIlp) return fallback
     return when (role) {
-        ProbeRole.LowPressure -> if (state.heatingMode) "P1 · korkeapaine" else "P1 · imupaine"
-        ProbeRole.HighPressure -> "P2 · toinen paine"
+        ProbeRole.LowPressure -> if (state.heatingMode) "P2 · matalapaine" else "P1 · imupaine"
+        ProbeRole.HighPressure -> if (state.heatingMode) "P1 · korkeapaine" else "P2 · korkeapaine"
         ProbeRole.ExpansionOutTemperature -> if (state.heatingMode) "T2 · alijäähtynyt neste · ohut putki" else "T2 · paisuntaventtiilin jälkeen · ohut putki"
         ProbeRole.SuctionTemperature -> if (state.heatingMode) "T1 · kuumakaasu · paksu putki" else "T1 · imukaasu · paksu putki"
-        ProbeRole.EvapAirInTemperature -> if (state.heatingMode) "T3 · ulkoyksikön imu" else "T5 · sisäyksikön imu"
-        ProbeRole.EvapAirOutTemperature -> if (state.heatingMode) "T4 · ulkoyksikön puhallus" else "T6 · sisäyksikön puhallus"
-        ProbeRole.CondAirInTemperature -> if (state.heatingMode) "T5 · sisäyksikön imu" else "T3 · ulkoyksikön imu"
-        ProbeRole.CondAirOutTemperature -> if (state.heatingMode) "T6 · sisäyksikön puhallus" else "T4 · ulkoyksikön puhallus"
+        ProbeRole.LiquidTemperature -> "T3 · nestelinja"
+        ProbeRole.DischargeTemperature -> "T4 · kuumakaasu kompressorilta"
+        ProbeRole.EvapAirInTemperature -> if (state.heatingMode) "T7 · ulkoyksikön imu" else "T5 · sisäyksikön imu"
+        ProbeRole.EvapAirOutTemperature -> if (state.heatingMode) "T8 · ulkoyksikön puhallus" else "T6 · sisäyksikön puhallus"
+        ProbeRole.CondAirInTemperature -> if (state.heatingMode) "T5 · sisäyksikön imu" else "T7 · ulkoyksikön imu"
+        ProbeRole.CondAirOutTemperature -> if (state.heatingMode) "T6 · sisäyksikön puhallus" else "T8 · ulkoyksikön puhallus"
         else -> fallback
     }
 }
-
-private fun ilpLiveValue(isIlp: Boolean, state: AppState, role: ProbeRole, sensors: SensorSnapshot): Double? =
-    if (isIlp && state.heatingMode && role == ProbeRole.SuctionTemperature) sensors.tDischargeC
-    else liveRoleValue(role, sensors, state.effectivePowerKw)
 
 /**
  * Yksittäisen arvon ruutu.
