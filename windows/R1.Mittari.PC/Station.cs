@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using R1.Core;
 
 namespace R1.PC;
+public sealed record IlpSensorReadout(string Id,string Location,string Value,string State);
 public sealed class Station : Notify, IDisposable {
     public Storage Store {get;}=new(Environment.GetEnvironmentVariable("R1_UI_PREVIEW_ROOT"));
     public Settings Settings {get;private set;}
@@ -771,6 +772,42 @@ public sealed class Station : Notify, IDisposable {
     public string TestoSummary=>$"{activeHost} · {TestoStatus}";
     public string CloudSummary=>$"{SessionSummary} · "+(IsPaired ? "PC paritettu" : "paritus puuttuu");
     public string ProbeSummary=>$"{Rows.Count(r=>r.Role!="None")} roolitettua kanavaa / {Rows.Count} · sarjanumerokohtainen muisti";
+    public bool IsIlpSensorLayout=>SelectedProjectConfiguration?.IsAirHeatPump==true;
+    public string IlpSensorConnectionSummary {
+        get {
+            if(!IsIlpSensorLayout)return "";
+            var fresh=EspPressureFresh;
+            var p=espPressure;
+            var pressureCount=new[]{p?.EspLowBarG,p?.EspHighBarG}.Count(v=>v!=null);
+            var centralCount=new[]{p?.EspSuctionC,p?.EspDischargeC,p?.EspExpansionOutC,p?.EspLiquidC}.Count(v=>v!=null);
+            var loraCount=new[]{p?.EspEvapInC,p?.EspEvapOutC,p?.EspCondInC,p?.EspCondOutC}.Count(v=>v!=null);
+            var unitCount=new[]{p?.EspEvapInC!=null||p?.EspEvapOutC!=null,p?.EspCondInC!=null||p?.EspCondOutC!=null}.Count(v=>v);
+            return $"Keskusyksikkö {(fresh?"yhdistetty":"ei yhteydessä")} · paine {pressureCount}/2 · kylmäaineen lämpötilat {centralCount}/4. LoRa-yksiköt {unitCount}/2 · anturit {loraCount}/4.";
+        }
+    }
+    public IReadOnlyList<IlpSensorReadout> IlpSensorRows {
+        get {
+            if(!IsIlpSensorLayout)return Array.Empty<IlpSensorReadout>();
+            var p=espPressure;
+            var fresh=EspPressureFresh;
+            string Value(double? value,string unit)=>value==null?"—":FormatPressure(value,unit,unit=="bar(g)"?2:1);
+            string State(double? value)=>!fresh?"Ei yhteyttä":value==null?"Ei lukemaa":"Yhdistetty";
+            var t1=HeatingMode?"Kuumakaasu · paksu putki":"Imukaasu · paksu putki";
+            var t2=HeatingMode?"Neste · ohut putki":"Paisunnan jälkeen · ohut putki";
+            return new[] {
+                new IlpSensorReadout("P1",HeatingMode?"Korkeapaine":"Imupaine",Value(p?.EspLowBarG,"bar(g)"),State(p?.EspLowBarG)),
+                new IlpSensorReadout("P2","Toinen paine / korkeapaine",Value(p?.EspHighBarG,"bar(g)"),State(p?.EspHighBarG)),
+                new IlpSensorReadout("T1",t1,Value(p?.EspSuctionC,"°C"),State(p?.EspSuctionC)),
+                new IlpSensorReadout("T2",t2,Value(p?.EspExpansionOutC,"°C"),State(p?.EspExpansionOutC)),
+                new IlpSensorReadout("T3","Nestelinja",Value(p?.EspLiquidC,"°C"),State(p?.EspLiquidC)),
+                new IlpSensorReadout("T4","Kuumakaasu kompressorilta",Value(p?.EspDischargeC,"°C"),State(p?.EspDischargeC)),
+                new IlpSensorReadout("T5","LoRa 1 · kanava 1",Value(p?.EspEvapInC,"°C"),State(p?.EspEvapInC)),
+                new IlpSensorReadout("T6","LoRa 1 · kanava 2",Value(p?.EspEvapOutC,"°C"),State(p?.EspEvapOutC)),
+                new IlpSensorReadout("T7","LoRa 2 · kanava 1",Value(p?.EspCondInC,"°C"),State(p?.EspCondInC)),
+                new IlpSensorReadout("T8","LoRa 2 · kanava 2",Value(p?.EspCondOutC,"°C"),State(p?.EspCondOutC)),
+            };
+        }
+    }
     public string CalculationSummary=>$"{EffectiveFluid} · {(IsThreePhase ? "3-vaihe" : "1-vaihe")} · "+(string.IsNullOrWhiteSpace(Manufacturer) ? "kompressoritiedot puuttuvat" : Manufacturer+" "+Model);
     public string CadenceDescription=>$"Live-näkymä on mittaus · näyte {Settings.SampleIntervalSeconds} s välein · lähetyserä 10 s välein · Testo-luku 1 s välein";
     public bool ThreePhase {get=>Settings.ThreePhase;set{Settings.ThreePhase=value;Save();Refresh();}}

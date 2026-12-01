@@ -383,8 +383,12 @@ public sealed class CircuitView : FrameworkElement {
             // Painemittarit piirtyvät omana vyöhykkeenään kaavion yläosassa.
             var low=instrument.MetricKey=="p_low_barg";
             var pressureRole=low?"LowPressure":"HighPressure";
-            var pressureTitle=Project?.IsAirHeatPump==true&&!Project.MeasuresHighPressure
-                ? "P1 · "+(HeatingMode?"KORKEAPAINE":"IMUPAINE")
+            var pressureTitle=Project?.IsAirHeatPump==true
+                ? !Project.MeasuresHighPressure
+                    ? "P1 · "+(HeatingMode?"KORKEAPAINE":"IMUPAINE")
+                    : HeatingMode
+                        ? low?"P2 · MATALAPAINE":"P1 · KORKEAPAINE"
+                        : low?"P1 · IMUPAINE":"P2 · KORKEAPAINE"
                 : low?"P1 · IMUPAINE":"P2 · KORKEAPAINE";
             Gauge(dc,instrument.X,instrument.Y,pressureTitle,value,!low,ManualRoles?.Contains(pressureRole)==true);
             return;
@@ -397,9 +401,11 @@ public sealed class CircuitView : FrameworkElement {
         var caption=SchematicTexts.CaptionFor(instrument.MetricKey);
         if(Project?.IsAirHeatPump==true)caption=instrument.MetricKey switch {
             "t_suction_c" when !HeatingMode=>"T1 · IMUKAASU · PAKSU PUTKI",
-            "t_expansion_out_c" when !HeatingMode=>"T2 · PAISUNNAN JÄLKEEN · OHUT PUTKI",
-            "t_discharge_c" when HeatingMode=>"T1 · KUUMAKAASU · PAKSU PUTKI",
-            "t_liquid_c" when HeatingMode=>"T2 · ALIJÄÄHTYNYT NESTE · OHUT PUTKI",
+            "t_suction_c" when HeatingMode=>"T1 · KUUMAKAASU · PAKSU PUTKI",
+            "t_expansion_out_c" when !HeatingMode=>"T2 · PAISUNNAN JÄLKEEN",
+            "t_expansion_out_c" when HeatingMode=>"T2 · NESTE · OHUT PUTKI",
+            "t_liquid_c"=>"T3 · NESTELINJA",
+            "t_discharge_c"=>"T4 · KUUMAKAASU",
             _=>caption
         };
         var boxWidth=SchematicTexts.BoxWidth(instrument.MetricKey,manualKeys);
