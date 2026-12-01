@@ -153,7 +153,15 @@ public static class MeasurementProfiles {
     /// <param name="highPressure">mitataanko korkeapaine projektissa</param>
     /// <param name="profileId">verkkokäyttöliittymässä valittu profiili</param>
     public static MeasurementProfile For(string equipment,bool? highPressure,string? profileId=null,string? operatingMode=null){
-        if(equipment=="air_to_air_hp")return operatingMode=="heating"?SplitHeating:SplitCooling;
+        if(equipment=="air_to_air_hp") {
+            // Käsin valittu tila määrää profiilin. Automaattisessa tilassa
+            // profiili pysyy entisellään: mittauspisteet eivät vaihdu tilan
+            // mukaan, vaan tila ratkaistaan joka lukemalla.
+            if(operatingMode=="heating")return SplitHeating;
+            if(operatingMode=="cooling")return SplitCooling;
+            var stored=All.FirstOrDefault(p=>p.Id==profileId);
+            return stored??SplitCooling;
+        }
         if(!string.IsNullOrWhiteSpace(profileId)){
             var stored=All.FirstOrDefault(p=>p.Id==profileId);
             if(stored!=null)return stored;
