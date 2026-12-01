@@ -46,6 +46,7 @@ import fi.remonttireitti.r1.measurement.ProjectRequirements
 import fi.remonttireitti.r1.measurement.SensorSnapshot
 import fi.remonttireitti.r1.measurement.clampCheck
 import fi.remonttireitti.r1.measurement.slotValue
+import fi.remonttireitti.r1.data.measuresHighPressure
 import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.ui.theme.R1Colors
 import androidx.compose.ui.platform.LocalContext
@@ -93,8 +94,42 @@ fun LivePage(
     val requirements = project?.let { ProjectRequirements.required(it) }.orEmpty()
 
     // Mittauspisteet: projektin vaatimukset, ja ilman projektia perusjoukko.
+    val isIlp = project?.equipmentType == "air_to_air_hp"
     val roles: List<ProbeRole> = if (requirements.isNotEmpty()) {
-        requirements.map { it.role } + if (project?.equipmentType == "air_to_air_hp") listOf(ProbeRole.IlpOutdoorAmbientTemperature) else emptyList()
+        val requiredRoles = requirements.map { it.role }
+        val activeIlpRoles = if (isIlp) {
+            // ILP-kaavion paine- ja putkitunnukset seuraavat fyysisiä
+            // mittauspisteitä. Kummassakin käyttötilassa näytetään vain
+            // kyseisen tilan kaksi aktiivista putkilämpötilaa.
+            val pressureRoles = buildList {
+                add(if (state.heatingMode) ProbeRole.HighPressure else ProbeRole.LowPressure)
+                if (project?.measuresHighPressure() == true) {
+                    add(if (state.heatingMode) ProbeRole.LowPressure else ProbeRole.HighPressure)
+                }
+            }
+            val indoorAirRoles = setOf(
+                ProbeRole.EvapAirInTemperature,
+                ProbeRole.EvapAirOutTemperature,
+                ProbeRole.CondAirInTemperature,
+                ProbeRole.CondAirOutTemperature,
+            )
+            val activeIndoorAirRoles = if (state.heatingMode) {
+                listOf(ProbeRole.CondAirInTemperature, ProbeRole.CondAirOutTemperature)
+            } else {
+                listOf(ProbeRole.EvapAirInTemperature, ProbeRole.EvapAirOutTemperature)
+            }
+            val operatingRoles = requiredRoles.filterNot { it in indoorAirRoles } +
+                if (requiredRoles.any { it in indoorAirRoles }) activeIndoorAirRoles else emptyList()
+            operatingRoles.filterNot { role ->
+                role == ProbeRole.LowPressure || role == ProbeRole.HighPressure ||
+                if (state.heatingMode) {
+                    role == ProbeRole.SuctionTemperature || role == ProbeRole.ExpansionOutTemperature
+                } else {
+                    role == ProbeRole.DischargeTemperature || role == ProbeRole.LiquidTemperature
+                }
+            } + pressureRoles
+        } else requiredRoles
+        activeIlpRoles + if (isIlp) listOf(ProbeRole.IlpOutdoorAmbientTemperature) else emptyList()
     } else {
         listOf(
             ProbeRole.LowPressure,
@@ -113,7 +148,10 @@ fun LivePage(
 
     // Mittauskokoonpano on kokonaisuuden totuus: kun verkkokäyttöliittymä on
     // määritellyt paikat, ne näytetään sellaisinaan käyttäjän nimineen.
-    val plan = state.measurementPlan
+    // ILP:llä verkkoprojektin yleiset mittauspaikat (esim. Nestelinja,
+    // Höyrystimen kenno) eivät kuvaa laitteen fyysisiä T1–T8-antureita.
+    // Käytä siksi ILP:n roolilistaa myös silloin, kun projektilla on plan.
+    val plan = state.measurementPlan.takeUnless { project?.equipmentType == "air_to_air_hp" }
     val measured = if (plan != null) {
         plan.slots.map { slot ->
             val role = MeasurementPositions.role(slot.position)
@@ -321,16 +359,16 @@ fun LivePage(
 private fun ilpPointLabel(isIlp: Boolean, state: AppState, role: ProbeRole, fallback: String): String {
     if (!isIlp) return fallback
     return when (role) {
-        ProbeRole.LowPressure -> if (state.heatingMode) "P2 · matalapaine" else "P1 · imupaine"
-        ProbeRole.HighPressure -> if (state.heatingMode) "P1 · korkeapaine" else "P2 · korkeapaine"
-        ProbeRole.ExpansionOutTemperature -> if (state.heatingMode) "T2 · alijäähtynyt neste · ohut putki" else "T2 · paisuntaventtiilin jälkeen · ohut putki"
-        ProbeRole.SuctionTemperature -> if (state.heatingMode) "T1 · kuumakaasu · paksu putki" else "T1 · imukaasu · paksu putki"
-        ProbeRole.LiquidTemperature -> "T3 · nestelinja"
+        ProbeRole.LowPressure -> "P1 · imupaine"
+        ProbeRole.HighPressure -> "P2 · korkeapaine"
+        ProbeRole.ExpansionOutTemperature -> "T2 · paisunnan jälkeen · ohut putki"
+        ProbeRole.SuctionTemperature -> "T1 · imukaasu · paksu putki"
+        ProbeRole.LiquidTemperature -> "T3 · nestelinja · ohut putki"
         ProbeRole.DischargeTemperature -> "T4 · kuumakaasu kompressorilta"
-        ProbeRole.EvapAirInTemperature, ProbeRole.CondAirInTemperature -> "T5 · sisäyksikön imuilma"
-        ProbeRole.EvapAirOutTemperature, ProbeRole.CondAirOutTemperature -> "T6 · sisäyksikön puhallusilma"
-        ProbeRole.IlpIndoorCoilStartTemperature -> "T7 · sisäkennon alkupää"
-        ProbeRole.IlpIndoorCoilEndTemperature -> "T8 · sisäkennon loppupää"
+        ProbeRole.EvapAirInTemperature, ProbeRole.CondAirInTemperature -> if (state.heatingMode) "T5 · lauhdutin: sisäyksikön ilma sisään" else "T5 · höyrystin: sisäyksikön ilma sisään"
+        ProbeRole.EvapAirOutTemperature, ProbeRole.CondAirOutTemperature -> if (state.heatingMode) "T6 · lauhdutin: sisäyksikön ilma ulos" else "T6 · höyrystin: sisäyksikön ilma ulos"
+        ProbeRole.IlpIndoorCoilStartTemperature -> if (state.heatingMode) "T7 · lauhduttimen sisäkennon alkupää" else "T7 · höyrystimen sisäkennon alkupää"
+        ProbeRole.IlpIndoorCoilEndTemperature -> if (state.heatingMode) "T8 · lauhduttimen sisäkennon loppupää" else "T8 · höyrystimen sisäkennon loppupää"
         ProbeRole.IlpOutdoorAmbientTemperature -> "Ulkoilma · käsin"
         else -> fallback
     }

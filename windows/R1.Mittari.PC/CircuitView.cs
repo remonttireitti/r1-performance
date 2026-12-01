@@ -298,6 +298,15 @@ public sealed class CircuitView : FrameworkElement {
         }
         // Mittarit: painemittarit ja lämpötila-anturit.
         foreach(var instrument in layout.Instruments) {
+            // ILP:n kaaviossa näytetään kulloisenkin ajosuunnan huoltopisteet.
+            // Vastakkaisen ajosuunnan raakakanavat jäävät laite-/anturilistaan,
+            // mutta niiden näyttäminen tässä samoina T-tunnuksina tekisi tuplat.
+            if(Project?.IsAirHeatPump==true && instrument.Kind!="pressure") {
+                var inactive=HeatingMode
+                    ? instrument.MetricKey is "t_suction_c" or "t_expansion_out_c"
+                    : instrument.MetricKey is "t_discharge_c" or "t_liquid_c";
+                if(inactive)continue;
+            }
             if(Project?.IsAirHeatPump==true&&!Project.MeasuresHighPressure) {
                 var onlyKey=HeatingMode?"p_high_barg":"p_low_barg";
                 if(instrument.Kind=="pressure"&&instrument.MetricKey!=onlyKey)continue;
@@ -385,7 +394,7 @@ public sealed class CircuitView : FrameworkElement {
             var pressureRole=low?"LowPressure":"HighPressure";
             var pressureTitle=Project?.IsAirHeatPump==true
                 ? !Project.MeasuresHighPressure
-                    ? "P1 · "+(HeatingMode?"KORKEAPAINE":"IMUPAINE")
+                    ? (HeatingMode?"P2 · KORKEAPAINE":"P1 · IMUPAINE")
                     : HeatingMode
                         ? low?"P2 · MATALAPAINE":"P1 · KORKEAPAINE"
                         : low?"P1 · IMUPAINE":"P2 · KORKEAPAINE"
@@ -401,11 +410,9 @@ public sealed class CircuitView : FrameworkElement {
         var caption=SchematicTexts.CaptionFor(instrument.MetricKey);
         if(Project?.IsAirHeatPump==true)caption=instrument.MetricKey switch {
             "t_suction_c" when !HeatingMode=>"T1 · IMUKAASU · PAKSU PUTKI",
-            "t_suction_c" when HeatingMode=>"T1 · KUUMAKAASU · PAKSU PUTKI",
+            "t_discharge_c" when HeatingMode=>"T4 · KUUMAKAASU · PAKSU PUTKI",
             "t_expansion_out_c" when !HeatingMode=>"T2 · PAISUNNAN JÄLKEEN",
-            "t_expansion_out_c" when HeatingMode=>"T2 · NESTE · OHUT PUTKI",
-            "t_liquid_c"=>"T3 · NESTELINJA",
-            "t_discharge_c"=>"T4 · KUUMAKAASU",
+            "t_liquid_c" when HeatingMode=>"T3 · NESTELINJA · OHUT PUTKI",
             _=>caption
         };
         var boxWidth=SchematicTexts.BoxWidth(instrument.MetricKey,manualKeys);
