@@ -298,18 +298,16 @@ public sealed class CircuitView : FrameworkElement {
         }
         // Mittarit: painemittarit ja lämpötila-anturit.
         foreach(var instrument in layout.Instruments) {
-            // ILP:n kaaviossa näytetään kulloisenkin ajosuunnan huoltopisteet.
-            // Vastakkaisen ajosuunnan raakakanavat jäävät laite-/anturilistaan,
-            // mutta niiden näyttäminen tässä samoina T-tunnuksina tekisi tuplat.
-            if(Project?.IsAirHeatPump==true && instrument.Kind!="pressure") {
-                var inactive=HeatingMode
-                    ? instrument.MetricKey is "t_suction_c" or "t_expansion_out_c"
-                    : instrument.MetricKey is "t_discharge_c" or "t_liquid_c";
-                if(inactive)continue;
-            }
-            if(Project?.IsAirHeatPump==true&&!Project.MeasuresHighPressure) {
-                var onlyKey=HeatingMode?"p_high_barg":"p_low_barg";
-                if(instrument.Kind=="pressure"&&instrument.MetricKey!=onlyKey)continue;
+            // T1–T4 stay visible at their fixed physical measurement points in both modes.
+            if(Project?.IsAirHeatPump==true&&instrument.Kind=="pressure") {
+                var p1Key=HeatingMode?"p_high_barg":"p_low_barg";
+                var p2Key=HeatingMode?"p_low_barg":"p_high_barg";
+                var p1=V(p1Key) is {} p1Value&&p1Value>0;
+                var p2=V(p2Key) is {} p2Value&&p2Value>0;
+                if(!(p1&&p2)) {
+                    var onlyKey=p1?p1Key:p2?p2Key:p1Key;
+                    if(instrument.MetricKey!=onlyKey)continue;
+                }
             }
             Instrument(dc,instrument,plan);
         }
@@ -387,14 +385,18 @@ public sealed class CircuitView : FrameworkElement {
     /// kaavio on mittakaavassa sama kuin webissä.
     /// </summary>
     private void Instrument(DrawingContext dc,SchematicInstrument instrument,SchematicTexts.TextPlan plan) {
-        var value=V(instrument.MetricKey);
+        var value=Project?.IsAirHeatPump==true&&instrument.MetricKey=="t_liquid_c"
+            ? Role(HeatingMode?"EvapCoilTemperature":"CondCoilTemperature")
+            : Project?.IsAirHeatPump==true&&instrument.MetricKey=="t_discharge_c"
+                ? Role(HeatingMode?"EvapAirOutTemperature":"CondAirOutTemperature")
+                : V(instrument.MetricKey);
         if(instrument.Kind=="pressure") {
             // Painemittarit piirtyvät omana vyöhykkeenään kaavion yläosassa.
             var low=instrument.MetricKey=="p_low_barg";
             var pressureRole=low?"LowPressure":"HighPressure";
             var pressureTitle=Project?.IsAirHeatPump==true
                 ? !Project.MeasuresHighPressure
-                    ? (HeatingMode?"P2 · KORKEAPAINE":"P1 · IMUPAINE")
+                    ? (HeatingMode?"P1 · KORKEAPAINE":"P1 · IMUPAINE")
                     : HeatingMode
                         ? low?"P2 · MATALAPAINE":"P1 · KORKEAPAINE"
                         : low?"P1 · IMUPAINE":"P2 · KORKEAPAINE"
@@ -409,10 +411,10 @@ public sealed class CircuitView : FrameworkElement {
         var manualKeys=ManualKeys();
         var caption=SchematicTexts.CaptionFor(instrument.MetricKey);
         if(Project?.IsAirHeatPump==true)caption=instrument.MetricKey switch {
-            "t_suction_c" when !HeatingMode=>"T1 · IMUKAASU · PAKSU PUTKI",
-            "t_discharge_c" when HeatingMode=>"T4 · KUUMAKAASU · PAKSU PUTKI",
-            "t_expansion_out_c" when !HeatingMode=>"T2 · PAISUNNAN JÄLKEEN",
-            "t_liquid_c" when HeatingMode=>"T3 · NESTELINJA · OHUT PUTKI",
+            "t_suction_c"=>HeatingMode?"T1 · KUUMAKAASU · PAKSU PUTKI":"T1 · IMUKAASU · PAKSU PUTKI",
+            "t_discharge_c"=>HeatingMode?"T4 · ULKOKENNON PUHALLUS":"T4 · LAUHDUTINKENNON PUHALLUS",
+            "t_expansion_out_c"=>HeatingMode?"T2 · LAUHDUTTIMELTA PALUU · OHUT PUTKI":"T2 · PAISUNNAN JÄLKEEN · OHUT PUTKI",
+            "t_liquid_c"=>HeatingMode?"T3 · HÖYRYSTINKENNO · ULKO":"T3 · LAUHDUTINKENNO · ULKO",
             _=>caption
         };
         var boxWidth=SchematicTexts.BoxWidth(instrument.MetricKey,manualKeys);
