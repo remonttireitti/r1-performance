@@ -38,8 +38,6 @@ object ProbeRoles {
         ProbeRole.DischargeTemperature -> "t_discharge_c"
         ProbeRole.LiquidTemperature -> "t_liquid_c"
         ProbeRole.CoilTemperature -> "t_coil_c"
-        ProbeRole.IlpIndoorCoilStartTemperature -> "ilp_t7_indoor_coil_start_c"
-        ProbeRole.IlpIndoorCoilEndTemperature -> "ilp_t8_indoor_coil_end_c"
         ProbeRole.IlpOutdoorAmbientTemperature -> "ilp_outdoor_ambient_c"
         ProbeRole.ExpansionOutTemperature -> "t_expansion_out_c"
         ProbeRole.EvapCoilTemperature -> "evap_coil_c"

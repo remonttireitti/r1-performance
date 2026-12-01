@@ -2,6 +2,7 @@ package fi.remonttireitti.r1.data
 
 import fi.remonttireitti.r1.measurement.SensorSnapshot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -56,6 +57,15 @@ class R1PayloadMapperTest {
         val calculated = R1PayloadMapper.buildCalculated(null)
         assertNull(calculated["cop"])
         assertEquals(true, calculated.containsKey("cooling_capacity_kw"))
+    }
+
+    @Test
+    fun `ilp indoor coil sensors are not sent to the cloud`() {
+        val payload = R1PayloadMapper.buildPayload(sensors, electricalPowerKw = null, false)
+
+        // Sisäkennolla ei ole lämpötila-anturia, joten avaimia ei läheteta.
+        assertFalse(payload.containsKey("ilp_t7_indoor_coil_start_c"))
+        assertFalse(payload.containsKey("ilp_t8_indoor_coil_end_c"))
     }
 
     @Test

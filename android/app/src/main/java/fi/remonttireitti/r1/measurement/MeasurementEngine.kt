@@ -104,6 +104,15 @@ data class MeasurementState(
      * puolelta.
      */
     val heatingMode: Boolean = false,
+    /**
+     * Onko ILP:n toimintila varmistettu.
+     *
+     * Automaattisessa tunnistuksessa tila varmistuu, kun kylmäaineen
+     * lämpötilat tai ilman lämpötilaero sanovat saman kuin nykyinen tila, tai
+     * kun tila on vaihdettu kahden yhtäpitävän lukeman jälkeen. Epäselvässä
+     * tilassa johdettuja arvoja (esim. sisäkennon lämpötila) ei näytetä.
+     */
+    val ilpModeConfirmed: Boolean = false,
     /** Sulatus päätellään lämmityksen aikaisesta lämpötilakäyttäytymisestä. */
     val defrosting: Boolean = false,
     val cop: CopCalculator.Result? = null,
@@ -189,7 +198,7 @@ class MeasurementEngine(
     private var lastHistoryAtMillis = 0L
     private var ilpModeCandidate: Boolean? = null
     private var ilpModeCandidateCount = 0
-    private var previousIndoorCoilMean: Double? = null
+    private var previousIndoorDelta: Double? = null
 
     /**
      * Päivittää anturilukemat ja laskee COP:n.
@@ -327,8 +336,13 @@ class MeasurementEngine(
     fun setAutomaticIlpMode(value: Boolean) {
         ilpModeCandidate = null
         ilpModeCandidateCount = 0
-        previousIndoorCoilMean = null
-        _state.value = _state.value.copy(automaticIlpMode = value, heatingMode = false, defrosting = false)
+        previousIndoorDelta = null
+        _state.value = _state.value.copy(
+            automaticIlpMode = value,
+            heatingMode = false,
+            ilpModeConfirmed = false,
+            defrosting = false,
+        )
         recalculate()
     }
 
@@ -346,6 +360,9 @@ class MeasurementEngine(
         _state.value = current.copy(
             manualIlpMode = value,
             heatingMode = heating,
+            // Käsin valittu tila on aina varmistettu. Automaattiseen
+            // tunnistukseen siirryttäessä tila varmistuu vasta uudelleen.
+            ilpModeConfirmed = value != null,
             // Jäähdytyksessä ei sulatusta ole.
             defrosting = if (heating) current.defrosting else false,
         )
@@ -435,14 +452,28 @@ class MeasurementEngine(
             confirmedByAir != null -> confirmedByAir
             else -> current.heatingMode
         }
+        // Tila on varmistettu, kun käsin valittu tila, kylmäaineen lämpötilat
+        // tai ilman lämpötilaero sanovat saman kuin nykyinen tila, tai kun tila
+        // on vaihdettu kahden yhtäpitävän lukeman jälkeen. Epäselvässä tilassa
+        // johdettuja arvoja ei näytetä.
+        val confirmed = current.manualIlpMode != null ||
+            refrigerantMode != null ||
+            (airCandidate != null && airCandidate == current.heatingMode) ||
+            confirmedByAir != null
         var defrost = current.defrosting
         if (!heating || (indoorDelta != null && indoorDelta >= IlpOperatingMode.MODE_DELTA_K)) defrost = false
-        val indoorCoilMean = if (snapshot.ilpIndoorCoilStartC != null && snapshot.ilpIndoorCoilEndC != null)
-            (snapshot.ilpIndoorCoilStartC + snapshot.ilpIndoorCoilEndC) / 2.0 else null
-        val oldIndoorCoilMean = previousIndoorCoilMean
-        if (heating && indoorDelta != null && indoorDelta < 0.5 && indoorCoilMean != null && oldIndoorCoilMean != null && oldIndoorCoilMean - indoorCoilMean >= 2.0) defrost = true
-        previousIndoorCoilMean = indoorCoilMean
-        return current.copy(heatingMode = heating, defrosting = defrost)
+        // Sulatus: lämmityksessä sisäilma lakkaa lämpenemästä, kun ulkoyksikön
+        // kenno jäätää. Sisäkennolla ei ole luotettavaa lämpötila-anturia,
+        // joten tunnus perustuu yksin ilman lämpötilaeron romahtamiseen:
+        // lämmityksen puhallusilma lämpeni ennen vähintään 3 K ja nyt ei lämene
+        // enää lainkaan.
+        if (IlpOperatingMode.defrostDetected(heating, indoorDelta, previousIndoorDelta)) defrost = true
+        previousIndoorDelta = indoorDelta
+        return current.copy(
+            heatingMode = heating,
+            ilpModeConfirmed = current.ilpModeConfirmed || confirmed,
+            defrosting = defrost,
+        )
     }
 
     /** Laskennan puoli- ja putkiroolit seuraavat automaattista ILP:n suuntavaihtoa. */
@@ -955,8 +986,6 @@ class MeasurementEngine(
             tDischargeC = sensors.tDischargeC,
             tLiquidC = sensors.tLiquidC,
             tCoilC = sensors.tCoilC,
-            ilpIndoorCoilStartC = sensors.ilpIndoorCoilStartC,
-            ilpIndoorCoilEndC = sensors.ilpIndoorCoilEndC,
             ilpOutdoorAmbientC = sensors.ilpOutdoorAmbientC,
             tExpansionOutC = sensors.tExpansionOutC,
             evapCoilC = sensors.evapCoilC,

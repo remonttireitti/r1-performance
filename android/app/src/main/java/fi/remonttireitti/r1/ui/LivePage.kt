@@ -182,10 +182,39 @@ fun LivePage(
         )
     }
 
+    // ILP:n sisäyksikön kennon lämpötila johdetaan puhallusilman lämpötilasta:
+    // sisäkennolla ei ole luotettavaa lämpötila-anturia. Kun käyttötila on
+    // epäselvä (auto ilman varmistusta), arvoa ei näytetä lainkaan.
+    val ilpCoilPoint = if (isIlp) {
+        val heating = when {
+            state.ilpManualMode != null -> state.ilpManualMode
+            state.ilpModeConfirmed -> state.heatingMode
+            else -> null
+        }
+        val outlet = IlpOperatingMode.indoorOutletAirC(
+            sideSensors.evapAirInC,
+            sideSensors.evapAirOutC,
+            sideSensors.condAirInC,
+            sideSensors.condAirOutC,
+        )
+        IlpOperatingMode.indoorCoilTemperature(heating, outlet)?.let { coil ->
+            LivePoint(
+                role = null,
+                label = "KENNON LÄMPÖTILA",
+                value = coil,
+                unit = "°C",
+                channel = "",
+                source = "ARVIO",
+            )
+        }
+    } else {
+        null
+    }
+
     // Mittauskokoonpano on kokonaisuuden totuus: kun verkkokäyttöliittymä on
     // määritellyt paikat, ne näytetään sellaisinaan käyttäjän nimineen.
     // ILP:llä verkkoprojektin yleiset mittauspaikat (esim. Nestelinja,
-    // Höyrystimen kenno) eivät kuvaa laitteen fyysisiä T1–T8-antureita.
+    // Höyrystimen kenno) eivät kuvaa laitteen fyysisiä T1–T6-antureita.
     // Käytä siksi ILP:n roolilistaa myös silloin, kun projektilla on plan.
     val plan = state.measurementPlan.takeUnless { project?.equipmentType == "air_to_air_hp" }
     val measured = if (plan != null) {
@@ -218,7 +247,7 @@ fun LivePage(
         }
         planPoints + outdoorAmbient + extraPoints
     } else {
-        roles.map { role ->
+        val rolePoints = roles.map { role ->
             LivePoint(
                 role = role,
                 label = ilpPointLabel(project?.equipmentType == "air_to_air_hp", state, role, requirements.firstOrNull { it.role == role }?.label ?: role.label),
@@ -226,7 +255,14 @@ fun LivePage(
                 unit = unitFor(role),
                 channel = sourceChannel(state, role).ifBlank { channelLabel(state, role) },
             )
-        } + extraPoints
+        }
+        // ILP:n kennon lämpötila näytetään heti sisäyksikön ilmapisteiden jälkeen.
+        val coilAt = roles.indexOfLast {
+            it == ProbeRole.EvapAirOutTemperature || it == ProbeRole.CondAirOutTemperature
+        }.let { if (it >= 0) it + 1 else rolePoints.size }
+        val points = rolePoints.toMutableList()
+        ilpCoilPoint?.let { points.add(coilAt.coerceIn(0, points.size), it) }
+        points + extraPoints
     }
     // Sähköteho näytetään aina, kun projekti käyttää sähköä. Kokoonpanon
     // paikoissa ei ole sähkömittaria, mutta Shellyn tai ESP32:n teho on
@@ -398,19 +434,25 @@ fun LivePage(
     }
 }
 
+/**
+ * ILP:n mittauspisteiden otsikot.
+ *
+ * Otsikot ovat lyhyet, jotta ne mahtuvat mittarilaatikon sisään. Putken
+ * anturit ovat fyysisiä lämpötilakanavia, joiden kylmäainerooli vaihtuu
+ * käyttötilan mukaan, joten niitä ei nimetata roolin mukaan. T3 ja T4 kuuluvat
+ * ulkoyksikköön, eivät kylmäaineputkille.
+ */
 private fun ilpPointLabel(isIlp: Boolean, state: AppState, role: ProbeRole, fallback: String): String {
     if (!isIlp) return fallback
     return when (role) {
         ProbeRole.LowPressure -> if (state.heatingMode) "P2 · imupaine" else "P1 · imupaine"
         ProbeRole.HighPressure -> if (state.heatingMode) "P1 · korkeapaine" else "P2 · korkeapaine"
-        ProbeRole.ExpansionOutTemperature -> if (state.heatingMode) "T2 · lauhduttimelta paluu · ohut putki" else "T2 · paisunnan jälkeen · ohut putki"
-        ProbeRole.SuctionTemperature -> if (state.heatingMode) "T1 · kuumakaasu · paksu putki" else "T1 · imukaasu · paksu putki"
-        ProbeRole.LiquidTemperature -> if (state.heatingMode) "T3 · ulkoyksikön höyrystinkenno" else "T3 · ulkoyksikön lauhdutinkenno"
-        ProbeRole.DischargeTemperature -> if (state.heatingMode) "T4 · ulkoyksikön höyrystimen puhallus" else "T4 · ulkoyksikön lauhduttimen puhallus"
-        ProbeRole.EvapAirInTemperature, ProbeRole.CondAirInTemperature -> if (state.heatingMode) "T5 · lauhdutin: sisäyksikön ilma sisään" else "T5 · höyrystin: sisäyksikön ilma sisään"
-        ProbeRole.EvapAirOutTemperature, ProbeRole.CondAirOutTemperature -> if (state.heatingMode) "T6 · lauhdutin: sisäyksikön ilma ulos" else "T6 · höyrystin: sisäyksikön ilma ulos"
-        ProbeRole.IlpIndoorCoilStartTemperature -> if (state.heatingMode) "T7 · lauhduttimen sisäkennon alkupää" else "T7 · höyrystimen sisäkennon alkupää"
-        ProbeRole.IlpIndoorCoilEndTemperature -> if (state.heatingMode) "T8 · lauhduttimen sisäkennon loppupää" else "T8 · höyrystimen sisäkennon loppupää"
+        ProbeRole.SuctionTemperature -> "PAKSU PUTKI"
+        ProbeRole.ExpansionOutTemperature -> "OHUT PUTKI"
+        ProbeRole.LiquidTemperature -> "T3 · KENNO"
+        ProbeRole.DischargeTemperature -> "T4 · PUHALLUS · ULKO"
+        ProbeRole.EvapAirInTemperature, ProbeRole.CondAirInTemperature -> "T5 · IMU"
+        ProbeRole.EvapAirOutTemperature, ProbeRole.CondAirOutTemperature -> "T6 · PUHALLUS"
         ProbeRole.IlpOutdoorAmbientTemperature -> "Ulkoilma · käsin"
         else -> fallback
     }
@@ -716,6 +758,9 @@ private fun NumberCard(
             minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            // Otsikko pysyy kortin leveydellä, joten se katkeaa tilanteessa,
+            // jossa se ei mahdu kahteen riviin.
+            modifier = Modifier.fillMaxWidth(),
         )
         // Anturin tunniste varataan aina, jotta kortit ovat saman
         // korkuisia vaikka jollain pisteellä ei olisi tunnistetta.
@@ -745,6 +790,19 @@ private fun NumberCard(
                 Text(point.unit, style = MaterialTheme.typography.labelSmall, color = R1Colors.TextMuted)
             }
         }
+        // Lähdemerkintä on omalla rivillään arvon vieressä: johdettu arvo ei
+        // ole mitattu, eikä se saa näyttää mittarin tunnusta.
+        if (point.source != null && point.value != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                point.source,
+                style = MaterialTheme.typography.labelSmall,
+                color = R1Colors.Limitation,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         if (footer != null) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
@@ -773,6 +831,7 @@ private fun NumberCard(
  * @param value mitattu arvo
  * @param unit yksikkö
  * @param channel anturin tunniste
+ * @param source lähdemerkintä (esim. "ARVIO"), kun arvo on johdettu
  */
 private data class LivePoint(
     val role: ProbeRole?,
@@ -780,6 +839,7 @@ private data class LivePoint(
     val value: Double?,
     val unit: String,
     val channel: String,
+    val source: String? = null,
 ) {
     /**
      * Mittarin ala- ja yläraja.

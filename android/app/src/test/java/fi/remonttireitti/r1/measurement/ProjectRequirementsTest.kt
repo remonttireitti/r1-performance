@@ -149,4 +149,48 @@ class ProjectRequirementsTest {
         assertTrue(ProjectRequirements.allowsRole(ProbeRole.EvapInTemperature, null, null))
         assertTrue(ProjectRequirements.allowsRole(ProbeRole.EvapAirInTemperature, null, null))
     }
+
+    @Test
+    fun `ilp project measures the physical channels without the indoor coil sensors`() {
+        val project = project(equipment = "air_to_air_hp", evap = "air", cond = "air")
+        val required = ProjectRequirements.required(project)
+
+        // Sisäkennolla ei ole lämpötila-anturia, joten T7/T8 eivät ole
+        // mittauspisteitä.
+        assertEquals(
+            listOf(
+                ProbeRole.LowPressure,
+                ProbeRole.SuctionTemperature,
+                ProbeRole.ExpansionOutTemperature,
+                ProbeRole.LiquidTemperature,
+                ProbeRole.DischargeTemperature,
+                ProbeRole.EvapAirInTemperature,
+                ProbeRole.EvapAirOutTemperature,
+                ProbeRole.ElectricalPower,
+            ),
+            required.map { it.role },
+        )
+        assertFalse(required.any { it.label.startsWith("T7") || it.label.startsWith("T8") })
+    }
+
+    @Test
+    fun `ilp indoor coil sensors are not required nor missing`() {
+        val project = project(equipment = "air_to_air_hp", evap = "air", cond = "air")
+        val sensors = SensorSnapshot(
+            pLowBarG = 3.5,
+            tSuctionC = 5.0,
+            tExpansionOutC = 6.0,
+            tLiquidC = 38.0,
+            tDischargeC = 40.0,
+            evapAirInC = 20.0,
+            evapAirOutC = 14.0,
+            electricalPowerKw = 2.4,
+        )
+
+        val missing = ProjectRequirements.missing(project, emptyMap(), sensors)
+
+        // Kaikki ILP:n mittauspisteet antavat arvon, joten mitään ei puutu.
+        assertTrue(missing.isEmpty())
+        assertTrue(ProjectRequirements.ready(project, emptyMap(), sensors))
+    }
 }

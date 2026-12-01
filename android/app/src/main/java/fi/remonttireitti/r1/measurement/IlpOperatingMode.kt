@@ -22,6 +22,15 @@ object IlpOperatingMode {
     /** Pienin kylmäaineen lämpötilaero, jolla tila erotetaan toisestaan (K). */
     const val REFRIGERANT_DELTA_K = 1.0
 
+    /** Lämpötilaero kennon pinnan ja puhallusilman välillä (K). */
+    const val COIL_SURFACE_DELTA_K = 1.5
+
+    /**
+     * Puhallusilman lämpeneminen, jonka jälkeen lämpenemisen loppuminen tarkoittaa
+     * sulatusta (K).
+     */
+    const val DEFROST_SUPPLY_DELTA_K = 3.0
+
     /** Lämpönvaihtimen puoli. */
     enum class Side { Evaporator, Condenser }
 
@@ -109,6 +118,72 @@ object IlpOperatingMode {
         deltaC <= -MODE_DELTA_K -> false
         else -> null
     }
+
+    /**
+     * Sisäyksikön puhallusilman lämpötila (lähtö).
+     *
+     * Sisäyksikkö on se puoli, jossa on sekä tulo- että lähtölämpötila.
+     *
+     * @param evapAirInC imupuolen ilma sisään (°C)
+     * @param evapAirOutC imupuolen ilma ulos (°C)
+     * @param condAirInC lauhdutuspuolen ilma sisään (°C)
+     * @param condAirOutC lauhdutuspuolen ilma ulos (°C)
+     * @return lähtölämpötila (°C) tai null, kun sisäyksikön ilmaa ei mitata
+     */
+    fun indoorOutletAirC(
+        evapAirInC: Double?,
+        evapAirOutC: Double?,
+        condAirInC: Double?,
+        condAirOutC: Double?,
+    ): Double? {
+        val side = indoorAirSide(evapAirInC, evapAirOutC, condAirInC, condAirOutC) ?: return null
+        return if (side == Side.Condenser) condAirOutC else evapAirOutC
+    }
+
+    /**
+     * Sisäyksikön kennon pinnan lämpötila johdetaan puhallusilman lämpötilasta.
+     *
+     * Sisäkennolla ei ole luotettavaa lämpötila-anturia, eikä kennon
+     * lämpötila yksinään kerro olennaista. Pinnan lämpötila voidaan silti
+     * arvioida puhallusilman lämpötilasta: jäähdytyksessä kenno on 1–2 K
+     * puhallusilmaa kylmämpi ja lämmityksessä 1–2 K lämpimämpi.
+     *
+     * @param heating ILP:n tila: true = lämmitys, false = jäähdytys,
+     *   null = tila epäselvä
+     * @param outletAirC sisäyksikön puhallusilman lämpötila (°C)
+     * @return kennon pinnan lämpötila (°C) tai null
+     */
+    fun indoorCoilTemperature(heating: Boolean?, outletAirC: Double?): Double? {
+        if (outletAirC == null) return null
+        return when (heating) {
+            true -> outletAirC + COIL_SURFACE_DELTA_K
+            false -> outletAirC - COIL_SURFACE_DELTA_K
+            null -> null
+        }
+    }
+
+    /**
+     * Onko laite sulatustilassa.
+     *
+     * Sulatus tunnistetaan lämmityksen puhallusilman lämpenemisen
+     * romahtamisesta: ilma lämpeni ennen vähintään [DEFROST_SUPPLY_DELTA_K] ja
+     * nyt ei lämpe lainkaan. Sisäkennolla ei ole luotettavaa lämpötila-anturia,
+     * joten muuta tunnusmerkkiä ei ole.
+     *
+     * @param heating ILP:n tila: true = lämmitys
+     * @param indoorDelta sisäilman lämpötilaero nyt (K)
+     * @param previousIndoorDelta sisäilman lämpötilaero edellisellä lukemalla (K)
+     * @return onko sulatus käynnissä
+     */
+    fun defrostDetected(
+        heating: Boolean,
+        indoorDelta: Double?,
+        previousIndoorDelta: Double?,
+    ): Boolean = heating &&
+        indoorDelta != null &&
+        previousIndoorDelta != null &&
+        previousIndoorDelta >= DEFROST_SUPPLY_DELTA_K &&
+        indoorDelta <= 0.0
 
     /**
      * Ilmapuolen kosteuspisteet mittausnäkymään.

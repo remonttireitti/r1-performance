@@ -305,6 +305,16 @@ data class AppState(
     val ilpManualMode: Boolean? = null,
 
     /**
+     * Onko ILP:n toimintila varmistettu.
+     *
+     * Automaattisessa tunnistuksessa tila varmistuu, kun kylmäaineen
+     * lämpötilat tai ilman lämpötilaero sanovat saman kuin nykyinen tila, tai
+     * kun tila on vaihdettu kahden yhtäpitävän lukeman jälkeen. Epäselvässä
+     * tilassa johdettuja arvoja ei näytetä.
+     */
+    val ilpModeConfirmed: Boolean = false,
+
+    /**
      * Sähkömittarin mittauskanava.
      *
      * 1-vaihetilanteessa kanava valitsee, minkä vaiheen lukemaa käytetään.
@@ -2735,8 +2745,6 @@ class MeasurementViewModel(
                 .takeIf { (ilpIndoorLayout && ilpIndoorCondenser) || (!ilpIndoorLayout && condAir) },
             espCondAirOutC = (if (ilpIndoorLayout) esp?.tEvapOutC else esp?.tCondOutC)
                 .takeIf { (ilpIndoorLayout && ilpIndoorCondenser) || (!ilpIndoorLayout && condAir) },
-            espIlpIndoorCoilStartC = esp?.tCondInC.takeIf { ilpIndoorLayout },
-            espIlpIndoorCoilEndC = esp?.tCondOutC.takeIf { ilpIndoorLayout },
         )
         engine.updateSensors(choice.sensors)
         _state.value = _state.value.copy(
@@ -2816,6 +2824,7 @@ class MeasurementViewModel(
             heatingMode = engineState.heatingMode,
             defrosting = engineState.defrosting,
             ilpManualMode = engineState.manualIlpMode,
+            ilpModeConfirmed = engineState.ilpModeConfirmed,
             electricalChannel = engine.measurementChannel(engineState),
             effectivePowerKw = engine.effectivePowerKw(engineState, engineState.sensors),
             electrical = engineState.electrical,

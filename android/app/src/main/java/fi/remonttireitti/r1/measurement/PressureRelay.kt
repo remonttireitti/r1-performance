@@ -148,8 +148,6 @@ object PressureRelay {
         espEvapAirOutC: Double? = null,
         espCondAirInC: Double? = null,
         espCondAirOutC: Double? = null,
-        espIlpIndoorCoilStartC: Double? = null,
-        espIlpIndoorCoilEndC: Double? = null,
     ): Choice {
         val probesPresent = configured.isNotEmpty()
         val preferEsp = !probesPresent || source == PressureSource.Esp32
@@ -197,8 +195,6 @@ object PressureRelay {
         val evapAirOut = pickTemp(evapAirOutFromTesto, testo.evapAirOutC, espConnected, espEvapAirOutC)
         val condAirIn = pickTemp(condAirInFromTesto, testo.condAirInC, espConnected, espCondAirInC)
         val condAirOut = pickTemp(condAirOutFromTesto, testo.condAirOutC, espConnected, espCondAirOutC)
-        val ilpCoilStart = pickTemp(ProbeRole.IlpIndoorCoilStartTemperature in temperatureRoles, testo.ilpIndoorCoilStartC, espConnected, espIlpIndoorCoilStartC)
-        val ilpCoilEnd = pickTemp(ProbeRole.IlpIndoorCoilEndTemperature in temperatureRoles, testo.ilpIndoorCoilEndC, espConnected, espIlpIndoorCoilEndC)
         return Choice(
             sensors = testo.copy(
                 pLowBarG = low,
@@ -215,8 +211,6 @@ object PressureRelay {
                 evapAirOutC = evapAirOut,
                 condAirInC = condAirIn,
                 condAirOutC = condAirOut,
-                ilpIndoorCoilStartC = ilpCoilStart,
-                ilpIndoorCoilEndC = ilpCoilEnd,
             ),
             lowLabel = label(lowFromTesto, espConnected),
             highLabel = label(highFromTesto, espConnected),
