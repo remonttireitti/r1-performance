@@ -98,6 +98,42 @@ public static class IlpOperatingMode {
     /// <summary>ILP:n kosteusantureiden tunnukset: RH1 on tuloilman ja RH2 lähtöilman anturi.</summary>
     public static string? HumiditySensorId(string side,bool inlet)=>inlet?(side=="evap"?"RH1":"RH2"):(side=="evap"?"RH2":null);
 
+    /// <summary>
+    /// Sisäkennon pinnan lämpötilan ero puhallusilmaan (K).
+    ///
+    /// Jäähdytyksessä kenno on puhallusilmaa kylmämpi ja lämmityksessä
+    /// lämpimämpi. Käyttäjän antama sääntö: 1–2 K, joista käytetään keskiarvo.
+    /// </summary>
+    public const double CoilSurfaceDeltaK=1.5;
+
+    /// <summary>
+    /// Sulatustunnus: puhallusilma lämpeni ennen vähintään 3 K ja nyt ei
+    /// lämpene enää lainkaan.
+    ///
+    /// Sisäkennolla ei ole luotettavaa lämpötila-anturia, joten sulatus
+    /// tunnistetaan yksin sisäilman lämpötilaeron romahtamisesta.
+    /// </summary>
+    public static bool SupplyCollapsed(double? previousAirDelta,double? airDelta) {
+        if(previousAirDelta is not {} previous||airDelta is not {} current)return false;
+        if(!double.IsFinite(previous)||!double.IsFinite(current))return false;
+        return previous>=3&&current<=0;
+    }
+
+    /// <summary>
+    /// Sisäyksikön kennon pinnan lämpötila johdettuna puhallusilman lämpötilasta.
+    ///
+    /// Sisäkennolla ei ole luotettavaa lämpötila-anturia, joten kennon
+    /// lämpötila arvioidaan puhallusilmasta: jäähdytyksessä kenno on
+    /// puhallusilmaa 1,5 K kylmämpi ja lämmityksessä 1,5 K lämpimämpi.
+    /// Epäselvässä tilassa arvoa ei näytetä.
+    /// </summary>
+    public static double? IndoorCoilTemperature(string? mode,double? outletAirC) {
+        if(outletAirC is not {} outlet||!double.IsFinite(outlet))return null;
+        if(mode==Cooling)return outlet-CoilSurfaceDeltaK;
+        if(mode==Heating)return outlet+CoilSurfaceDeltaK;
+        return null;
+    }
+
     /// <summary>Tilan tunnistusjärjestystä kuvaavat syötteet.</summary>
     /// <param name="Defrost">Onko laite sulatuksessa.</param>
     /// <param name="ProjectOperatingMode">Projektin toimintatila: cooling, heating, auto tai tyhjä.</param>

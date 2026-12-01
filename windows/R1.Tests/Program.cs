@@ -2278,6 +2278,49 @@ Test("ILP:n sulatus on etusija toimintatilalle",()=>{
     Assert(IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(Defrost:true,ProjectOperatingMode:"cooling"))==IlpOperatingMode.Defrost,"sulatus ennen käsin valittua tilaa");
     Assert(IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(Defrost:true,ThickPipeC:5,OutdoorCoilC:40))==IlpOperatingMode.Defrost,"sulatus ennen kylmäaineen lämpötiloja");
 });
+Test("ILP:n sulatus tunnistetaan sisäilman lämpötilaeron romahtamisesta",()=>{
+    // Lämmityksen puhallusilma lämpeni ennen vähintään 3 K ja nyt ei lämpene
+    // enää lainkaan: silloin ulkoyksikön kenno jäätää ja laite sulattaa.
+    Assert(IlpOperatingMode.SupplyCollapsed(3.5,0),"lämpötilaero romahti");
+    Assert(IlpOperatingMode.SupplyCollapsed(5,-0.5),"ei enää lämpenä lainkaan");
+    // Pieni ero ei ole romahtanut.
+    Assert(!IlpOperatingMode.SupplyCollapsed(2.9,0),"ero ei ollut tarpeeksi suuri");
+    Assert(!IlpOperatingMode.SupplyCollapsed(4,1.5),"lämpötilaero yhä kasvaa");
+    Assert(!IlpOperatingMode.SupplyCollapsed(4,0.5),"lämpötilaero kasvaa vielä");
+    // Ilman edellistä lukua ei voi päätellä sulatusta.
+    Assert(!IlpOperatingMode.SupplyCollapsed(null,0),"ei edellistä lukua");
+    Assert(!IlpOperatingMode.SupplyCollapsed(4,null),"ei nykyistä lukua");
+});
+Test("ILP:n sisäkennon lämpötila johdetaan puhallusilmasta",()=>{
+    // Jäähdytyksessä kenno on puhallusilmaa kylmämpi ja lämmityksessä
+    // lämpimämpi: käyttäjän antama ero on 1,5 K.
+    Near(IlpOperatingMode.IndoorCoilTemperature(IlpOperatingMode.Cooling,20),18.5);
+    Near(IlpOperatingMode.IndoorCoilTemperature(IlpOperatingMode.Heating,20),21.5);
+    Near(IlpOperatingMode.CoilSurfaceDeltaK,1.5);
+    // Epäselvässä tilassa arvoa ei näytetä.
+    Assert(IlpOperatingMode.IndoorCoilTemperature(null,20)==null,"tilaa ei ole tunnistettu");
+    Assert(IlpOperatingMode.IndoorCoilTemperature(IlpOperatingMode.Auto,20)==null,"automaattinen tila ei vielä selvä");
+    // Ilman puhallusilmaa kennosta ei voi johtaa mitään.
+    Assert(IlpOperatingMode.IndoorCoilTemperature(IlpOperatingMode.Cooling,null)==null,"ei puhallusilmaa");
+});
+Test("ILP:n mittauspisteissä ei ole sisäkennon antureita",()=>{
+    // T7 ja T8 olivat sisäkennon alku- ja loppupää. Niitä ei voi mitata
+    // luotettavasti, joten ne eivät ole roolina eivätkä mittausavaimena.
+    Assert(!Roles.All.Any(r=>r.Id is "IlpIndoorCoilStartTemperature" or "IlpIndoorCoilEndTemperature"),"ei sisäkennon rooleja");
+    Assert(!Measurement.Fields.Values.Contains("ilp_t7_indoor_coil_start_c"),"T7 ei ole mittausavain");
+    Assert(!Measurement.Fields.Values.Contains("ilp_t8_indoor_coil_end_c"),"T8 ei ole mittausavain");
+    Assert(Measurement.RoleForField("ilp_t7_indoor_coil_start_c")==null,"T7 ei ole rooli");
+    Assert(Measurement.RoleForField("ilp_t8_indoor_coil_end_c")==null,"T8 ei ole rooli");
+    Assert(!MeasurementProfiles.SplitCooling.Points.Contains("ilp_t7_indoor_coil_start_c"),"jäähdytysprofiilissa ei ole T7:tä");
+    Assert(!MeasurementProfiles.SplitHeating.Points.Contains("ilp_t8_indoor_coil_end_c"),"lämmitysprofiilissa ei ole T8:a");
+    // Keskusyksikön lämpötilakanavat eivät enää täydennä sisäkennolle rooleja,
+    // vaan ne ovat T1–T4 ja sisäyksikön ilma T5 ja T6.
+    var ilp=EspPressureRelay.TemperatureInputs(_=>false,"air","air",8.25,78.1,6.5,38.2,7.1,4.2,30.0,0,true);
+    Assert(!ilp.Any(i=>i.Role is "IlpIndoorCoilStartTemperature" or "IlpIndoorCoilEndTemperature"),"ei sisäkennon kanavia");
+    Assert(ilp.Any(i=>i.Role=="SuctionTemperature")&&ilp.Any(i=>i.Role=="ExpansionOutTemperature"),"putken anturit");
+    Assert(ilp.Any(i=>i.Role=="EvapAirInTemperature")&&ilp.Any(i=>i.Role=="EvapAirOutTemperature"),"sisäyksikön ilma");
+    Assert(ilp.All(i=>i.Role!="CondAirInTemperature"&&i.Role!="CondAirOutTemperature"),"ulkoyksikön ilmaa ei ole");
+});
 Test("ILP:n sisäyksikkö on puoli, jossa on tulo- ja lähtölämpötila",()=>{
     Assert(IlpOperatingMode.IndoorSide(true,false)=="evap","höyrystimen puoli");
     Assert(IlpOperatingMode.IndoorSide(false,true)=="cond","lauhduttimen puoli");

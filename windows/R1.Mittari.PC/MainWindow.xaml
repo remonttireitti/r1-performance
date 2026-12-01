@@ -239,7 +239,7 @@
                  expand the unrelated Testo card. -->
             <Border Visibility="{Binding IsIlpSensorLayout,Converter={StaticResource VisibleIf}}" Background="#141B22" BorderBrush="#48545D" BorderThickness="1" Padding="12" Margin="0,0,0,14" CornerRadius="10">
               <StackPanel>
-                <TextBlock Text="ILP:N ANTURIT · P1–P2 / T1–T8" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" />
+                <TextBlock Text="ILP:N ANTURIT · P1–P2 / T1–T6" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" />
                 <TextBlock Text="{Binding IlpSensorConnectionSummary}" TextWrapping="Wrap" Foreground="#D5E0E7" Margin="0,0,0,10" />
                 <ItemsControl ItemsSource="{Binding IlpSensorRows}">
                   <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>

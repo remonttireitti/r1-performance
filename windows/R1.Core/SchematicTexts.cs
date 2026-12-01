@@ -22,6 +22,13 @@ public static class SchematicTexts {
     public const double BoxWManual=108;
     /// <summary>Mittarilaatikon korkeus.</summary>
     public const double BoxH=28;
+    /// <summary>
+    /// Mittarilaatikon korkeus, kun laatikossa on lähdemerkintä.
+    ///
+    /// Lähdemerkintä on omalla rivillään, joten laatikko tarvitsee kolmas
+    /// rivin, jotta otsikko, arvo ja lähdemerkintä eivät peitä toisiaan.
+    /// </summary>
+    public const double BoxHKind=40;
     /// <summary>Symbolin nimen fonttikoko.</summary>
     public const double CaptionSize=8.5;
     /// <summary>Mittarilaatikon otsikon fonttikoko.</summary>

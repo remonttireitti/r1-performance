@@ -83,6 +83,20 @@ public partial class MainWindow : Window {
                         await Task.Delay(900);
                         if(schematicWindow is {} rackWindow && rackWindow.Content is FrameworkElement rackContent)CaptureVisual(rackContent,folder,"r1pc-rack.png");
                     }
+                    if(args.Contains("--ilp")&&schematicView!=null) {
+                        schematicView.SetValue(CircuitView.ProjectProperty,IlpDemoProject());
+                        schematicView.SetValue(CircuitView.ReadingProperty,IlpDemoReading());
+                        schematicView.SetValue(CircuitView.LiveRolesProperty,IlpDemoRoles(false));
+                        schematicView.SetValue(CircuitView.HeatingModeProperty,false);
+                        schematicView.SetValue(CircuitView.OperatingStateProperty,"JÄÄHDYTYS");
+                        await Task.Delay(900);
+                        if(schematicWindow is {} ilpWindow&&ilpWindow.Content is FrameworkElement ilpContent)CaptureVisual(ilpContent,folder,"r1pc-ilp-cooling.png");
+                        schematicView.SetValue(CircuitView.LiveRolesProperty,IlpDemoRoles(true));
+                        schematicView.SetValue(CircuitView.HeatingModeProperty,true);
+                        schematicView.SetValue(CircuitView.OperatingStateProperty,"LÄMMITYS");
+                        await Task.Delay(900);
+                        if(schematicWindow is {} heatWindow&&heatWindow.Content is FrameworkElement heatContent)CaptureVisual(heatContent,folder,"r1pc-ilp-heating.png");
+                    }
                     schematicWindow?.Close();
                     // Mollier-kaavio erillisenä ikkunana. Kuvatestissä piirretään
                     // esimerkkilukemat, koska testilaitteella ei ole ilma-antureita.
@@ -221,6 +235,24 @@ public partial class MainWindow : Window {
     };
     /// <summary>Kuvatestin esimerkki sähkön lukemista.</summary>
     private static R1.Core.PowerData RackDemoPower()=>new(new Dictionary<string,double?>{{"tp",2.45},{"e",12.3}});
+    /// <summary>Kuvatestin ILP-projekti.</summary>
+    private static R1.Core.ProjectConfiguration IlpDemoProject() {
+        using var json=JsonDocument.Parse("{\"id\":\"smoke-ilp\",\"name\":\"Ilma-ilmalämpöpumppu (kuvatesti)\",\"refrigerant\":\"R410A\",\"equipment_type\":\"air_to_air_hp\",\"evap_side_type\":\"air\",\"cond_side_type\":\"air\",\"supply_phase\":\"1\",\"electrical_meter\":\"esp32\"}");
+        return R1.Core.ProjectConfiguration.Parse(json.RootElement);
+    }
+    /// <summary>Kuvatestin ILP-esimerkkilukemat.</summary>
+    private static R1.Core.Reading IlpDemoReading()=>new("smoke",DateTimeOffset.UtcNow.ToString("o"),new Dictionary<string,double?>{
+        ["p_low_barg"]=8.5,["t_suction_c"]=7.2,["t_expansion_out_c"]=6.5,["t_liquid_c"]=38.2,["t_discharge_c"]=52.0,
+        ["evap_air_in_c"]=22.0,["evap_air_out_c"]=14.5,["electrical_power_w"]=1150,["_status_electrical_connected"]=1
+    },new Dictionary<string,double?>());
+    /// <summary>Kuvatestin ILP:n mittausroolit jäähdytyksessä ja lämmityksessä.</summary>
+    private static Dictionary<string,double?> IlpDemoRoles(bool heating)=>heating
+        ?new Dictionary<string,double?>{
+            ["SuctionTemperature"]=52.0,["ExpansionOutTemperature"]=38.2,["LiquidTemperature"]=6.5,["DischargeTemperature"]=14.5,
+            ["CondAirInTemperature"]=20.0,["CondAirOutTemperature"]=30.0}
+        :new Dictionary<string,double?>{
+            ["SuctionTemperature"]=7.2,["ExpansionOutTemperature"]=6.5,["LiquidTemperature"]=38.2,["DischargeTemperature"]=52.0,
+            ["EvapAirInTemperature"]=22.0,["EvapAirOutTemperature"]=14.5};
 
     /// <summary>
     /// Sopeuttaa ikkunan koon ja sijainnin näytön työalueeseen.
