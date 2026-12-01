@@ -32,13 +32,13 @@ jobs:
 
       - name: Package PC app
         shell: pwsh
-        run: Compress-Archive -Path windows/dist/* -DestinationPath R1-Mittari-PC-1.0.83-portable.zip
+        run: Compress-Archive -Path windows/dist/* -DestinationPath R1-Mittari-PC-1.0.84-portable.zip
 
       - name: Upload PC package
         uses: actions/upload-artifact@v4
         with:
-          name: R1-Mittari-PC-1.0.83-portable
-          path: R1-Mittari-PC-1.0.83-portable.zip
+          name: R1-Mittari-PC-1.0.84-portable
+          path: R1-Mittari-PC-1.0.84-portable.zip
           if-no-files-found: error
 
   tablet:
@@ -77,11 +77,11 @@ jobs:
             -PRELEASE_STORE_PASSWORD="$RELEASE_STORE_PASSWORD" \
             -PRELEASE_KEY_ALIAS="$RELEASE_KEY_ALIAS" \
             -PRELEASE_KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
-          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/R1-Mittari-Tabletti-1.0.62.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/R1-Mittari-Tabletti-1.0.63.apk"
 
       - name: Upload tablet APK
         uses: actions/upload-artifact@v4
         with:
-          name: R1-Mittari-Tabletti-1.0.62
-          path: R1-Mittari-Tabletti-1.0.62.apk
+          name: R1-Mittari-Tabletti-1.0.63
+          path: R1-Mittari-Tabletti-1.0.63.apk
           if-no-files-found: error
