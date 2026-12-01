@@ -156,6 +156,16 @@ public sealed class ProjectConfiguration {
     /// </summary>
     public bool AllowsHeatingMode=>Equipment=="air_to_air_hp";
     /// <summary>
+    /// Käsin valittu toimintatila projektista.
+    ///
+    /// Tyhjä arvo tarkoittaa automaattista tunnistusta: tila ratkaistaan
+    /// kylmäaineen ja ilman lämpötiloista. Käsin valittu tila ohjaa laskennan
+    /// ja voittaa automaattisen tunnistuksen.
+    /// </summary>
+    public string? ManualOperatingMode=>IlpOperatingMode.Manual(OperatingMode);
+    /// <summary>Onko toimintatila automaattisesti tunnistettava.</summary>
+    public bool AutoOperatingMode=>IlpOperatingMode.IsAuto(OperatingMode);
+    /// <summary>
     /// Onko laite lämpöpumppu.
     ///
     /// Lämpöpumpussa COP lasketaan hyödyllisestä tehosta: lämmitystilassa
@@ -200,21 +210,29 @@ public sealed class ProjectConfiguration {
     /// virtaama. Puuttuvia arvoja ei korvata, mutta ne on sanottava ääneen, jotta
     /// arviosta tiedetään, mikä osa analyysista jäi tekemättä.
     /// </summary>
-    public IReadOnlyList<(string Key,string Label)> RequiredMeasurements {
-        get {
-            if(IsAirHeatPump) {
-                var heating=OperatingMode=="heating";
-                return new List<(string,string)> {
-                    (heating?"p_high_barg":"p_low_barg",heating?"korkeapaine":"imupaine"),
-                    (heating?"t_discharge_c":"t_expansion_out_c",heating?"kuumakaasu · kylmäaine paluu":"kylmäaine meno paisuntaventtiilin jälkeen"),
-                    (heating?"t_liquid_c":"t_suction_c",heating?"lauhduttimen paluu · kylmäaine meno":"imuputken paluu"),
-                    ("evap_air_in_c",heating?"ulkoyksikön imu":"sisäyksikön imu"),
-                    ("evap_air_out_c",heating?"ulkoyksikön puhallus":"sisäyksikön puhallus"),
-                    ("cond_air_in_c",heating?"sisäyksikön imu":"ulkoyksikön imu"),
-                    ("cond_air_out_c",heating?"sisäyksikön puhallus":"ulkoyksikön puhallus"),
-                    (heating?"cond_airflow_m3h":"evap_airflow_m3h","sisäyksikön ilmamäärä"),
-                };
-            }
+    public IReadOnlyList<(string Key,string Label)> RequiredMeasurements=>RequiredMeasurementsFor(OperatingMode=="heating");
+    /// <summary>
+    /// Mittauspisteet, joita täydellinen analyysi tarvitsee käytössä olevassa
+    /// tilassa.
+    ///
+    /// ILP:n automaattisessa tilassa tila vaihtuu mittauksen aikana, joten
+    /// vaatimukset lasketaan sen hetken tilan mukaan eikä projektin tallennetun
+    /// valinnan mukaan.
+    /// </summary>
+    /// <param name="heating">Onko laite lämmitystilassa.</param>
+    public IReadOnlyList<(string Key,string Label)> RequiredMeasurementsFor(bool heating) {
+        if(IsAirHeatPump) {
+            return new List<(string,string)> {
+                (heating?"p_high_barg":"p_low_barg",heating?"korkeapaine":"imupaine"),
+                (heating?"t_discharge_c":"t_expansion_out_c",heating?"kuumakaasu · kylmäaine paluu":"kylmäaine meno paisuntaventtiilin jälkeen"),
+                (heating?"t_liquid_c":"t_suction_c",heating?"lauhduttimen paluu · kylmäaine meno":"imuputken paluu"),
+                ("evap_air_in_c",heating?"ulkoyksikön imu":"sisäyksikön imu"),
+                ("evap_air_out_c",heating?"ulkoyksikön puhallus":"sisäyksikön puhallus"),
+                ("cond_air_in_c",heating?"sisäyksikön imu":"ulkoyksikön imu"),
+                ("cond_air_out_c",heating?"sisäyksikön puhallus":"ulkoyksikön puhallus"),
+                (heating?"cond_airflow_m3h":"evap_airflow_m3h","sisäyksikön ilmamäärä"),
+            };
+        }
             var list=new List<(string,string)> {
                 ("p_low_barg","imupaine"),
                 ("t_suction_c","imukaasu"),
@@ -239,7 +257,6 @@ public sealed class ProjectConfiguration {
                 list.Add((slot.Key,slot.Label));
             }
             return list;
-        }
     }
     /// <summary>
     /// Onko rooli tässä kokoonpanossa käytössä.
@@ -286,7 +303,7 @@ public sealed class ProjectConfiguration {
         // ole ajettu) ei saa kaata projektin lukea, joten arvo jätetään
         // tyhjäksi ja laite määrää profiilin itse.
         var profile=S("measurement_profile");string? measurementProfile=profile is "full_circuit" or "refrigeration_plant" or "split_cooling" or "split_heating"?profile:null;
-        var operatingMode=S("operating_mode");if(operatingMode is not "cooling" and not "heating")operatingMode=null;
+        var operatingMode=S("operating_mode");if(operatingMode is not "cooling" and not "heating" and not "auto")operatingMode=null;
         var fluid=Refrigerants.Normalize(S("refrigerant"));
         var pumpDown=row.TryGetProperty("pump_down",out var pump)&&(pump.ValueKind==JsonValueKind.True||pump.ValueKind==JsonValueKind.String&&pump.ToString() is "true" or "1"||pump.ValueKind==JsonValueKind.Number&&pump.TryGetDouble(out var pumpNumber)&&pumpNumber!=0);
         // Kompressorin laskentatiedot haetaan katalogista projektin
@@ -313,7 +330,12 @@ public sealed class ProjectConfiguration {
         var testBaseline=PressureTest.ParseBaselineFromProject(row);
         var testChannels=PressureTest.ParseChannels(row);
         var testLabels=PressureTest.ParseLabels(row);
-        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,OperatingMode=operatingMode,PumpDown=pumpDown,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,ElectricalMeterFactor=meterFactor,ElectricalMeterChannel=int.TryParse(S("electrical_meter_channel"),out var channel)&&channel is >=1 and <=3?channel:1,MediumOverrides=mediumOverrides,HighPressureMeasured=highPressure,MollierEnabled=mollierEnabled,MollierHumidityMeasured=mollierHumidity,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout,ProjectKind=string.IsNullOrEmpty(projectKind)?null:projectKind,TestBaseline=testBaseline,TestChannels=testChannels,TestSensorLabels=testLabels};
+        // Mittauskanava: käyttäjän valinta säilytetään sellaisenaan. Kun sarake
+        // puuttuu tai on virheinen, 1-vaiheisessa mittauksessa oletus on C/L3,
+        // koska Shelly Pro 3EM on 3-vaihemittari ja 1-vaiheinen laite kytketään
+        // usein vaiheeseen C. 3-vaihemittauksessa kanava ei vaikuta.
+        var meterChannel=int.TryParse(S("electrical_meter_channel"),out var channel)&&channel is >=1 and <=3?channel:(supply==1?3:1);
+        return new(){Id=S("id"),Name=S("name"),Fluid=fluid,OperatingMode=operatingMode,PumpDown=pumpDown,Equipment=equipment,EvapSide=sides.Evap,CondSide=sides.Cond,ElectricalEnabled=true,SupplyPhase=supply,ElectricalMeter=electricalMeter,ElectricalMeterHost=string.IsNullOrWhiteSpace(meterHost)?null:meterHost,ElectricalMeterFactor=meterFactor,ElectricalMeterChannel=meterChannel,MediumOverrides=mediumOverrides,HighPressureMeasured=highPressure,MollierEnabled=mollierEnabled,MollierHumidityMeasured=mollierHumidity,MeasurementProfileId=measurementProfile,Compressor=compressor,CompressorModelId=modelId,ManualPoints=manualPoints,Hydronic=hydronic,Circuit=circuit.ValueKind==JsonValueKind.Undefined?default:circuit.Clone(),Setup=setup,Layout=layout,ProjectKind=string.IsNullOrEmpty(projectKind)?null:projectKind,TestBaseline=testBaseline,TestChannels=testChannels,TestSensorLabels=testLabels};
     }
 }
 public sealed class UserOpenMeasurementProvider(Cloud cloud,Func<Task<string>> accessToken) : IOpenMeasurementProvider {

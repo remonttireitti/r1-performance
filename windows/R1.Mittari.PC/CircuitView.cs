@@ -470,6 +470,27 @@ public sealed class CircuitView : FrameworkElement {
             case "suction_filter":dc.DrawRectangle(Surface,Outline,new(4,6,60,24));Shape(dc,"M 16 6 L 28 30 M 26 6 L 38 30 M 36 6 L 48 30");break;
         }
     }
+    /// <summary>
+    /// Ilman suhteellisen kosteuden rivi lämmönvaihtimen paneelissa.
+    ///
+    /// Rivi on samalla tavalla kuin webissä: arvo paneelin vasemmalla ja
+    /// lähdemerkki oikealla. Tyhjä arvo näytetään viivana, jotta käyttäjä näkee,
+    /// että kosteutta ei ole mitattu. Ilmapuolella kosteus avaa käsinsyötön.
+    /// </summary>
+    private void HumidityRow(DrawingContext dc,double x,double y,string key,double? value,string? sensorId) {
+        var role=SideEntry.Role(key);
+        var caption=(sensorId==null?"":sensorId+" · ")+"RH";
+        var text=value==null?caption+" —":caption+" "+F(value,0)+" %";
+        if(value!=null)TextAt(dc,text,x-6,y,10,Ink,"end");
+        else Text(dc,text,x,y,10,Faint);
+        var kind=SourceKindFor(value!=null,role!=null&&IsManualRole(role));
+        if(kind!=null)SourceTag(dc,kind,x+6,y,"start");
+        if(role!=null)Hit(new Rect(x-63,y-9,126,18),role,"RH","%");
+    }
+    /// <summary>
+    /// Lämmönvaihtimen puolen paneeli: väliaineen nimi, tulo- ja lähtölämpötila,
+    /// ilman kosteus, kennon lämpötila ja virtaama.
+    /// </summary>
     private void Side(DrawingContext dc,SchematicLayout layout,string side,bool owned) {
         var symbol=layout.Symbols.FirstOrDefault(s=>s.Kind==(side=="evap"?"evaporator":"condenser"));
         if(symbol==null)return;
@@ -508,6 +529,19 @@ public sealed class CircuitView : FrameworkElement {
             Text(dc,temperature==null?"ei mitattu":F(temperature)+" °C",x,port.Item2+27,temperature==null?10:14,temperature==null?Faint:Ink,true);
             Hit(new Rect(x-63,port.Item2,126,35),portRole,port.Item3,"°C");
         }
+        // Ilman kosteus kuuluu samaan paneeliin kuin lämpötila: tuloilman
+        // kosteus tulo- ja lähtölämpötilan välissä, lähtöilman kosteus
+        // lähtölämpötilan alla. Sama jako kuin webissä.
+        if(air) {
+            var ilpMode=Project?.IsAirHeatPump==true?(HeatingMode?IlpOperatingMode.Heating:IlpOperatingMode.Cooling):null;
+            var inKey=SideEntry.HumidityKey(side,true);
+            var outKey=SideEntry.HumidityKey(side,false);
+            var inValue=V(inKey);
+            var outValue=V(outKey);
+            var visible=IlpOperatingMode.AirHumidityVisible(side,ilpMode,inValue,outValue);
+            if(visible.Inlet)HumidityRow(dc,x,topY+78,inKey,inValue,IlpOperatingMode.HumiditySensorId(side,true));
+            if(visible.Outlet)HumidityRow(dc,x,topY+134,outKey,outValue,IlpOperatingMode.HumiditySensorId(side,false));
+        }
         var ilpIndoorSide=Project?.IsAirHeatPump==true&&(HeatingMode?side=="cond":side=="evap");
         if(ilpIndoorSide) {
             var start=V("ilp_t7_indoor_coil_start_c");var end=V("ilp_t8_indoor_coil_end_c");
@@ -524,8 +558,12 @@ public sealed class CircuitView : FrameworkElement {
             Text(dc,coil==null?"ei mitattu":F(coil)+" °C",x,topY+193,coil==null?10:14,coil==null?Faint:Ink,true);
             Hit(new Rect(x-63,topY+170,126,35),prefix+"CoilTemperature","KENNON LÄMPÖTILA","°C");
         }
-        var flowRole=air?(side=="evap"?"AirVolumeFlow":"CondAirVolumeFlow"):(side=="evap"?"WaterFlow":"CondWaterFlow");
-        var storedFlow=air?V(side=="evap"?"evap_airflow_m3h":"cond_airflow_m3h"):Role(side=="evap"?"WaterFlow":"CondWaterFlow");
+        // Ilmamäärän ja virtaaman käsinsyönnissä käytetään samoja
+        // mittausavaimia kuin webissä: ilmapuolella evap_airflow_m3h tai
+        // cond_airflow_m3h, nestepuolella evap_flow tai cond_flow.
+        var flowKey=SideEntry.FlowKey(side,air);
+        var flowRole=SideEntry.Role(flowKey)??(air?(side=="evap"?"AirVolumeFlow":"CondAirVolumeFlow"):(side=="evap"?"WaterFlow":"CondWaterFlow"));
+        var storedFlow=air?V(flowKey):Role(flowRole);
         var estimate=air||storedFlow!=null?null:FlowEstimate(side);
         var flow=storedFlow??estimate?.LitresPerMinute;
         var flowKind=air?SourceKindFor(flow!=null,IsManualRole(flowRole)):SourceKindFor(flow!=null,IsManualRole(flowRole),estimate!=null,flow:true);

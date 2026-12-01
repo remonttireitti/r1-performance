@@ -2225,6 +2225,108 @@ Test("Single-phase project uses selected Shelly C channel without summing A/B or
     using var json=JsonDocument.Parse("{\"id\":\"p\",\"electrical_meter_channel\":3}");
     Assert(ProjectConfiguration.Parse(json.RootElement).ElectricalMeterChannel==3);
 });
+Test("Sähkömittarin oletuskanava on 1-vaiheisessa mittauksessa C/L3",()=>{
+    // Shelly Pro 3EM on 3-vaihemittari, mutta 1-vaiheisessa mittauksessa
+    // mitataan vain valitun vaiheen virta. Oletus on C/L3, kun kanavaa ei ole
+    // valittu, ja 3-vaihemittauksessa kanava ei vaikuta.
+    using var single=JsonDocument.Parse("{\"id\":\"p\",\"supply_phase\":\"single_phase\"}");
+    Assert(ProjectConfiguration.Parse(single.RootElement).ElectricalMeterChannel==3,"1-vaihe ilman kanavaa");
+    using var three=JsonDocument.Parse("{\"id\":\"p\",\"supply_phase\":\"three_phase\"}");
+    Assert(ProjectConfiguration.Parse(three.RootElement).ElectricalMeterChannel==1,"3-vaihe ilman kanavaa");
+    using var none=JsonDocument.Parse("{\"id\":\"p\"}");
+    Assert(ProjectConfiguration.Parse(none.RootElement).ElectricalMeterChannel==1,"ilman syöttövaihetta");
+    // Käyttäjän valinta säilytetään sellaisenaan.
+    using var chosen=JsonDocument.Parse("{\"id\":\"p\",\"supply_phase\":\"single_phase\",\"electrical_meter_channel\":2}");
+    Assert(ProjectConfiguration.Parse(chosen.RootElement).ElectricalMeterChannel==2,"valittu kanava");
+    // Virheellinen arvo ei ole valinta, joten siihen käytetään oletusta.
+    using var invalid=JsonDocument.Parse("{\"id\":\"p\",\"supply_phase\":\"single_phase\",\"electrical_meter_channel\":4}");
+    Assert(ProjectConfiguration.Parse(invalid.RootElement).ElectricalMeterChannel==3,"virheellinen kanava");
+});
+Test("ILP:n tila tunnistetaan kylmäaineen lämpötiloista",()=>{
+    // Jäähdytyksessä paksu putki on viileä imukaasu ja ulkoyksikön kenno lämmin
+    // lauhdutin, joten kylmäaine jäähtyy vasta ulkoyksikön jälkeen.
+    Assert(IlpOperatingMode.FromRefrigerant(5,40)==IlpOperatingMode.Cooling,"jäähdytys");
+    // Lämmityksessä paksu putki on kuuma kuumakaasu ja ulkoyksikön kenno kylmä
+    // höyrystin, joten kylmäaine jäähtyy ulkoyksikössä.
+    Assert(IlpOperatingMode.FromRefrigerant(70,5)==IlpOperatingMode.Heating,"lämmitys");
+    // Alle yhden asteen ero ei erota tiloja.
+    Assert(IlpOperatingMode.FromRefrigerant(20,20.5)==null,"pieni ero ei erota tiloja");
+    Assert(IlpOperatingMode.FromRefrigerant(null,40)==null,"ilman T1:tä ei tunnisteta");
+    Assert(IlpOperatingMode.FromRefrigerant(70,null)==null,"ilman T3:a ei tunnisteta");
+    // Tila ratkaistaan kylmäaineen lämpötiloista, kun ilma-anturia ei ole.
+    Assert(IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(ThickPipeC:70,OutdoorCoilC:5))==IlpOperatingMode.Heating,"ratkaisu lämmitykseksi");
+    Assert(IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(ThickPipeC:5,OutdoorCoilC:40))==IlpOperatingMode.Cooling,"ratkaisu jäähdytykseksi");
+});
+Test("ILP:n käsin valittu tila voittaa automaattisen tunnistuksen",()=>{
+    using var json=JsonDocument.Parse("{\"id\":\"p\",\"equipment_type\":\"air_to_air_hp\",\"operating_mode\":\"heating\"}");
+    var project=ProjectConfiguration.Parse(json.RootElement);
+    Assert(project.ManualOperatingMode==IlpOperatingMode.Heating,"käsin valittu lämmitys");
+    Assert(!project.AutoOperatingMode,"lämmitys ei ole automaattinen");
+    // Käsin valittu tila ohjaa laskennan, vaikka kylmäaineen lämpötilat
+    // osoittaisivat toista.
+    Assert(IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(ProjectOperatingMode:"heating",ThickPipeC:5,OutdoorCoilC:40))==IlpOperatingMode.Heating,"käsin tila voittaa");
+    Assert(IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(ProjectOperatingMode:"cooling",ThickPipeC:70,OutdoorCoilC:5))==IlpOperatingMode.Cooling,"käsin jäähdytys voittaa");
+    // Automaattisessa tilassa tila ratkaistaan lukemista.
+    using var auto=JsonDocument.Parse("{\"id\":\"p\",\"equipment_type\":\"air_to_air_hp\",\"operating_mode\":\"auto\"}");
+    var autoProject=ProjectConfiguration.Parse(auto.RootElement);
+    Assert(autoProject.ManualOperatingMode==null,"automaattisessa tilassa ei ole käsin valittua tilaa");
+    Assert(autoProject.AutoOperatingMode,"tila tunnistetaan automaattisesti");
+    Assert(IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(ProjectOperatingMode:"auto",ThickPipeC:70,OutdoorCoilC:5))==IlpOperatingMode.Heating,"automaattinen tunnistus");
+    Assert(IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(ProjectOperatingMode:"auto",ThickPipeC:5,OutdoorCoilC:40))==IlpOperatingMode.Cooling,"automaattinen tunnistus");
+});
+Test("ILP:n sulatus on etusija toimintatilalle",()=>{
+    Assert(IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(Defrost:true,ProjectOperatingMode:"cooling"))==IlpOperatingMode.Defrost,"sulatus ennen käsin valittua tilaa");
+    Assert(IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(Defrost:true,ThickPipeC:5,OutdoorCoilC:40))==IlpOperatingMode.Defrost,"sulatus ennen kylmäaineen lämpötiloja");
+});
+Test("ILP:n sisäyksikkö on puoli, jossa on tulo- ja lähtölämpötila",()=>{
+    Assert(IlpOperatingMode.IndoorSide(true,false)=="evap","höyrystimen puoli");
+    Assert(IlpOperatingMode.IndoorSide(false,true)=="cond","lauhduttimen puoli");
+    Assert(IlpOperatingMode.IndoorSide(true,true)==null,"molemmilla puolilla on ilmaa");
+    Assert(IlpOperatingMode.IndoorSide(IlpOperatingMode.Heating)=="cond","lämmityksessä sisäyksikkö on lauhdutin");
+    Assert(IlpOperatingMode.IndoorSide(IlpOperatingMode.Cooling)=="evap","jäähdytyksessä sisäyksikkö on höyrystin");
+});
+Test("Piirikaavion kosteus näkyy per puoli",()=>{
+    // Muu ilmapuoli: näytetään vain ne pisteet, joista on arvo.
+    Assert(IlpOperatingMode.AirHumidityVisible("evap",null,50,90)==(true,true),"tulo ja lähtö");
+    Assert(IlpOperatingMode.AirHumidityVisible("evap",null,50,null)==(true,false),"vain tulo");
+    Assert(IlpOperatingMode.AirHumidityVisible("cond",null,null,null)==(false,false),"arvottomasta ei tule riviä");
+    // ILP jäähdytyksessä: kosteus kuuluu sisäyksikön ilmaan.
+    Assert(IlpOperatingMode.AirHumidityVisible("evap",IlpOperatingMode.Cooling,50,90)==(true,true),"sisäyksikön ilma");
+    Assert(IlpOperatingMode.AirHumidityVisible("cond",IlpOperatingMode.Cooling,50,90)==(false,false),"ulkoyksikön ilma");
+    // ILP lämmityksessä sisäyksikkö lämpiää kennosta, joten siinä ei ole RH:ta.
+    Assert(IlpOperatingMode.AirHumidityVisible("cond",IlpOperatingMode.Heating,50,90)==(false,false),"lämmityksessä ei ole RH:ta");
+    // Mittausavaimet ovat samat kuin webissä.
+    Assert(SideEntry.HumidityKey("evap",true)=="evap_air_humidity_in_pct","tulon avain");
+    Assert(SideEntry.HumidityKey("evap",false)=="evap_air_humidity_out_pct","lähdön avain");
+    Assert(SideEntry.HumidityKey("cond",true)=="cond_air_humidity_in_pct","lauhduttimen tulon avain");
+    Assert(SideEntry.HumidityKey("cond",false)=="cond_air_humidity_out_pct","lauhduttimen lähdön avain");
+});
+Test("Ilmamäärän käsinsyöttö avaa saman mittausavaimen kuin webissä",()=>{
+    Assert(SideEntry.FlowKey("evap",true)=="evap_airflow_m3h","höyrystimen ilmamäärä");
+    Assert(SideEntry.FlowKey("cond",true)=="cond_airflow_m3h","lauhduttimen ilmamäärä");
+    Assert(SideEntry.FlowKey("evap",false)=="evap_flow","höyrystimen virtaama");
+    Assert(SideEntry.FlowKey("cond",false)=="cond_flow","lauhduttimen virtaama");
+    // Käsinsyöttö avautuu saman roolin kautta kuin mittausavain.
+    Assert(SideEntry.Role(SideEntry.FlowKey("evap",true))=="AirVolumeFlow","ilmamäärän rooli");
+    Assert(SideEntry.Role(SideEntry.FlowKey("cond",true))=="CondAirVolumeFlow","lauhduttimen ilmamäärän rooli");
+    Assert(SideEntry.Role(SideEntry.FlowKey("evap",false))=="WaterFlow","virtaaman rooli");
+    Assert(SideEntry.Role(SideEntry.FlowKey("cond",false))=="CondWaterFlow","lauhduttimen virtaaman rooli");
+    // Rooli on käsinsyötettävissä, joten napsautus avaa syötön.
+    Assert(Roles.All.Any(r=>r.Id==SideEntry.Role(SideEntry.FlowKey("evap",true))),"ilmamäärä on käsinsyötettävissä");
+});
+Test("ILP:n automaattisessa tilassa profiili ja vaatimukset seuraavat todellista tilaa",()=>{
+    using var json=JsonDocument.Parse("{\"id\":\"p\",\"equipment_type\":\"air_to_air_hp\",\"operating_mode\":\"auto\",\"measurement_profile\":\"split_heating\"}");
+    var project=ProjectConfiguration.Parse(json.RootElement);
+    // Automaattisessa tilassa profiili pysyy käyttäjän valitsemana.
+    Assert(project.MeasurementProfile.Id=="split_heating","profiili pysyy valittuna");
+    // Vaatimukset lasketaan sen hetken tilan mukaan.
+    Assert(project.RequiredMeasurementsFor(false).Any(x=>x.Key=="p_low_barg"),"jäähdytyksen imupaine");
+    Assert(project.RequiredMeasurementsFor(true).Any(x=>x.Key=="p_high_barg"),"lämmityksen korkeapaine");
+    Assert(project.RequiredMeasurementsFor(true).Any(x=>x.Key=="cond_airflow_m3h"),"lämmityksen ilmamäärä");
+    // Käsin valittu tila määrää profiilin.
+    using var cooling=JsonDocument.Parse("{\"id\":\"p\",\"equipment_type\":\"air_to_air_hp\",\"operating_mode\":\"cooling\",\"measurement_profile\":\"split_heating\"}");
+    Assert(ProjectConfiguration.Parse(cooling.RootElement).MeasurementProfile.Id=="split_cooling","käsin tila määrää profiilin");
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

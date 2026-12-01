@@ -136,24 +136,64 @@ public sealed class Station : Notify, IDisposable {
     private bool ilpDefrosting;
     private string ilpOperatingState="TILAA EI VIELÄ TUNNISTETA";
     public string IlpOperatingState=>ilpOperatingState;
+    /// <summary>
+    /// ILP:n toimintatilan tunnistus.
+    ///
+    /// Tila ratkaistaan näin: sulatus, käsin valittu tila projektista, kylmäaineen
+    /// lämpötilat (T1 ja T3) ja lopuksi sisäyksikön ilman lämpötilaero, joka
+    /// vahvistetaan kolmella lukemalla. Yksi poikkeava lukema ei vaihda tilaa.
+    /// </summary>
     private void DetectIlpOperatingState(Input[] inputs) {
         if(!CanSelectHeatingMode)return;
         double? Read(string role)=>inputs.LastOrDefault(i=>i.Fresh&&i.Role==role)?.Channel.Value;
-        var insideIn=Read("EvapAirInTemperature");var insideOut=Read("EvapAirOutTemperature");
+        // Kylmäaineen lämpötilat ovat fyysiset kanavat: T1 on paksu putki ja T3
+        // ulkoyksikön kenno. Kun T1 on kuumempi kuin T3, kylmäaine jäähtyy
+        // ulkoyksikössä ja laite on lämmitystilassa.
+        var thickPipe=Read("SuctionTemperature");
+        var outdoorCoil=Read("LiquidTemperature");
+        // Sisäyksikön ilma: T5 ja T6 ovat aina sisäyksikön tulo- ja lähtöilma.
+        // Roolit kertovat saman asian, kun keskusyksikkö ei ole käytössä.
+        var esp=EspPressureFresh?espPressure:null;
+        var indoorPrefix=HeatingMode?"Cond":"Evap";
+        var insideIn=esp?.EspEvapInC??Read(indoorPrefix+"AirInTemperature");
+        var insideOut=esp?.EspEvapOutC??Read(indoorPrefix+"AirOutTemperature");
         var insideDelta=insideIn is {} ii&&insideOut is {} io?io-ii:(double?)null;
         var coilStart=Read("IlpIndoorCoilStartTemperature");var coilEnd=Read("IlpIndoorCoilEndTemperature");
         var coilMean=coilStart is {} cs&&coilEnd is {} ce?(cs+ce)/2:(double?)null;
-        if(insideDelta is {} d) {
-            var candidate=d>=1.5?true:d<=-1.5?false:(bool?)null;
-            if(candidate is {} next&&next!=heatingMode) {
-                if(++ilpModeCandidateTicks>=3){HeatingMode=next;ilpModeCandidateTicks=0;}
-            } else ilpModeCandidateTicks=0;
-        }
+        // Sulatus: sisäilman lämpötilaero romahtaa ja kennon lämpötila laskee.
         if(!HeatingMode||insideDelta is {} recovered&&recovered>=1.5)ilpDefrosting=false;
         if(HeatingMode&&insideDelta is {} indoor&&indoor<0.5&&coilMean is {} currentCoil&&previousIndoorCoilMean is {} oldCoil&&oldCoil-currentCoil>=2)ilpDefrosting=true;
         previousIndoorCoilMean=coilMean;
-        var state=ilpDefrosting?"SULATUS":HeatingMode?"LÄMMITYS":"JÄÄHDYTYS";
-        if(ilpOperatingState!=state){ilpOperatingState=state;Changed(nameof(IlpOperatingState));}
+        // Käsin valittu tila voittaa automaattisen tunnistuksen. Sen jälkeen
+        // kylmäaineen lämpötilat kertovat tilan, ja vasta lopuksi sisäilman
+        // lämpötilaero, joka on vahvistettu kolmella lukemalla.
+        var manual=SelectedProjectConfiguration?.ManualOperatingMode;
+        var state=IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(
+            Defrost:ilpDefrosting,
+            ProjectOperatingMode:SelectedProjectConfiguration?.OperatingMode,
+            ThickPipeC:thickPipe,
+            OutdoorCoilC:outdoorCoil,
+            ConfirmedAirMode:manual==null?ConfirmedAirMode(insideDelta):null));
+        if(state==IlpOperatingMode.Defrost)HeatingMode=true;
+        else if(state!=null)HeatingMode=state==IlpOperatingMode.Heating;
+        var label=ilpDefrosting?"SULATUS":HeatingMode?"LÄMMITYS":"JÄÄHDYTYS";
+        if(ilpOperatingState!=label){ilpOperatingState=label;Changed(nameof(IlpOperatingState));}
+    }
+    /// <summary>
+    /// Sisäilman lämpötilaerosta ehdotettu tila, joka on vahvistettu kolmella
+    /// peräkkäisellä lukemalla.
+    ///
+    /// Ilma-anturi voi antaa yhden poikkeavan lukeman, joten tila vaihtuu vasta
+    /// kolmannen yhdenmukaisen lukeman jälkeen.
+    /// </summary>
+    private string? ConfirmedAirMode(double? insideDelta) {
+        if(insideDelta is not {} d)return null;
+        var candidate=IlpOperatingMode.FromAirDeltaK(d);
+        var current=HeatingMode?IlpOperatingMode.Heating:IlpOperatingMode.Cooling;
+        if(candidate is {} next&&next!=current) {
+            if(++ilpModeCandidateTicks>=3){ilpModeCandidateTicks=0;return next;}
+        } else ilpModeCandidateTicks=0;
+        return null;
     }
     /// Mitataanko kylmäaineen korkeapaine tässä mittauksessa.
     /// Mittausprofiili voi jättää korkeapaineen pois, vaikka projekti
@@ -590,7 +630,7 @@ public sealed class Station : Notify, IDisposable {
             // ääneen, jotta tulosta ei luettaisi täydellisenä analysinä.
             var analysis=serverAssessments.Count>0
                 ? serverAssessments
-                : assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ManualRoles.Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurements,SelectedProjectConfiguration?.EvapSide??"",SelectedProjectConfiguration?.CondSide??"",SelectedProjectConfiguration?.IsHeatPump??false,SelectedProjectConfiguration?.ElectricalMeterFactor??1,SelectedProjectConfiguration?.Equipment??"",SelectedProjectConfiguration?.PumpDown??false);
+                : assessmentEngine.Evaluate(DisplayReading,EffectiveFluid,SelectedProjectConfiguration?.Nodes.FirstOrDefault(n=>n.Kind=="expansion_valve")?.Variant??"txv",EffectiveCompressor,ManualRoles.Concat(ActiveManualCalculated.Select(m=>m.Key)).ToArray(),ElectricalEnabled||ActiveManualInputs.Any(m=>m.Role.Id=="ElectricalPower"),HeatingMode,SelectedProjectConfiguration?.RequiredMeasurementsFor(HeatingMode),SelectedProjectConfiguration?.EvapSide??"",SelectedProjectConfiguration?.CondSide??"",SelectedProjectConfiguration?.IsHeatPump??false,SelectedProjectConfiguration?.ElectricalMeterFactor??1,SelectedProjectConfiguration?.Equipment??"",SelectedProjectConfiguration?.PumpDown??false);
             var items=new List<Assessment>(analysis);
             // Mittausaseman oma laskennan havainnot (säännöt 1–4) näytetään
             // aina: ne kertovat, miksi COP on puuttuu tai on arvio. Sama
@@ -1782,7 +1822,13 @@ public sealed class Station : Notify, IDisposable {
             if(!HasUser||ChosenMeasurement?.Id!=id)return;
             var configuration=ProjectConfiguration.Parse(rows[0]);
             await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;heatingMode=false;ilpDefrosting=false;ilpModeCandidateTicks=0;previousIndoorCoilMean=null;ilpOperatingState="TILAA EI VIELÄ TUNNISTETA";Changed(nameof(IlpOperatingState));channelDraft=null;baselineDraft=null;ApplyStoredManuals();ApplyMeterDraft(configuration);sampleCadence.Reset();SyncSlotRows();Refresh();
+            SelectedProjectConfiguration=configuration;
+            // Käsin valittu toimintatila otetaan heti käyttöön. Automaattisessa
+            // tilassa tila tunnistetaan kylmäaineen ja ilman lämpötiloista.
+            heatingMode=configuration.ManualOperatingMode==IlpOperatingMode.Heating;
+            ilpDefrosting=false;ilpModeCandidateTicks=0;previousIndoorCoilMean=null;
+            ilpOperatingState=configuration.ManualOperatingMode switch {IlpOperatingMode.Heating=>"LÄMMITYS",IlpOperatingMode.Cooling=>"JÄÄHDYTYS",_=>"TILAA EI VIELÄ TUNNISTETA"};
+            Changed(nameof(IlpOperatingState));channelDraft=null;baselineDraft=null;ApplyStoredManuals();ApplyMeterDraft(configuration);sampleCadence.Reset();SyncSlotRows();Refresh();
         }catch(Exception e){OpenMeasurementStatus="Projektin asetuksia ei voitu lukea: "+e.Message;Message=OpenMeasurementStatus;Refresh();}
     }
 
