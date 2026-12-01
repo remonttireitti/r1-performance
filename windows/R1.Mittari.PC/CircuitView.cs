@@ -396,10 +396,10 @@ public sealed class CircuitView : FrameworkElement {
         var manualKeys=ManualKeys();
         var caption=SchematicTexts.CaptionFor(instrument.MetricKey);
         if(Project?.IsAirHeatPump==true)caption=instrument.MetricKey switch {
-            "t_expansion_out_c" when !HeatingMode=>"T1 · KYLM. MENO",
-            "t_suction_c" when !HeatingMode=>"T2 · KYLM. PALUU",
-            "t_liquid_c" when HeatingMode=>"T1 · KYLM. MENO",
-            "t_discharge_c" when HeatingMode=>"T2 · KYLM. PALUU",
+            "t_suction_c" when !HeatingMode=>"T1 · IMUKAASU · PAKSU PUTKI",
+            "t_expansion_out_c" when !HeatingMode=>"T2 · PAISUNNAN JÄLKEEN · OHUT PUTKI",
+            "t_discharge_c" when HeatingMode=>"T1 · KUUMAKAASU · PAKSU PUTKI",
+            "t_liquid_c" when HeatingMode=>"T2 · ALIJÄÄHTYNYT NESTE · OHUT PUTKI",
             _=>caption
         };
         var boxWidth=SchematicTexts.BoxWidth(instrument.MetricKey,manualKeys);
