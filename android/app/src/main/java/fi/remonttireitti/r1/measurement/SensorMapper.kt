@@ -95,6 +95,7 @@ object SensorMapper {
                     ProbeRole.CoilTemperature -> tCoil = value
                     ProbeRole.IlpIndoorCoilStartTemperature -> ilpIndoorCoilStart = value
                     ProbeRole.IlpIndoorCoilEndTemperature -> ilpIndoorCoilEnd = value
+                    ProbeRole.IlpOutdoorAmbientTemperature -> Unit // käsin syötettävä, ei anturikanava
                     ProbeRole.ExpansionOutTemperature -> tExpansionOut = value
                     ProbeRole.EvapCoilTemperature -> evapCoil = value
                     ProbeRole.CondCoilTemperature -> condCoil = value
