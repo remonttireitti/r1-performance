@@ -174,6 +174,79 @@ class ProjectRequirementsTest {
     }
 
     @Test
+    fun `ilp hides the indoor coil roles from the role menu`() {
+        val evap = fi.remonttireitti.r1.data.R1SideType.Air
+        val cond = fi.remonttireitti.r1.data.R1SideType.Air
+
+        // ILP:n sisäkennolla ei ole lämpötila-anturia, joten T7/T8 eivät
+        // ole ILP-projektin rooleja.
+        assertFalse(
+            ProjectRequirements.allowsRole(
+                ProbeRole.IlpIndoorCoilStartTemperature,
+                evap,
+                cond,
+                isIlp = true,
+            ),
+        )
+        assertFalse(
+            ProjectRequirements.allowsRole(
+                ProbeRole.IlpIndoorCoilEndTemperature,
+                evap,
+                cond,
+                isIlp = true,
+            ),
+        )
+        // Muut lämpötilaroolit näkyvät ILP:lle edelleen.
+        assertTrue(
+            ProjectRequirements.allowsRole(
+                ProbeRole.SuctionTemperature,
+                evap,
+                cond,
+                isIlp = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `other equipment types keep the indoor coil roles in the role menu`() {
+        val evap = fi.remonttireitti.r1.data.R1SideType.Water
+        val cond = fi.remonttireitti.r1.data.R1SideType.Water
+
+        assertTrue(
+            ProjectRequirements.allowsRole(
+                ProbeRole.IlpIndoorCoilStartTemperature,
+                evap,
+                cond,
+                isIlp = false,
+            ),
+        )
+        assertTrue(
+            ProjectRequirements.allowsRole(
+                ProbeRole.IlpIndoorCoilEndTemperature,
+                evap,
+                cond,
+                isIlp = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `ilp project drops a saved indoor coil role`() {
+        val ilp = project(equipment = "air_to_air_hp", evap = "air", cond = "air")
+        val other = project(equipment = "ground_source_hp", evap = "brine", cond = "water")
+        val roles = mapOf(
+            "A#0" to ProbeRole.IlpIndoorCoilStartTemperature,
+            "A#1" to ProbeRole.SuctionTemperature,
+        )
+
+        // ILP:lle kennon T7 ei kuulu, muille laitetyypeille se jää voimaan.
+        val ilpRoles = ProjectRequirements.forProject(ilp, roles)
+        assertFalse(ilpRoles.containsValue(ProbeRole.IlpIndoorCoilStartTemperature))
+        assertTrue(ilpRoles.containsValue(ProbeRole.SuctionTemperature))
+        assertEquals(roles, ProjectRequirements.forProject(other, roles))
+    }
+
+    @Test
     fun `ilp indoor coil sensors are not required nor missing`() {
         val project = project(equipment = "air_to_air_hp", evap = "air", cond = "air")
         val sensors = SensorSnapshot(

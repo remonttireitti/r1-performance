@@ -3,7 +3,6 @@ package fi.remonttireitti.r1.measurement
 import fi.remonttireitti.r1.testo.TestoChannelKeys
 import fi.remonttireitti.r1.testo.TestoLiveParser
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -83,12 +82,20 @@ class ProbeRolesTest {
     }
 
     @Test
-    fun `sisakennon antureilla ei ole mittausavainta`() {
-        // Sisäkennolla ei ole lämpötila-anturia, joten T7/T8 eivät ole
-        // verkkokäyttöliittymän mittausavaimia.
+    fun `sisakennon antureilla on omat mittausavaimet`() {
+        // T7/T8 ovat normaaleja anturirooleja muille laitetyypeille, joten
+        // niillä on omat verkkokäyttöliittymän mittausavaimensa.
         val keys = ProbeRole.entries.mapNotNull { ProbeRoles.payloadKey(it) }
 
-        assertFalse(keys.contains("ilp_t7_indoor_coil_start_c"))
-        assertFalse(keys.contains("ilp_t8_indoor_coil_end_c"))
+        assertTrue(keys.contains("ilp_t7_indoor_coil_start_c"))
+        assertTrue(keys.contains("ilp_t8_indoor_coil_end_c"))
+        assertEquals(
+            "ilp_t7_indoor_coil_start_c",
+            ProbeRoles.payloadKey(ProbeRole.IlpIndoorCoilStartTemperature),
+        )
+        assertEquals(
+            "ilp_t8_indoor_coil_end_c",
+            ProbeRoles.payloadKey(ProbeRole.IlpIndoorCoilEndTemperature),
+        )
     }
 }

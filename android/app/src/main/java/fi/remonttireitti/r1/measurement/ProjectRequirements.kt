@@ -41,6 +41,34 @@ object ProjectRequirements {
     )
 
     /**
+     * Roolit, jotka eivät kuulu ILP:n mittaukseen.
+     *
+     * ILP:n sisäyksikön kenno on ilma-ilmalämpöpumpussa ilman lämpötila-
+     * anturia, joten kennon T7/T8 eivät ole ILP:n rooleja. Muille
+     * laitetyypeille roolit ovat normaaleja valintoja.
+     */
+    val ILP_EXCLUDED_ROLES: Set<ProbeRole> = setOf(
+        ProbeRole.IlpIndoorCoilStartTemperature,
+        ProbeRole.IlpIndoorCoilEndTemperature,
+    )
+
+    /**
+     * Suodattaa projektille sopimattomat roolit kanavakohtaisista rooleista.
+     *
+     * ILP-projektissa kennon T7/T8 jätetään pois, jotta vanhempikin
+     * tallennettu roolivalinta ei tuota ILP:lle kennon lämpötilaa. Muille
+     * laitetyypeille roolit jäävät sellaisiksi kuin ne on tallennettu.
+     *
+     * @param project mittausprojekti
+     * @param roles kanavakohtaiset roolit (avain: `sarja#kanava`)
+     * @return projektille sopivat roolit
+     */
+    fun forProject(project: R1Project?, roles: Map<String, ProbeRole>): Map<String, ProbeRole> {
+        if (project?.equipmentType != "air_to_air_hp") return roles
+        return roles.filterValues { it !in ILP_EXCLUDED_ROLES }
+    }
+
+    /**
      * Projektin vaatimat anturit.
      *
      * Korkeapaine vaaditaan vain, kun se mitataan: ilmalämpöpumpuissa se jää
@@ -194,9 +222,23 @@ object ProjectRequirements {
      * Suora kylmäaine piilottaa puolen väliaineen tulo- ja lähtölämpötilat.
      * Neste- tai ilmakanavat näkyvät vain, kun puolen väliaine on se.
      * Ilman projektia kaikki roolit jäävät valittaviksi.
+     *
+     * ILP:n sisäkennolla ei ole lämpötila-anturia, joten T7/T8 eivät ole
+     * ILP-projektin rooleja. Muille laitetyypeille ne näkyvät normaalisti.
+     *
+     * @param role rooli
+     * @param evap imupuolen väliaine
+     * @param cond lauhdutuspuolen väliaine
+     * @param isIlp onko kyseessä ILP-projekti
      */
-    fun allowsRole(role: ProbeRole, evap: R1SideType?, cond: R1SideType?): Boolean {
+    fun allowsRole(
+        role: ProbeRole,
+        evap: R1SideType?,
+        cond: R1SideType?,
+        isIlp: Boolean = false,
+    ): Boolean {
         if (role == ProbeRole.IlpOutdoorAmbientTemperature) return false
+        if (isIlp && role in ILP_EXCLUDED_ROLES) return false
         if (evap == null || cond == null) return true
         return when (role) {
             ProbeRole.EvapInTemperature, ProbeRole.EvapOutTemperature -> mediumInOutIsLiquid(evap)

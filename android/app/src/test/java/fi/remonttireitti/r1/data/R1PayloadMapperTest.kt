@@ -61,11 +61,40 @@ class R1PayloadMapperTest {
 
     @Test
     fun `ilp indoor coil sensors are not sent to the cloud`() {
-        val payload = R1PayloadMapper.buildPayload(sensors, electricalPowerKw = null, false)
+        val sensors = SensorSnapshot(
+            pLowBarG = 3.5,
+            ilpIndoorCoilStartC = 36.0,
+            ilpIndoorCoilEndC = 37.0,
+        )
+        val payload = R1PayloadMapper.buildPayload(
+            sensors = sensors,
+            electricalPowerKw = null,
+            supplyPhaseUsesThreeMeters = false,
+            ilp = true,
+        )
 
-        // Sisäkennolla ei ole lämpötila-anturia, joten avaimia ei läheteta.
+        // ILP:n sisäkennolla ei ole lämpötila-anturia, joten T7/T8 eivät
+        // kuulu ILP:n mittaukseen eivätkä lähetettävään näytteeseen.
         assertFalse(payload.containsKey("ilp_t7_indoor_coil_start_c"))
         assertFalse(payload.containsKey("ilp_t8_indoor_coil_end_c"))
+    }
+
+    @Test
+    fun `indoor coil sensors are sent for other equipment types`() {
+        val sensors = SensorSnapshot(
+            pLowBarG = 3.5,
+            ilpIndoorCoilStartC = 36.0,
+            ilpIndoorCoilEndC = 37.0,
+        )
+        val payload = R1PayloadMapper.buildPayload(
+            sensors = sensors,
+            electricalPowerKw = null,
+            supplyPhaseUsesThreeMeters = false,
+        )
+
+        // Muille laitetyypeille T7/T8 ovat normaaleja mittauspisteitä.
+        assertEquals(36.0, payload["ilp_t7_indoor_coil_start_c"]!!, 1e-9)
+        assertEquals(37.0, payload["ilp_t8_indoor_coil_end_c"]!!, 1e-9)
     }
 
     @Test

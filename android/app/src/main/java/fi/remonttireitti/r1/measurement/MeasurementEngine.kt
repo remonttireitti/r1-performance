@@ -986,6 +986,8 @@ class MeasurementEngine(
             tDischargeC = sensors.tDischargeC,
             tLiquidC = sensors.tLiquidC,
             tCoilC = sensors.tCoilC,
+            ilpIndoorCoilStartC = sensors.ilpIndoorCoilStartC,
+            ilpIndoorCoilEndC = sensors.ilpIndoorCoilEndC,
             ilpOutdoorAmbientC = sensors.ilpOutdoorAmbientC,
             tExpansionOutC = sensors.tExpansionOutC,
             evapCoilC = sensors.evapCoilC,

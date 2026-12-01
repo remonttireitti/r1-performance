@@ -170,6 +170,34 @@ class PressureRelayTest {
     }
 
     @Test
+    fun `indoor coil temperatures are relayed like other temperatures`() {
+        val choice = PressureRelay.merge(
+            testo = SensorSnapshot(ilpIndoorCoilStartC = 36.5, ilpIndoorCoilEndC = 37.5),
+            configured = emptySet(),
+            source = PressureSource.Testo,
+            espConnected = false,
+            espLowBarG = null,
+            espHighBarG = null,
+        )
+        assertEquals(36.5, choice.sensors.ilpIndoorCoilStartC!!, 1e-9)
+        assertEquals(37.5, choice.sensors.ilpIndoorCoilEndC!!, 1e-9)
+
+        // ESP32:n arvo täyttää saman pisteen, kun Testo ei mittaa sitä.
+        val fromEsp = PressureRelay.merge(
+            testo = SensorSnapshot(),
+            configured = emptySet(),
+            source = PressureSource.Testo,
+            espConnected = true,
+            espLowBarG = 2.1,
+            espHighBarG = 16.0,
+            espIlpIndoorCoilStartC = 38.5,
+            espIlpIndoorCoilEndC = 39.5,
+        )
+        assertEquals(38.5, fromEsp.sensors.ilpIndoorCoilStartC!!, 1e-9)
+        assertEquals(39.5, fromEsp.sensors.ilpIndoorCoilEndC!!, 1e-9)
+    }
+
+    @Test
     fun `configured testo medium temperature wins and missing esp32 does not clear testo`() {
         val choice = PressureRelay.merge(
             testo = SensorSnapshot(evapInC = 8.0, evapOutC = 4.0, evapAirInC = 12.0),
