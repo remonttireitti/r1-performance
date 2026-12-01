@@ -345,13 +345,22 @@ class MeasurementEngine(
 
     /** Laskennan puoli- ja putkiroolit seuraavat automaattista ILP:n suuntavaihtoa. */
     private fun calculationSensors(sensors: SensorSnapshot, current: MeasurementState): SensorSnapshot {
-        if (!current.automaticIlpMode || !current.heatingMode) return sensors
+        if (!current.automaticIlpMode) return sensors
+        if (!current.heatingMode) return sensors.copy(
+            // P1 is the service-port channel (raw low slot); P2 is the second
+            // pressure channel. Keep identities fixed and swap process roles.
+            pLowBarG = sensors.pHighBarG,
+            pHighBarG = sensors.pLowBarG,
+            tLiquidC = null,
+            tDischargeC = null,
+        )
         return sensors.copy(
+            pLowBarG = sensors.pHighBarG,
+            pHighBarG = sensors.pLowBarG,
             tSuctionC = null,
             tDischargeC = sensors.tSuctionC ?: sensors.tDischargeC,
-            tLiquidC = sensors.tExpansionOutC ?: sensors.tLiquidC,
+            tLiquidC = sensors.tExpansionOutC,
             evapAirInC = sensors.condAirInC,
-            evapAirOutC = sensors.condAirOutC,
             evapAirFlowM3h = sensors.condAirFlowM3h,
             evapAirInHumidityPct = sensors.condAirInHumidityPct,
             evapAirOutHumidityPct = sensors.condAirOutHumidityPct,
