@@ -107,20 +107,16 @@ object SensorStatus {
             put("_status_refrigerant_temp_connected", listOf(sensors.tSuctionC, sensors.tDischargeC, sensors.tExpansionOutC, sensors.tLiquidC).count { it != null }.toDouble())
             put("_status_refrigerant_temp_total", 4.0)
             // T5/T6 pysyvät sisäyksikössä: jäähdytyksellä ne ovat höyrystimen
-            // ja lämmityksellä lauhduttimen ilmapisteet. T7/T8 ovat sisäkennon
-            // alku ja loppu kummassakin tilassa.
+            // ja lämmityksellä lauhduttimen ilmapisteet. Sisäkennolla ei ole
+            // lämpötila-anturia, joten etäyksikkö mittaa vain ilmaa.
             val indoorAir = if (heatingMode) {
                 listOf(sensors.condAirInC, sensors.condAirOutC)
             } else {
                 listOf(sensors.evapAirInC, sensors.evapAirOutC)
             }
-            val lora = indoorAir + listOf(sensors.ilpIndoorCoilStartC, sensors.ilpIndoorCoilEndC)
-            put("_status_lora_temp_connected", lora.count { it != null }.toDouble())
+            put("_status_lora_temp_connected", indoorAir.count { it != null }.toDouble())
             put("_status_lora_temp_total", 4.0)
-            put("_status_lora_unit_connected", listOf(
-                sensors.ilpIndoorCoilStartC != null || sensors.ilpIndoorCoilEndC != null,
-                indoorAir.any { it != null },
-            ).count { it }.toDouble())
+            put("_status_lora_unit_connected", if (indoorAir.any { it != null }) 1.0 else 0.0)
             put("_status_lora_unit_total", 2.0)
         } else {
         val pressure = countRoles(channelRoles, sensors, pressureRoles)
@@ -190,9 +186,8 @@ object SensorStatus {
         ProbeRole.SuctionTemperature -> sensors.tSuctionC
         ProbeRole.DischargeTemperature -> sensors.tDischargeC
         ProbeRole.LiquidTemperature -> sensors.tLiquidC
+        ProbeRole.ExpansionOutTemperature -> sensors.tExpansionOutC
         ProbeRole.CoilTemperature -> sensors.tCoilC
-        ProbeRole.IlpIndoorCoilStartTemperature -> sensors.ilpIndoorCoilStartC
-        ProbeRole.IlpIndoorCoilEndTemperature -> sensors.ilpIndoorCoilEndC
         ProbeRole.IlpOutdoorAmbientTemperature -> sensors.ilpOutdoorAmbientC
         ProbeRole.EvapAirInTemperature -> sensors.evapAirInC
         ProbeRole.EvapAirOutTemperature -> sensors.evapAirOutC

@@ -491,22 +491,22 @@ private fun DeviceCards(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            espTempLine(if (isIlp) "T1 · Imukaasu (jäähdytys) · paksu putki" else "Imuputki", pressureReading?.tSuctionC),
+            espTempLine(if (isIlp) "T1 · paksu putki" else "Imuputki", pressureReading?.tSuctionC),
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )
         Text(
-            espTempLine(if (isIlp) "T4 · Kuumakaasu (lämmitys) · paksu putki" else "Kuumakaasu", pressureReading?.tDischargeC),
+            espTempLine(if (isIlp) "T2 · ohut putki" else "Paisuntaventtiilin jälkeen", pressureReading?.tExpansionOutC),
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )
         Text(
-            espTempLine(if (isIlp) "T2 · Paisunnan jälkeen (jäähdytys) · ohut putki" else "Paisuntaventtiilin jälkeen", pressureReading?.tExpansionOutC),
+            espTempLine(if (isIlp) "T3 · kenno" else "Nesteputki", pressureReading?.tLiquidC),
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )
         Text(
-            espTempLine(if (isIlp) "T3 · Nestelinja (lämmitys) · ohut putki" else "Nesteputki", pressureReading?.tLiquidC),
+            espTempLine(if (isIlp) "T4 · puhallus · ulko" else "Kuumakaasu", pressureReading?.tDischargeC),
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )
@@ -520,16 +520,18 @@ private fun DeviceCards(
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )
-        Text(
-            espTempLine(if (isIlp) "T7 · ${if (state.heatingMode) "Lauhduttimen" else "Höyrystimen"} sisäkennon alkupää" else "Lauhdutin sisään", pressureReading?.tCondInC),
-            style = MaterialTheme.typography.bodyMedium,
-            color = R1Colors.Text,
-        )
-        Text(
-            espTempLine(if (isIlp) "T8 · ${if (state.heatingMode) "Lauhduttimen" else "Höyrystimen"} sisäkennon loppupää" else "Lauhdutin ulos", pressureReading?.tCondOutC),
-            style = MaterialTheme.typography.bodyMedium,
-            color = R1Colors.Text,
-        )
+        if (!isIlp) {
+            Text(
+                espTempLine("Lauhdutin sisään", pressureReading?.tCondInC),
+                style = MaterialTheme.typography.bodyMedium,
+                color = R1Colors.Text,
+            )
+            Text(
+                espTempLine("Lauhdutin ulos", pressureReading?.tCondOutC),
+                style = MaterialTheme.typography.bodyMedium,
+                color = R1Colors.Text,
+            )
+        }
     }
     CollapsibleDeviceCard(
         title = "Pilvi / bc-smartapp",

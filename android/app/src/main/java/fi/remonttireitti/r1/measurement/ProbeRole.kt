@@ -45,12 +45,6 @@ enum class ProbeRole(val label: String, val kind: ChannelKind) {
     /** Kennon lämpötila (CH4). */
     CoilTemperature("Kento (CH4)", ChannelKind.Temperature),
 
-    /** ILP:n sisäkennon alkupään anturi (T7). */
-    IlpIndoorCoilStartTemperature("ILP: sisäkennon alkupää (T7)", ChannelKind.Temperature),
-
-    /** ILP:n sisäkennon loppupään anturi (T8). */
-    IlpIndoorCoilEndTemperature("ILP: sisäkennon loppupää (T8)", ChannelKind.Temperature),
-
     /** ILP:n ulkoilman lämpötila, vain käsin syötettävä eikä anturirooli. */
     IlpOutdoorAmbientTemperature("ILP: ulkoilma (käsin)", ChannelKind.Temperature),
 

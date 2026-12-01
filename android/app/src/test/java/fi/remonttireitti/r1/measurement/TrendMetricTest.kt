@@ -24,8 +24,6 @@ class TrendMetricTest {
         Triple("t_discharge_c", "Kuumakaasun lämpötila", "°C"),
         Triple("t_liquid_c", "Nestelinjan lämpötila", "°C"),
         Triple("t_coil_c", "Kennon lämpötila · CH4", "°C"),
-        Triple("ilp_t7_indoor_coil_start_c", "T7 · Sisäkennon alkupää", "°C"),
-        Triple("ilp_t8_indoor_coil_end_c", "T8 · Sisäkennon loppupää", "°C"),
         Triple("ilp_outdoor_ambient_c", "Ulkoilma · käsin", "°C"),
         Triple("t_expansion_out_c", "Paisuntaventtiilin jälkeen", "°C"),
         Triple("evap_in_c", "Imupuolen neste sisään", "°C"),

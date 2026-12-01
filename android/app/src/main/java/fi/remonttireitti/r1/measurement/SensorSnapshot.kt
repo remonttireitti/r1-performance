@@ -23,10 +23,6 @@ data class SensorSnapshot(
     val tLiquidC: Double? = null,
     /** Kennon lämpötila (CH4), °C. */
     val tCoilC: Double? = null,
-    /** ILP:n sisäkennon alkupään mittaus (T7), °C. */
-    val ilpIndoorCoilStartC: Double? = null,
-    /** ILP:n sisäkennon loppupään mittaus (T8), °C. */
-    val ilpIndoorCoilEndC: Double? = null,
     /** ILP:n ulkoilman lämpötila, vain käsin syötetty arvo. */
     val ilpOutdoorAmbientC: Double? = null,
     /** Paisuntaventtiilin jälkeen, °C. */
@@ -122,8 +118,6 @@ fun SensorSnapshot.mergeMissing(fallback: SensorSnapshot): SensorSnapshot = copy
     tDischargeC = tDischargeC ?: fallback.tDischargeC,
     tLiquidC = tLiquidC ?: fallback.tLiquidC,
     tCoilC = tCoilC ?: fallback.tCoilC,
-    ilpIndoorCoilStartC = ilpIndoorCoilStartC ?: fallback.ilpIndoorCoilStartC,
-    ilpIndoorCoilEndC = ilpIndoorCoilEndC ?: fallback.ilpIndoorCoilEndC,
     ilpOutdoorAmbientC = ilpOutdoorAmbientC ?: fallback.ilpOutdoorAmbientC,
     tExpansionOutC = tExpansionOutC ?: fallback.tExpansionOutC,
     evapCoilC = evapCoilC ?: fallback.evapCoilC,

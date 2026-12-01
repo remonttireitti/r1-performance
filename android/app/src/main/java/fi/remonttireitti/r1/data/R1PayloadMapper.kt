@@ -55,8 +55,6 @@ object R1PayloadMapper {
         put("t_discharge_c", sensors.tDischargeC)
         put("t_liquid_c", sensors.tLiquidC)
         put("t_coil_c", sensors.tCoilC)
-        put("ilp_t7_indoor_coil_start_c", sensors.ilpIndoorCoilStartC)
-        put("ilp_t8_indoor_coil_end_c", sensors.ilpIndoorCoilEndC)
         put("ilp_outdoor_ambient_c", sensors.ilpOutdoorAmbientC)
         // Paisuntaventtiilin jälkeen mitattu lämpötila.
         put("t_expansion_out_c", sensors.tExpansionOutC)

@@ -59,8 +59,6 @@ object ProjectRequirements {
                 add(Requirement(ProbeRole.DischargeTemperature, "T4 · ulkoyksikön puhallus"))
                 add(Requirement(ProbeRole.EvapAirInTemperature, "T5 · sisäyksikön imu"))
                 add(Requirement(ProbeRole.EvapAirOutTemperature, "T6 · sisäyksikön puhallus"))
-                add(Requirement(ProbeRole.IlpIndoorCoilStartTemperature, "T7 · sisäkennon alkupää"))
-                add(Requirement(ProbeRole.IlpIndoorCoilEndTemperature, "T8 · sisäkennon loppupää"))
                 add(Requirement(ProbeRole.ElectricalPower, "Sähkömittari"))
             }
         }
