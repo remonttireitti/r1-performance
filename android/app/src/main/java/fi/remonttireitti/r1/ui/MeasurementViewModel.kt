@@ -2403,6 +2403,7 @@ class MeasurementViewModel(
                         engineState.electricalSource == ElectricalSource.Esp32 ||
                         engineState.electricalSource == ElectricalSource.Shelly,
                     ilp = _state.value.projects.firstOrNull { it.id == _state.value.projectId }?.equipmentType == "air_to_air_hp",
+                    heatingMode = engineState.heatingMode,
                 ) + mapOf(
                     "_status_operating_mode" to if (engineState.heatingMode) 1.0 else 0.0,
                     "_status_defrost" to if (engineState.defrosting) 1.0 else 0.0,
@@ -2673,6 +2674,7 @@ class MeasurementViewModel(
         )
         val project = current.projects.firstOrNull { it.id == current.projectId }
         val ilpIndoorLayout = project?.equipmentType == "air_to_air_hp"
+        val ilpIndoorCondenser = ilpIndoorLayout && current.heatingMode
         val evapSide = R1SideType.fromValue(project?.evapSideType)
         val condSide = R1SideType.fromValue(project?.condSideType)
         // Ilman projektia väliaine oletetaan nesteeksi, kuten muuallakin.
@@ -2696,10 +2698,14 @@ class MeasurementViewModel(
             espEvapOutC = esp?.tEvapOutC.takeIf { evapLiquid },
             espCondInC = esp?.tCondInC.takeIf { condLiquid },
             espCondOutC = esp?.tCondOutC.takeIf { condLiquid },
-            espEvapAirInC = esp?.tEvapInC.takeIf { ilpIndoorLayout || evapAir },
-            espEvapAirOutC = esp?.tEvapOutC.takeIf { ilpIndoorLayout || evapAir },
-            espCondAirInC = esp?.tCondInC.takeIf { !ilpIndoorLayout && condAir },
-            espCondAirOutC = esp?.tCondOutC.takeIf { !ilpIndoorLayout && condAir },
+            // ILP:n T5/T6 ovat fyysisesti samat sisäyksikön ilman mittauspisteet.
+            // Käyttötila vaihtaa lämmönvaihtimen roolin, ei antureiden paikkaa.
+            espEvapAirInC = esp?.tEvapInC.takeIf { if (ilpIndoorLayout) !ilpIndoorCondenser else evapAir },
+            espEvapAirOutC = esp?.tEvapOutC.takeIf { if (ilpIndoorLayout) !ilpIndoorCondenser else evapAir },
+            espCondAirInC = (if (ilpIndoorLayout) esp?.tEvapInC else esp?.tCondInC)
+                .takeIf { (ilpIndoorLayout && ilpIndoorCondenser) || (!ilpIndoorLayout && condAir) },
+            espCondAirOutC = (if (ilpIndoorLayout) esp?.tEvapOutC else esp?.tCondOutC)
+                .takeIf { (ilpIndoorLayout && ilpIndoorCondenser) || (!ilpIndoorLayout && condAir) },
             espIlpIndoorCoilStartC = esp?.tCondInC.takeIf { ilpIndoorLayout },
             espIlpIndoorCoilEndC = esp?.tCondOutC.takeIf { ilpIndoorLayout },
         )

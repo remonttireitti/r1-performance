@@ -443,6 +443,8 @@ private fun DeviceCards(
         )
     }
     val pressureReading = state.espPressure
+    val selectedProject = state.projects.firstOrNull { it.id == state.projectId }
+    val isIlp = selectedProject?.equipmentType == "air_to_air_hp"
     val pressureFault = pressureReading?.let { it.lowFault || it.highFault || it.supplyFault } == true
     CollapsibleDeviceCard(
         title = "ESP32-paineanturit",
@@ -489,42 +491,42 @@ private fun DeviceCards(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            espTempLine("Imuputki", pressureReading?.tSuctionC),
+            espTempLine(if (isIlp) "T1 · Imukaasu (jäähdytys) · paksu putki" else "Imuputki", pressureReading?.tSuctionC),
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )
         Text(
-            espTempLine("Kuumakaasu", pressureReading?.tDischargeC),
+            espTempLine(if (isIlp) "T4 · Kuumakaasu (lämmitys) · paksu putki" else "Kuumakaasu", pressureReading?.tDischargeC),
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )
         Text(
-            espTempLine("Paisuntaventtiilin jälkeen", pressureReading?.tExpansionOutC),
+            espTempLine(if (isIlp) "T2 · Paisunnan jälkeen (jäähdytys) · ohut putki" else "Paisuntaventtiilin jälkeen", pressureReading?.tExpansionOutC),
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )
         Text(
-            espTempLine("Nesteputki", pressureReading?.tLiquidC),
+            espTempLine(if (isIlp) "T3 · Nestelinja (lämmitys) · ohut putki" else "Nesteputki", pressureReading?.tLiquidC),
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )
         Text(
-            espTempLine("Höyrystin sisään", pressureReading?.tEvapInC),
+            espTempLine(if (isIlp) "T5 · ${if (state.heatingMode) "Lauhdutin" else "Höyrystin"}: sisäyksikön ilma sisään" else "Höyrystin sisään", pressureReading?.tEvapInC),
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )
         Text(
-            espTempLine("Höyrystin ulos", pressureReading?.tEvapOutC),
+            espTempLine(if (isIlp) "T6 · ${if (state.heatingMode) "Lauhdutin" else "Höyrystin"}: sisäyksikön ilma ulos" else "Höyrystin ulos", pressureReading?.tEvapOutC),
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )
         Text(
-            espTempLine("Lauhdutin sisään", pressureReading?.tCondInC),
+            espTempLine(if (isIlp) "T7 · ${if (state.heatingMode) "Lauhduttimen" else "Höyrystimen"} sisäkennon alkupää" else "Lauhdutin sisään", pressureReading?.tCondInC),
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )
         Text(
-            espTempLine("Lauhdutin ulos", pressureReading?.tCondOutC),
+            espTempLine(if (isIlp) "T8 · ${if (state.heatingMode) "Lauhduttimen" else "Höyrystimen"} sisäkennon loppupää" else "Lauhdutin ulos", pressureReading?.tCondOutC),
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.Text,
         )

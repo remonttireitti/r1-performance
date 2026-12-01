@@ -96,6 +96,7 @@ object SensorStatus {
         electricalConnected: Boolean,
         electricalEnabled: Boolean,
         ilp: Boolean = false,
+        heatingMode: Boolean = false,
     ): Map<String, Double?> = buildMap {
         if (ilp) {
             // ILP:n keskusyksikössä on aina kaksi paine- ja neljä kylmäaineen
@@ -105,12 +106,20 @@ object SensorStatus {
             put("_status_pressure_total", 2.0)
             put("_status_refrigerant_temp_connected", listOf(sensors.tSuctionC, sensors.tDischargeC, sensors.tExpansionOutC, sensors.tLiquidC).count { it != null }.toDouble())
             put("_status_refrigerant_temp_total", 4.0)
-            val lora = listOf(sensors.evapAirInC, sensors.evapAirOutC, sensors.ilpIndoorCoilStartC, sensors.ilpIndoorCoilEndC)
+            // T5/T6 pysyvät sisäyksikössä: jäähdytyksellä ne ovat höyrystimen
+            // ja lämmityksellä lauhduttimen ilmapisteet. T7/T8 ovat sisäkennon
+            // alku ja loppu kummassakin tilassa.
+            val indoorAir = if (heatingMode) {
+                listOf(sensors.condAirInC, sensors.condAirOutC)
+            } else {
+                listOf(sensors.evapAirInC, sensors.evapAirOutC)
+            }
+            val lora = indoorAir + listOf(sensors.ilpIndoorCoilStartC, sensors.ilpIndoorCoilEndC)
             put("_status_lora_temp_connected", lora.count { it != null }.toDouble())
             put("_status_lora_temp_total", 4.0)
             put("_status_lora_unit_connected", listOf(
                 sensors.ilpIndoorCoilStartC != null || sensors.ilpIndoorCoilEndC != null,
-                sensors.evapAirInC != null || sensors.evapAirOutC != null,
+                indoorAir.any { it != null },
             ).count { it }.toDouble())
             put("_status_lora_unit_total", 2.0)
         } else {

@@ -206,7 +206,7 @@ public static class EspPressureRelay {
     /// puolen mukaan. Suora kylmäaine jättää väliainepisteet pois.
     /// Ilman projektia käytetään nestepisteitä.
     /// </summary>
-    public static List<Input> TemperatureInputs(Func<string,bool> testoAssigned,string? evapSide,string? condSide,double? suctionC,double? dischargeC,double? expansionC,double? liquidC,double? evapInC,double? evapOutC,double? condInC,double? condOutC,bool ilpIndoorLayout=false) {
+    public static List<Input> TemperatureInputs(Func<string,bool> testoAssigned,string? evapSide,string? condSide,double? suctionC,double? dischargeC,double? expansionC,double? liquidC,double? evapInC,double? evapOutC,double? condInC,double? condOutC,bool ilpIndoorLayout=false,bool ilpHeating=false) {
         var list=new List<Input>();
         void Add(string? role,double? value) {
             if(role==null||testoAssigned(role)||value is not {} temp||!double.IsFinite(temp))return;
@@ -217,10 +217,12 @@ public static class EspPressureRelay {
         Add("ExpansionOutTemperature",expansionC);
         Add("LiquidTemperature",liquidC);
         if(ilpIndoorLayout) {
-            // ILP: LoRa 1 is the indoor air intake/outlet (T5/T6). LoRa 2 is
-            // the indoor coil start/end (T7/T8), never outdoor unit air.
-            Add("EvapAirInTemperature",evapInC);
-            Add("EvapAirOutTemperature",evapOutC);
+            // ILP: T5/T6 stay at the indoor unit in both modes; only its
+            // refrigerant role changes (evaporator while cooling, condenser
+            // while heating). T7/T8 remain the indoor-coil endpoints.
+            var indoorPrefix=ilpHeating?"Cond":"Evap";
+            Add(indoorPrefix+"AirInTemperature",evapInC);
+            Add(indoorPrefix+"AirOutTemperature",evapOutC);
             Add("IlpIndoorCoilStartTemperature",condInC);
             Add("IlpIndoorCoilEndTemperature",condOutC);
         } else {

@@ -213,8 +213,8 @@ public sealed class Station : Notify, IDisposable {
         var label=MeasurementProfiles.PointLabels.GetValueOrDefault(key,key);
         if(SelectedProjectConfiguration?.IsAirHeatPump!=true)return label;
         var id=key switch {
-            "p_low_barg"=>HeatingMode&&SelectedProjectConfiguration.MeasuresHighPressure?"P2 · matalapaine":"P1 · imupaine",
-            "p_high_barg"=>SelectedProjectConfiguration.MeasuresHighPressure?(HeatingMode?"P1 · korkeapaine":"P2 · korkeapaine"):"P1 · korkeapaine",
+            "p_low_barg"=>"P1 · imupaine",
+            "p_high_barg"=>"P2 · korkeapaine",
             "t_suction_c"=>HeatingMode?"T1 · paksu putki · kuumakaasu":"T1 · paksu putki · imukaasu",
             "t_expansion_out_c"=>HeatingMode?"T2 · ohut putki · neste":"T2 · ohut putki · paisunnan jälkeen",
             "t_liquid_c"=>"T3 · nestelinja",
@@ -795,15 +795,13 @@ public sealed class Station : Notify, IDisposable {
             var fresh=EspPressureFresh;
             string Value(double? value,string unit)=>value==null?"—":FormatPressure(value,unit,unit=="bar(g)"?2:1);
             string State(double? value)=>!fresh?"Ei yhteyttä":value==null?"Ei lukemaa":"Yhdistetty";
-            var t1=HeatingMode?"Paksu putki · kuumakaasu":"Paksu putki · imukaasu";
-            var t2=HeatingMode?"Ohut putki · neste":"Ohut putki · paisunnan jälkeen";
             return new[] {
-                new IlpSensorReadout("P1",HeatingMode?"Korkeapaine":"Imupaine",Value(p?.EspLowBarG,"bar(g)"),State(p?.EspLowBarG)),
-                new IlpSensorReadout("P2","Toinen paine / korkeapaine",Value(p?.EspHighBarG,"bar(g)"),State(p?.EspHighBarG)),
-                new IlpSensorReadout("T1",t1,Value(p?.EspSuctionC,"°C"),State(p?.EspSuctionC)),
-                new IlpSensorReadout("T2",t2,Value(p?.EspExpansionOutC,"°C"),State(p?.EspExpansionOutC)),
-                new IlpSensorReadout("T3","Nestelinja",Value(p?.EspLiquidC,"°C"),State(p?.EspLiquidC)),
-                new IlpSensorReadout("T4","Kuumakaasu kompressorilta",Value(p?.EspDischargeC,"°C"),State(p?.EspDischargeC)),
+                new IlpSensorReadout("P1","Imupaine",Value(p?.EspLowBarG,"bar(g)"),State(p?.EspLowBarG)),
+                new IlpSensorReadout("P2","Korkeapaine",Value(p?.EspHighBarG,"bar(g)"),State(p?.EspHighBarG)),
+                new IlpSensorReadout("T1","Paksu putki · imukaasu (jäähdytys)",Value(p?.EspSuctionC,"°C"),State(p?.EspSuctionC)),
+                new IlpSensorReadout("T2","Ohut putki · paisunnan jälkeen (jäähdytys)",Value(p?.EspExpansionOutC,"°C"),State(p?.EspExpansionOutC)),
+                new IlpSensorReadout("T3","Ohut putki · nestelinja (lämmitys)",Value(p?.EspLiquidC,"°C"),State(p?.EspLiquidC)),
+                new IlpSensorReadout("T4","Paksu putki · kuumakaasu (lämmitys)",Value(p?.EspDischargeC,"°C"),State(p?.EspDischargeC)),
                 new IlpSensorReadout("T5","Sisäyksikön imuilma",Value(p?.EspEvapInC,"°C"),State(p?.EspEvapInC)),
                 new IlpSensorReadout("T6","Sisäyksikön puhallusilma",Value(p?.EspEvapOutC,"°C"),State(p?.EspEvapOutC)),
                 new IlpSensorReadout("T7","Sisäkenno · alkupää",Value(p?.EspCondInC,"°C"),State(p?.EspCondInC)),
@@ -1238,7 +1236,7 @@ public sealed class Station : Notify, IDisposable {
     private IEnumerable<Input> EspPressureInputs(DateTimeOffset now) {
         if(lastEspPressure is not {} seen || now-seen>TimeSpan.FromSeconds(15) || espPressure==null) return Array.Empty<Input>();
         var pressures=EspPressureRelay.Inputs(TestoPressureAssigned("LowPressure"),TestoPressureAssigned("HighPressure"),MeasuresHighPressure,espPressure.EspLowBarG,espPressure.EspHighBarG);
-        var temps=EspPressureRelay.TemperatureInputs(TestoTemperatureAssigned,SelectedProjectConfiguration?.EvapSide,SelectedProjectConfiguration?.CondSide,espPressure.EspSuctionC,espPressure.EspDischargeC,espPressure.EspExpansionOutC,espPressure.EspLiquidC,espPressure.EspEvapInC,espPressure.EspEvapOutC,espPressure.EspCondInC,espPressure.EspCondOutC,SelectedProjectConfiguration?.IsAirHeatPump==true);
+        var temps=EspPressureRelay.TemperatureInputs(TestoTemperatureAssigned,SelectedProjectConfiguration?.EvapSide,SelectedProjectConfiguration?.CondSide,espPressure.EspSuctionC,espPressure.EspDischargeC,espPressure.EspExpansionOutC,espPressure.EspLiquidC,espPressure.EspEvapInC,espPressure.EspEvapOutC,espPressure.EspCondInC,espPressure.EspCondOutC,SelectedProjectConfiguration?.IsAirHeatPump==true,HeatingMode);
         return pressures.Concat(temps);
     }
     private async Task ListenPower() {
