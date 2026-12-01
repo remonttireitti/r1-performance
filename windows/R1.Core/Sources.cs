@@ -206,7 +206,7 @@ public static class EspPressureRelay {
     /// puolen mukaan. Suora kylmäaine jättää väliainepisteet pois.
     /// Ilman projektia käytetään nestepisteitä.
     /// </summary>
-    public static List<Input> TemperatureInputs(Func<string,bool> testoAssigned,string? evapSide,string? condSide,double? suctionC,double? dischargeC,double? expansionC,double? liquidC,double? evapInC,double? evapOutC,double? condInC,double? condOutC) {
+    public static List<Input> TemperatureInputs(Func<string,bool> testoAssigned,string? evapSide,string? condSide,double? suctionC,double? dischargeC,double? expansionC,double? liquidC,double? evapInC,double? evapOutC,double? condInC,double? condOutC,bool ilpIndoorLayout=false) {
         var list=new List<Input>();
         void Add(string? role,double? value) {
             if(role==null||testoAssigned(role)||value is not {} temp||!double.IsFinite(temp))return;
@@ -216,10 +216,19 @@ public static class EspPressureRelay {
         Add("DischargeTemperature",dischargeC);
         Add("ExpansionOutTemperature",expansionC);
         Add("LiquidTemperature",liquidC);
-        Add(MediumRole("Evap",evapSide,true),evapInC);
-        Add(MediumRole("Evap",evapSide,false),evapOutC);
-        Add(MediumRole("Cond",condSide,true),condInC);
-        Add(MediumRole("Cond",condSide,false),condOutC);
+        if(ilpIndoorLayout) {
+            // ILP: LoRa 1 is the indoor air intake/outlet (T5/T6). LoRa 2 is
+            // the indoor coil start/end (T7/T8), never outdoor unit air.
+            Add("EvapAirInTemperature",evapInC);
+            Add("EvapAirOutTemperature",evapOutC);
+            Add("IlpIndoorCoilStartTemperature",condInC);
+            Add("IlpIndoorCoilEndTemperature",condOutC);
+        } else {
+            Add(MediumRole("Evap",evapSide,true),evapInC);
+            Add(MediumRole("Evap",evapSide,false),evapOutC);
+            Add(MediumRole("Cond",condSide,true),condInC);
+            Add(MediumRole("Cond",condSide,false),condOutC);
+        }
         return list;
     }
 

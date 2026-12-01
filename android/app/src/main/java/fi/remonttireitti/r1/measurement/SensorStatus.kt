@@ -105,12 +105,12 @@ object SensorStatus {
             put("_status_pressure_total", 2.0)
             put("_status_refrigerant_temp_connected", listOf(sensors.tSuctionC, sensors.tDischargeC, sensors.tExpansionOutC, sensors.tLiquidC).count { it != null }.toDouble())
             put("_status_refrigerant_temp_total", 4.0)
-            val lora = listOf(sensors.evapInC, sensors.evapOutC, sensors.condInC, sensors.condOutC)
+            val lora = listOf(sensors.evapAirInC, sensors.evapAirOutC, sensors.ilpIndoorCoilStartC, sensors.ilpIndoorCoilEndC)
             put("_status_lora_temp_connected", lora.count { it != null }.toDouble())
             put("_status_lora_temp_total", 4.0)
             put("_status_lora_unit_connected", listOf(
-                sensors.condInC != null || sensors.condOutC != null,
-                sensors.evapInC != null || sensors.evapOutC != null,
+                sensors.ilpIndoorCoilStartC != null || sensors.ilpIndoorCoilEndC != null,
+                sensors.evapAirInC != null || sensors.evapAirOutC != null,
             ).count { it }.toDouble())
             put("_status_lora_unit_total", 2.0)
         } else {
@@ -182,6 +182,9 @@ object SensorStatus {
         ProbeRole.DischargeTemperature -> sensors.tDischargeC
         ProbeRole.LiquidTemperature -> sensors.tLiquidC
         ProbeRole.CoilTemperature -> sensors.tCoilC
+        ProbeRole.IlpIndoorCoilStartTemperature -> sensors.ilpIndoorCoilStartC
+        ProbeRole.IlpIndoorCoilEndTemperature -> sensors.ilpIndoorCoilEndC
+        ProbeRole.IlpOutdoorAmbientTemperature -> sensors.ilpOutdoorAmbientC
         ProbeRole.EvapAirInTemperature -> sensors.evapAirInC
         ProbeRole.EvapAirOutTemperature -> sensors.evapAirOutC
         ProbeRole.CondAirInTemperature -> sensors.condAirInC

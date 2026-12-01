@@ -185,7 +185,7 @@ public sealed class Measurement {
     /// firmware-versiona. R1.Tests varmistaa, että projektin Version-ominaisuus
     /// on sama, joten versio ei voi jäädä jälkeen julkaistusta paketista.
     /// </summary>
-    public const string AppVersion="1.0.77";
+    public const string AppVersion="1.0.81";
     /// <summary>Firmware-versio, joka lähetetään pilveen näytteiden mukana.</summary>
     public const string Version="r1-pc/"+AppVersion;
     /// Kolmivaiheisen pätötehon kerroin: P = √3 · U · I · cos φ (pääjännite).
@@ -202,7 +202,7 @@ public sealed class Measurement {
     /// Oletustehokerroin (cos φ), kun tehokerointia ei ole mitattu.
     public const double R1PowerFactorDefault=0.85;
     public static readonly Dictionary<string,string> Fields=new() {
-        ["LowPressure"]="p_low_barg",["HighPressure"]="p_high_barg",["SuctionTemperature"]="t_suction_c",["DischargeTemperature"]="t_discharge_c",["LiquidTemperature"]="t_liquid_c",["CoilTemperature"]="t_coil_c",["EvapCoilTemperature"]="evap_coil_c",["CondCoilTemperature"]="cond_coil_c",
+        ["LowPressure"]="p_low_barg",["HighPressure"]="p_high_barg",["SuctionTemperature"]="t_suction_c",["DischargeTemperature"]="t_discharge_c",["LiquidTemperature"]="t_liquid_c",["CoilTemperature"]="t_coil_c",["IlpIndoorCoilStartTemperature"]="ilp_t7_indoor_coil_start_c",["IlpIndoorCoilEndTemperature"]="ilp_t8_indoor_coil_end_c",["IlpOutdoorAmbientTemperature"]="ilp_outdoor_ambient_c",["EvapCoilTemperature"]="evap_coil_c",["CondCoilTemperature"]="cond_coil_c",
         ["EvapInTemperature"]="evap_in_c",["EvapOutTemperature"]="evap_out_c",["CondInTemperature"]="cond_in_c",["CondOutTemperature"]="cond_out_c",
         ["EvapAirInTemperature"]="evap_air_in_c",["EvapAirOutTemperature"]="evap_air_out_c",["CondAirInTemperature"]="cond_air_in_c",["CondAirOutTemperature"]="cond_air_out_c",
         ["AirVolumeFlow"]="evap_airflow_m3h",["CondAirVolumeFlow"]="cond_airflow_m3h",["Humidity"]="humidity_pct",["DewPoint"]="dew_point_c",
@@ -220,7 +220,7 @@ public sealed class Measurement {
     /// valikossa sellaisenaan.
     private static readonly Dictionary<string,string> RoleKeys=new() {
         ["LowPressure"]="p_low_barg",["HighPressure"]="p_high_barg",
-        ["SuctionTemperature"]="t_suction_c",["DischargeTemperature"]="t_discharge_c",["LiquidTemperature"]="t_liquid_c",["CoilTemperature"]="t_coil_c",
+        ["SuctionTemperature"]="t_suction_c",["DischargeTemperature"]="t_discharge_c",["LiquidTemperature"]="t_liquid_c",["CoilTemperature"]="t_coil_c",["IlpIndoorCoilStartTemperature"]="ilp_t7_indoor_coil_start_c",["IlpIndoorCoilEndTemperature"]="ilp_t8_indoor_coil_end_c",["IlpOutdoorAmbientTemperature"]="ilp_outdoor_ambient_c",
         ["ExpansionOutTemperature"]="t_expansion_out_c",
         ["EvapInTemperature"]="evap_in_c",["EvapOutTemperature"]="evap_out_c",["EvapAirInTemperature"]="evap_air_in_c",["EvapAirOutTemperature"]="evap_air_out_c",
         ["CondInTemperature"]="cond_in_c",["CondOutTemperature"]="cond_out_c",["CondAirInTemperature"]="cond_air_in_c",["CondAirOutTemperature"]="cond_air_out_c",

@@ -94,7 +94,7 @@ fun LivePage(
 
     // Mittauspisteet: projektin vaatimukset, ja ilman projektia perusjoukko.
     val roles: List<ProbeRole> = if (requirements.isNotEmpty()) {
-        requirements.map { it.role }
+        requirements.map { it.role } + if (project?.equipmentType == "air_to_air_hp") listOf(ProbeRole.IlpOutdoorAmbientTemperature) else emptyList()
     } else {
         listOf(
             ProbeRole.LowPressure,
@@ -107,7 +107,9 @@ fun LivePage(
         )
     }
 
-    val sensors = state.effectiveSensors
+    // ILP:n näkyvät tunnukset ja mittauspaikat pysyvät fyysisinä myös
+    // lämmityksessä. Laskentaa varten käännetty näkymä ei saa tyhjentää T1/T5/T6-lukemia.
+    val sensors = if (project?.equipmentType == "air_to_air_hp") state.sensors else state.effectiveSensors
 
     // Mittauskokoonpano on kokonaisuuden totuus: kun verkkokäyttöliittymä on
     // määritellyt paikat, ne näytetään sellaisinaan käyttäjän nimineen.
@@ -126,7 +128,15 @@ fun LivePage(
                 unit = MeasurementPositions.unit(slot.position),
                 channel = sourceChannel(state, role).ifBlank { channelLabelForSlot(state, slot) },
             )
-        }
+        } + if (project?.equipmentType == "air_to_air_hp") listOf(
+            LivePoint(
+                role = ProbeRole.IlpOutdoorAmbientTemperature,
+                label = "Ulkoilma · käsin",
+                value = liveRoleValue(ProbeRole.IlpOutdoorAmbientTemperature, sensors, state.effectivePowerKw),
+                unit = "°C",
+                channel = "käsin",
+            ),
+        ) else emptyList()
     } else {
         roles.map { role ->
             LivePoint(
@@ -317,10 +327,11 @@ private fun ilpPointLabel(isIlp: Boolean, state: AppState, role: ProbeRole, fall
         ProbeRole.SuctionTemperature -> if (state.heatingMode) "T1 · kuumakaasu · paksu putki" else "T1 · imukaasu · paksu putki"
         ProbeRole.LiquidTemperature -> "T3 · nestelinja"
         ProbeRole.DischargeTemperature -> "T4 · kuumakaasu kompressorilta"
-        ProbeRole.EvapAirInTemperature -> if (state.heatingMode) "T7 · ulkoyksikön imu" else "T5 · sisäyksikön imu"
-        ProbeRole.EvapAirOutTemperature -> if (state.heatingMode) "T8 · ulkoyksikön puhallus" else "T6 · sisäyksikön puhallus"
-        ProbeRole.CondAirInTemperature -> if (state.heatingMode) "T5 · sisäyksikön imu" else "T7 · ulkoyksikön imu"
-        ProbeRole.CondAirOutTemperature -> if (state.heatingMode) "T6 · sisäyksikön puhallus" else "T8 · ulkoyksikön puhallus"
+        ProbeRole.EvapAirInTemperature, ProbeRole.CondAirInTemperature -> "T5 · sisäyksikön imuilma"
+        ProbeRole.EvapAirOutTemperature, ProbeRole.CondAirOutTemperature -> "T6 · sisäyksikön puhallusilma"
+        ProbeRole.IlpIndoorCoilStartTemperature -> "T7 · sisäkennon alkupää"
+        ProbeRole.IlpIndoorCoilEndTemperature -> "T8 · sisäkennon loppupää"
+        ProbeRole.IlpOutdoorAmbientTemperature -> "Ulkoilma · käsin"
         else -> fallback
     }
 }
@@ -715,6 +726,7 @@ private fun manualKeyFor(role: ProbeRole?): ManualSensorKey? = when (role) {
     ProbeRole.DischargeTemperature -> ManualSensorKey.Discharge
     ProbeRole.LiquidTemperature -> ManualSensorKey.Liquid
     ProbeRole.ExpansionOutTemperature -> ManualSensorKey.ExpansionOut
+    ProbeRole.IlpOutdoorAmbientTemperature -> ManualSensorKey.IlpOutdoorAmbient
     else -> null
 }
 

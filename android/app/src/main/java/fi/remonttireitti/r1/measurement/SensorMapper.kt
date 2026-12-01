@@ -35,6 +35,8 @@ object SensorMapper {
         var tDischarge: Double? = null
         var tLiquid: Double? = null
         var tCoil: Double? = null
+        var ilpIndoorCoilStart: Double? = null
+        var ilpIndoorCoilEnd: Double? = null
         var tExpansionOut: Double? = null
         var evapCoil: Double? = null
         var condCoil: Double? = null
@@ -91,6 +93,8 @@ object SensorMapper {
                     ProbeRole.DischargeTemperature -> tDischarge = value
                     ProbeRole.LiquidTemperature -> tLiquid = value
                     ProbeRole.CoilTemperature -> tCoil = value
+                    ProbeRole.IlpIndoorCoilStartTemperature -> ilpIndoorCoilStart = value
+                    ProbeRole.IlpIndoorCoilEndTemperature -> ilpIndoorCoilEnd = value
                     ProbeRole.ExpansionOutTemperature -> tExpansionOut = value
                     ProbeRole.EvapCoilTemperature -> evapCoil = value
                     ProbeRole.CondCoilTemperature -> condCoil = value
@@ -167,6 +171,8 @@ object SensorMapper {
             tDischargeC = firstInstance["discharge_line"] ?: tDischarge,
             tLiquidC = firstInstance["liquid_line"] ?: tLiquid,
             tCoilC = tCoil,
+            ilpIndoorCoilStartC = ilpIndoorCoilStart,
+            ilpIndoorCoilEndC = ilpIndoorCoilEnd,
             tExpansionOutC = tExpansionOut,
             evapCoilC = firstInstance["evap_coil"] ?: evapCoil,
             condCoilC = firstInstance["cond_coil"] ?: condCoil,
