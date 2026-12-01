@@ -98,7 +98,7 @@ public sealed class SensorRow : Notify {
     public string ValueColor=>Stability=="katkennut" ? "#8DA0AD" : Stability=="epävakaa" ? "#C6B68B" : "#B7D9CC";
     /// <summary>Projektin väliaine voi piilottaa neste- tai ilmapisteet.</summary>
     public Func<string,bool>? RoleAllowed {get;set;}
-    public Role[] Options=>Roles.All.Where(r=>r.Id=="None" || (r.Kind==Channel.Kind && (RoleAllowed?.Invoke(r.Id)??true))).ToArray();
+    public Role[] Options=>Roles.All.Where(r=>r.Id=="None" || (r.Id!="IlpOutdoorAmbientTemperature" && r.Kind==Channel.Kind && (RoleAllowed?.Invoke(r.Id)??true))).ToArray();
     public bool IsVelocity=>Channel.Kind==Kind.Velocity;
     private string role="None";
     public string Role {get=>role;set{if(Set(ref role,value??"None"))edited(this);}}

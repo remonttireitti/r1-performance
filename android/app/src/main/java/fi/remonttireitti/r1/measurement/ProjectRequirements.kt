@@ -59,6 +59,8 @@ object ProjectRequirements {
                 add(Requirement(ProbeRole.DischargeTemperature, "T4 · kuumakaasu"))
                 add(Requirement(ProbeRole.EvapAirInTemperature, "T5 · sisäyksikön imu"))
                 add(Requirement(ProbeRole.EvapAirOutTemperature, "T6 · sisäyksikön puhallus"))
+                add(Requirement(ProbeRole.IlpIndoorCoilStartTemperature, "T7 · sisäkennon alkupää"))
+                add(Requirement(ProbeRole.IlpIndoorCoilEndTemperature, "T8 · sisäkennon loppupää"))
                 add(Requirement(ProbeRole.ElectricalPower, "Sähkömittari"))
             }
         }
@@ -196,6 +198,7 @@ object ProjectRequirements {
      * Ilman projektia kaikki roolit jäävät valittaviksi.
      */
     fun allowsRole(role: ProbeRole, evap: R1SideType?, cond: R1SideType?): Boolean {
+        if (role == ProbeRole.IlpOutdoorAmbientTemperature) return false
         if (evap == null || cond == null) return true
         return when (role) {
             ProbeRole.EvapInTemperature, ProbeRole.EvapOutTemperature -> mediumInOutIsLiquid(evap)

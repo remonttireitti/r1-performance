@@ -164,7 +164,7 @@ class MeasurementEngine(
     private var lastHistoryAtMillis = 0L
     private var ilpModeCandidate: Boolean? = null
     private var ilpModeCandidateCount = 0
-    private var previousOutdoorAirDelta: Double? = null
+    private var previousIndoorCoilMean: Double? = null
 
     /**
      * Päivittää anturilukemat ja laskee COP:n.
@@ -302,7 +302,7 @@ class MeasurementEngine(
     fun setAutomaticIlpMode(value: Boolean) {
         ilpModeCandidate = null
         ilpModeCandidateCount = 0
-        previousOutdoorAirDelta = null
+        previousIndoorCoilMean = null
         _state.value = _state.value.copy(automaticIlpMode = value, heatingMode = false, defrosting = false)
         recalculate()
     }
@@ -310,7 +310,6 @@ class MeasurementEngine(
     private fun detectIlpMode(current: MeasurementState, snapshot: SensorSnapshot): MeasurementState {
         if (!current.automaticIlpMode) return current
         val indoorDelta = if (snapshot.evapAirInC != null && snapshot.evapAirOutC != null) snapshot.evapAirOutC - snapshot.evapAirInC else null
-        val outdoorDelta = if (snapshot.condAirInC != null && snapshot.condAirOutC != null) snapshot.condAirOutC - snapshot.condAirInC else null
         val candidate = when {
             indoorDelta == null -> null
             indoorDelta >= 1.5 -> true
@@ -336,9 +335,11 @@ class MeasurementEngine(
         if (confirmedMode != null) heating = confirmedMode
         var defrost = current.defrosting
         if (!heating || (indoorDelta != null && indoorDelta >= 1.5)) defrost = false
-        val oldOutdoorDelta = previousOutdoorAirDelta
-        if (heating && indoorDelta != null && indoorDelta < 0.5 && outdoorDelta != null && oldOutdoorDelta != null && outdoorDelta - oldOutdoorDelta >= 2.0) defrost = true
-        previousOutdoorAirDelta = outdoorDelta
+        val indoorCoilMean = if (snapshot.ilpIndoorCoilStartC != null && snapshot.ilpIndoorCoilEndC != null)
+            (snapshot.ilpIndoorCoilStartC + snapshot.ilpIndoorCoilEndC) / 2.0 else null
+        val oldIndoorCoilMean = previousIndoorCoilMean
+        if (heating && indoorDelta != null && indoorDelta < 0.5 && indoorCoilMean != null && oldIndoorCoilMean != null && oldIndoorCoilMean - indoorCoilMean >= 2.0) defrost = true
+        previousIndoorCoilMean = indoorCoilMean
         return current.copy(heatingMode = heating, defrosting = defrost)
     }
 
@@ -835,6 +836,9 @@ class MeasurementEngine(
             tDischargeC = sensors.tDischargeC,
             tLiquidC = sensors.tLiquidC,
             tCoilC = sensors.tCoilC,
+            ilpIndoorCoilStartC = sensors.ilpIndoorCoilStartC,
+            ilpIndoorCoilEndC = sensors.ilpIndoorCoilEndC,
+            ilpOutdoorAmbientC = sensors.ilpOutdoorAmbientC,
             tExpansionOutC = sensors.tExpansionOutC,
             evapCoilC = sensors.evapCoilC,
             condCoilC = sensors.condCoilC,

@@ -483,23 +483,38 @@ public sealed class CircuitView : FrameworkElement {
         var topY=symbol.Y;
         Text(dc,label,x,topY+7,10,Muted,false,true);
         foreach(var port in new[]{("In",topY+32,Project?.IsAirHeatPump==true?"IMU":"SISÄÄN"),("Out",topY+88,Project?.IsAirHeatPump==true?"PUHALLUS":"ULOS")}) {
-            var temperature=Role(prefix+(air?"Air":"")+port.Item1+"Temperature");
             dc.DrawRectangle(Surface,new Pen(Line,.8),new(x-63,port.Item2,126,35));
-            var portRole=prefix+(air?"Air":"")+port.Item1+"Temperature";
+            var isIndoor=HeatingMode?side=="cond":side=="evap";
+            // T5/T6 remain at the indoor unit. The active air-side key swaps
+            // with heating/cooling; outdoor ambient is a separate manual point.
+            var portRole=Project?.IsAirHeatPump==true&&!isIndoor&&port.Item1=="In"
+                ? "IlpOutdoorAmbientTemperature"
+                : prefix+(air?"Air":"")+port.Item1+"Temperature";
+            var temperature=Role(portRole);
             var kind=SourceKindFor(temperature!=null,IsManualRole(portRole));
-            var isOutdoor=HeatingMode?side=="evap":side=="cond";
-            var sensor=Project?.IsAirHeatPump==true?(isOutdoor?(port.Item1=="In"?"T3":"T4"):(port.Item1=="In"?"T5":"T6")):null;
-            var pointCaption=sensor==null?SourceLabel(port.Item3,portRole):sensor+" · "+port.Item3;
+            var sensor=Project?.IsAirHeatPump==true&&isIndoor?(port.Item1=="In"?"T5":"T6"):null;
+            var pointCaption=sensor==null?SourceLabel(portRole=="IlpOutdoorAmbientTemperature"?"ULKOILMA":port.Item3,portRole):sensor+" · "+port.Item3;
             if(kind!=null){TextLeft(dc,pointCaption,x-57,port.Item2+13,9.5,Muted);SourceTag(dc,kind,x+57,port.Item2+13);}
             else Text(dc,pointCaption,x,port.Item2+13,9.5,Muted);
             Text(dc,temperature==null?"ei mitattu":F(temperature)+" °C",x,port.Item2+27,temperature==null?10:14,temperature==null?Faint:Ink,true);
             Hit(new Rect(x-63,port.Item2,126,35),portRole,port.Item3,"°C");
         }
-        var coilKind=SourceKindFor(coil!=null,IsManualRole(prefix+"CoilTemperature"));
-        if(coilKind!=null){TextLeft(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x-57,topY+178,9.5,Muted);SourceTag(dc,coilKind,x+57,topY+178);}
-        else Text(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x,topY+178,9.5,Muted);
-        Text(dc,coil==null?"ei mitattu":F(coil)+" °C",x,topY+193,coil==null?10:14,coil==null?Faint:Ink,true);
-        Hit(new Rect(x-63,topY+170,126,35),prefix+"CoilTemperature","KENNON LÄMPÖTILA","°C");
+        var ilpIndoorSide=Project?.IsAirHeatPump==true&&(HeatingMode?side=="cond":side=="evap");
+        if(ilpIndoorSide) {
+            var start=V("ilp_t7_indoor_coil_start_c");var end=V("ilp_t8_indoor_coil_end_c");
+            TextLeft(dc,"T7 · KENNON ALKUPÄÄ",x-57,topY+171,8.5,Muted);
+            TextAt(dc,start==null?"ei mitattu":F(start)+" °C",x+57,topY+171,9.5,start==null?Faint:Ink,"end",true);
+            TextLeft(dc,"T8 · KENNON LOPPUPÄÄ",x-57,topY+193,8.5,Muted);
+            TextAt(dc,end==null?"ei mitattu":F(end)+" °C",x+57,topY+193,9.5,end==null?Faint:Ink,"end",true);
+            Hit(new Rect(x-63,topY+165,126,20),"IlpIndoorCoilStartTemperature","T7 · kennon alkupää","°C");
+            Hit(new Rect(x-63,topY+187,126,20),"IlpIndoorCoilEndTemperature","T8 · kennon loppupää","°C");
+        } else {
+            var coilKind=SourceKindFor(coil!=null,IsManualRole(prefix+"CoilTemperature"));
+            if(coilKind!=null){TextLeft(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x-57,topY+178,9.5,Muted);SourceTag(dc,coilKind,x+57,topY+178);}
+            else Text(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x,topY+178,9.5,Muted);
+            Text(dc,coil==null?"ei mitattu":F(coil)+" °C",x,topY+193,coil==null?10:14,coil==null?Faint:Ink,true);
+            Hit(new Rect(x-63,topY+170,126,35),prefix+"CoilTemperature","KENNON LÄMPÖTILA","°C");
+        }
         var flowRole=air?(side=="evap"?"AirVolumeFlow":"CondAirVolumeFlow"):(side=="evap"?"WaterFlow":"CondWaterFlow");
         var storedFlow=air?V(side=="evap"?"evap_airflow_m3h":"cond_airflow_m3h"):Role(side=="evap"?"WaterFlow":"CondWaterFlow");
         var estimate=air||storedFlow!=null?null:FlowEstimate(side);

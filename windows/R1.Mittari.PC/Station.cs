@@ -132,7 +132,7 @@ public sealed class Station : Notify, IDisposable {
     public bool CanSelectHeatingMode=>SelectedProjectConfiguration?.AllowsHeatingMode==true;
     public bool HeatingMode{get=>CanSelectHeatingMode&&heatingMode; private set=>Set(ref heatingMode,CanSelectHeatingMode&&value);}
     private int ilpModeCandidateTicks;
-    private double? previousOutdoorAirDelta;
+    private double? previousIndoorCoilMean;
     private bool ilpDefrosting;
     private string ilpOperatingState="TILAA EI VIELÄ TUNNISTETA";
     public string IlpOperatingState=>ilpOperatingState;
@@ -140,9 +140,9 @@ public sealed class Station : Notify, IDisposable {
         if(!CanSelectHeatingMode)return;
         double? Read(string role)=>inputs.LastOrDefault(i=>i.Fresh&&i.Role==role)?.Channel.Value;
         var insideIn=Read("EvapAirInTemperature");var insideOut=Read("EvapAirOutTemperature");
-        var outsideIn=Read("CondAirInTemperature");var outsideOut=Read("CondAirOutTemperature");
         var insideDelta=insideIn is {} ii&&insideOut is {} io?io-ii:(double?)null;
-        var outsideDelta=outsideIn is {} oi&&outsideOut is {} oo?oo-oi:(double?)null;
+        var coilStart=Read("IlpIndoorCoilStartTemperature");var coilEnd=Read("IlpIndoorCoilEndTemperature");
+        var coilMean=coilStart is {} cs&&coilEnd is {} ce?(cs+ce)/2:(double?)null;
         if(insideDelta is {} d) {
             var candidate=d>=1.5?true:d<=-1.5?false:(bool?)null;
             if(candidate is {} next&&next!=heatingMode) {
@@ -150,8 +150,8 @@ public sealed class Station : Notify, IDisposable {
             } else ilpModeCandidateTicks=0;
         }
         if(!HeatingMode||insideDelta is {} recovered&&recovered>=1.5)ilpDefrosting=false;
-        if(HeatingMode&&insideDelta is {} indoor&&indoor<0.5&&outsideDelta is {} outdoor&&previousOutdoorAirDelta is {} old&&outdoor-old>=2)ilpDefrosting=true;
-        previousOutdoorAirDelta=outsideDelta;
+        if(HeatingMode&&insideDelta is {} indoor&&indoor<0.5&&coilMean is {} currentCoil&&previousIndoorCoilMean is {} oldCoil&&oldCoil-currentCoil>=2)ilpDefrosting=true;
+        previousIndoorCoilMean=coilMean;
         var state=ilpDefrosting?"SULATUS":HeatingMode?"LÄMMITYS":"JÄÄHDYTYS";
         if(ilpOperatingState!=state){ilpOperatingState=state;Changed(nameof(IlpOperatingState));}
     }
@@ -213,17 +213,20 @@ public sealed class Station : Notify, IDisposable {
         var label=MeasurementProfiles.PointLabels.GetValueOrDefault(key,key);
         if(SelectedProjectConfiguration?.IsAirHeatPump!=true)return label;
         var id=key switch {
-            "p_low_barg"=>"P1",
-            "p_high_barg"=>SelectedProjectConfiguration.MeasuresHighPressure?"P2":"P1",
-            "t_suction_c" or "t_discharge_c"=>"T1",
-            "t_expansion_out_c" or "t_liquid_c"=>"T2",
-            "evap_air_in_c"=>HeatingMode?"T3":"T5",
-            "evap_air_out_c"=>HeatingMode?"T4":"T6",
-            "cond_air_in_c"=>HeatingMode?"T5":"T3",
-            "cond_air_out_c"=>HeatingMode?"T6":"T4",
+            "p_low_barg"=>HeatingMode&&SelectedProjectConfiguration.MeasuresHighPressure?"P2 · matalapaine":"P1 · imupaine",
+            "p_high_barg"=>SelectedProjectConfiguration.MeasuresHighPressure?(HeatingMode?"P1 · korkeapaine":"P2 · korkeapaine"):"P1 · korkeapaine",
+            "t_suction_c"=>HeatingMode?"T1 · paksu putki · kuumakaasu":"T1 · paksu putki · imukaasu",
+            "t_expansion_out_c"=>HeatingMode?"T2 · ohut putki · neste":"T2 · ohut putki · paisunnan jälkeen",
+            "t_liquid_c"=>"T3 · nestelinja",
+            "t_discharge_c"=>"T4 · kuumakaasu kompressorilta",
+            "evap_air_in_c" or "cond_air_in_c"=>"T5 · sisäyksikön imu",
+            "evap_air_out_c" or "cond_air_out_c"=>"T6 · sisäyksikön puhallus",
+            "ilp_t7_indoor_coil_start_c"=>"T7 · sisäkennon alkupää",
+            "ilp_t8_indoor_coil_end_c"=>"T8 · sisäkennon loppupää",
+            "ilp_outdoor_ambient_c"=>"Ulkoilma · käsin",
             _=>null
         };
-        return id==null?label:$"{id} · {label}";
+        return id??label;
     }
     /// Tallennusjakso: lukemat tallentuvat vain jakson aikana.
     private bool recordingActive;
@@ -792,8 +795,8 @@ public sealed class Station : Notify, IDisposable {
             var fresh=EspPressureFresh;
             string Value(double? value,string unit)=>value==null?"—":FormatPressure(value,unit,unit=="bar(g)"?2:1);
             string State(double? value)=>!fresh?"Ei yhteyttä":value==null?"Ei lukemaa":"Yhdistetty";
-            var t1=HeatingMode?"Kuumakaasu · paksu putki":"Imukaasu · paksu putki";
-            var t2=HeatingMode?"Neste · ohut putki":"Paisunnan jälkeen · ohut putki";
+            var t1=HeatingMode?"Paksu putki · kuumakaasu":"Paksu putki · imukaasu";
+            var t2=HeatingMode?"Ohut putki · neste":"Ohut putki · paisunnan jälkeen";
             return new[] {
                 new IlpSensorReadout("P1",HeatingMode?"Korkeapaine":"Imupaine",Value(p?.EspLowBarG,"bar(g)"),State(p?.EspLowBarG)),
                 new IlpSensorReadout("P2","Toinen paine / korkeapaine",Value(p?.EspHighBarG,"bar(g)"),State(p?.EspHighBarG)),
@@ -801,10 +804,10 @@ public sealed class Station : Notify, IDisposable {
                 new IlpSensorReadout("T2",t2,Value(p?.EspExpansionOutC,"°C"),State(p?.EspExpansionOutC)),
                 new IlpSensorReadout("T3","Nestelinja",Value(p?.EspLiquidC,"°C"),State(p?.EspLiquidC)),
                 new IlpSensorReadout("T4","Kuumakaasu kompressorilta",Value(p?.EspDischargeC,"°C"),State(p?.EspDischargeC)),
-                new IlpSensorReadout("T5","LoRa 1 · kanava 1",Value(p?.EspEvapInC,"°C"),State(p?.EspEvapInC)),
-                new IlpSensorReadout("T6","LoRa 1 · kanava 2",Value(p?.EspEvapOutC,"°C"),State(p?.EspEvapOutC)),
-                new IlpSensorReadout("T7","LoRa 2 · kanava 1",Value(p?.EspCondInC,"°C"),State(p?.EspCondInC)),
-                new IlpSensorReadout("T8","LoRa 2 · kanava 2",Value(p?.EspCondOutC,"°C"),State(p?.EspCondOutC)),
+                new IlpSensorReadout("T5","Sisäyksikön imuilma",Value(p?.EspEvapInC,"°C"),State(p?.EspEvapInC)),
+                new IlpSensorReadout("T6","Sisäyksikön puhallusilma",Value(p?.EspEvapOutC,"°C"),State(p?.EspEvapOutC)),
+                new IlpSensorReadout("T7","Sisäkenno · alkupää",Value(p?.EspCondInC,"°C"),State(p?.EspCondInC)),
+                new IlpSensorReadout("T8","Sisäkenno · loppupää",Value(p?.EspCondOutC,"°C"),State(p?.EspCondOutC)),
             };
         }
     }
@@ -1235,7 +1238,7 @@ public sealed class Station : Notify, IDisposable {
     private IEnumerable<Input> EspPressureInputs(DateTimeOffset now) {
         if(lastEspPressure is not {} seen || now-seen>TimeSpan.FromSeconds(15) || espPressure==null) return Array.Empty<Input>();
         var pressures=EspPressureRelay.Inputs(TestoPressureAssigned("LowPressure"),TestoPressureAssigned("HighPressure"),MeasuresHighPressure,espPressure.EspLowBarG,espPressure.EspHighBarG);
-        var temps=EspPressureRelay.TemperatureInputs(TestoTemperatureAssigned,SelectedProjectConfiguration?.EvapSide,SelectedProjectConfiguration?.CondSide,espPressure.EspSuctionC,espPressure.EspDischargeC,espPressure.EspExpansionOutC,espPressure.EspLiquidC,espPressure.EspEvapInC,espPressure.EspEvapOutC,espPressure.EspCondInC,espPressure.EspCondOutC);
+        var temps=EspPressureRelay.TemperatureInputs(TestoTemperatureAssigned,SelectedProjectConfiguration?.EvapSide,SelectedProjectConfiguration?.CondSide,espPressure.EspSuctionC,espPressure.EspDischargeC,espPressure.EspExpansionOutC,espPressure.EspLiquidC,espPressure.EspEvapInC,espPressure.EspEvapOutC,espPressure.EspCondInC,espPressure.EspCondOutC,SelectedProjectConfiguration?.IsAirHeatPump==true);
         return pressures.Concat(temps);
     }
     private async Task ListenPower() {
@@ -1779,7 +1782,7 @@ public sealed class Station : Notify, IDisposable {
             if(!HasUser||ChosenMeasurement?.Id!=id)return;
             var configuration=ProjectConfiguration.Parse(rows[0]);
             await LoadProjectCompressor(configuration,token);
-            SelectedProjectConfiguration=configuration;heatingMode=false;ilpDefrosting=false;ilpModeCandidateTicks=0;previousOutdoorAirDelta=null;ilpOperatingState="TILAA EI VIELÄ TUNNISTETA";Changed(nameof(IlpOperatingState));channelDraft=null;baselineDraft=null;ApplyStoredManuals();ApplyMeterDraft(configuration);sampleCadence.Reset();SyncSlotRows();Refresh();
+            SelectedProjectConfiguration=configuration;heatingMode=false;ilpDefrosting=false;ilpModeCandidateTicks=0;previousIndoorCoilMean=null;ilpOperatingState="TILAA EI VIELÄ TUNNISTETA";Changed(nameof(IlpOperatingState));channelDraft=null;baselineDraft=null;ApplyStoredManuals();ApplyMeterDraft(configuration);sampleCadence.Reset();SyncSlotRows();Refresh();
         }catch(Exception e){OpenMeasurementStatus="Projektin asetuksia ei voitu lukea: "+e.Message;Message=OpenMeasurementStatus;Refresh();}
     }
 

@@ -20,6 +20,9 @@ enum class TrendSection(val id: String, val title: String) {
     /** Lauhdutuspuolen lämpötilat. */
     COND("cond", "Lauhdutinpuoli"),
 
+    /** ILP:n ulkoilman lämpötila. */
+    AMBIENT("ambient", "Ulkoilma"),
+
     /** Sähkömittaukset. */
     ELECTRICAL("electrical", "Sähkö"),
 

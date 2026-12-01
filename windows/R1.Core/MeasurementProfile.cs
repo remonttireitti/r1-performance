@@ -103,6 +103,7 @@ public static class MeasurementProfiles {
         ["t_discharge_c"]="kuumakaasu",
         ["t_liquid_c"]="nestelinja",
         ["t_coil_c"]="kenno",
+        ["ilp_outdoor_ambient_c"]="ILP: ulkoilma",
         ["evap_coil_c"]="höyrystimen kenno",
         ["cond_coil_c"]="lauhduttimen kenno",
         ["evap_in_c"]="höyrystimen neste sisään",
@@ -126,6 +127,7 @@ public static class MeasurementProfiles {
     public static readonly Dictionary<string,string> PointUnits=new(){
         ["p_low_barg"]="bar(g)",["p_high_barg"]="bar(g)",
         ["t_suction_c"]="°C",["t_discharge_c"]="°C",["t_liquid_c"]="°C",["t_coil_c"]="°C",
+        ["ilp_outdoor_ambient_c"]="°C",
         ["evap_coil_c"]="°C",["cond_coil_c"]="°C",
         ["evap_in_c"]="°C",["evap_out_c"]="°C",["evap_flow"]="l/min",
         ["cond_in_c"]="°C",["cond_out_c"]="°C",["cond_flow"]="l/min",

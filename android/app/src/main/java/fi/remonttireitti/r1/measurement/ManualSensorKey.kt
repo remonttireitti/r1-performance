@@ -48,6 +48,11 @@ enum class ManualSensorKey(
         { it.tExpansionOutC },
         { s, v -> s.copy(tExpansionOutC = v) },
     ),
+    IlpOutdoorAmbient(
+        "ILP: ulkoilma", "°C",
+        { it.ilpOutdoorAmbientC },
+        { s, v -> s.copy(ilpOutdoorAmbientC = v) },
+    ),
     ;
 
     /** Projektin manual_points-avain, sama kuin webissä ja PC:llä. */
@@ -59,6 +64,7 @@ enum class ManualSensorKey(
             Discharge -> "t_discharge_c"
             Liquid -> "t_liquid_c"
             ExpansionOut -> "t_expansion_out_c"
+            IlpOutdoorAmbient -> "ilp_outdoor_ambient_c"
         }
 
     /**

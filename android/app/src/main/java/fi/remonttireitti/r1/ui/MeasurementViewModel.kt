@@ -2672,6 +2672,7 @@ class MeasurementViewModel(
             plan = current.measurementPlan,
         )
         val project = current.projects.firstOrNull { it.id == current.projectId }
+        val ilpIndoorLayout = project?.equipmentType == "air_to_air_hp"
         val evapSide = R1SideType.fromValue(project?.evapSideType)
         val condSide = R1SideType.fromValue(project?.condSideType)
         // Ilman projektia väliaine oletetaan nesteeksi, kuten muuallakin.
@@ -2695,10 +2696,12 @@ class MeasurementViewModel(
             espEvapOutC = esp?.tEvapOutC.takeIf { evapLiquid },
             espCondInC = esp?.tCondInC.takeIf { condLiquid },
             espCondOutC = esp?.tCondOutC.takeIf { condLiquid },
-            espEvapAirInC = esp?.tEvapInC.takeIf { evapAir },
-            espEvapAirOutC = esp?.tEvapOutC.takeIf { evapAir },
-            espCondAirInC = esp?.tCondInC.takeIf { condAir },
-            espCondAirOutC = esp?.tCondOutC.takeIf { condAir },
+            espEvapAirInC = esp?.tEvapInC.takeIf { ilpIndoorLayout || evapAir },
+            espEvapAirOutC = esp?.tEvapOutC.takeIf { ilpIndoorLayout || evapAir },
+            espCondAirInC = esp?.tCondInC.takeIf { !ilpIndoorLayout && condAir },
+            espCondAirOutC = esp?.tCondOutC.takeIf { !ilpIndoorLayout && condAir },
+            espIlpIndoorCoilStartC = esp?.tCondInC.takeIf { ilpIndoorLayout },
+            espIlpIndoorCoilEndC = esp?.tCondOutC.takeIf { ilpIndoorLayout },
         )
         engine.updateSensors(choice.sensors)
         _state.value = _state.value.copy(
