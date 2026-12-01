@@ -65,6 +65,19 @@ public sealed class CircuitView : FrameworkElement {
     public string[]? ManualRoles {get=>(string[]?)GetValue(ManualRolesProperty);set=>SetValue(ManualRolesProperty,value);}
     private bool IsManualRole(string role)=>ManualRoles?.Contains(role)==true;
     private string SourceLabel(string label,string role)=>label;
+    /// <summary>
+    /// ILP:n toimintatila: jäähdytys, lämmitys tai null.
+    ///
+    /// Sulatus lasketaan lämmitykseksi, koska kylmäainekierto on silloin
+    /// lämmityksen kiertoa. Tilaa ei ole vielä tunnistettu, kun arvo on null,
+    /// joten johdettua arvoa ei näytetä.
+    /// </summary>
+    private string? IlpMode=>OperatingState switch {
+        "JÄÄHDYTYS"=>IlpOperatingMode.Cooling,
+        "LÄMMITYS"=>IlpOperatingMode.Heating,
+        "SULATUS"=>IlpOperatingMode.Heating,
+        _=>null
+    };
     /// <summary>Kaavion arvoruudun käsinarvon muokkauspyyntö (rooli, otsikko, yksikkö).</summary>
     public event Action<string,string,string,string?>? ManualPointEdit;
     private readonly List<(Rect Box,string Role,string Caption,string Unit,string? Note)> manualHits=new();
@@ -385,10 +398,17 @@ public sealed class CircuitView : FrameworkElement {
     /// kaavio on mittakaavassa sama kuin webissä.
     /// </summary>
     private void Instrument(DrawingContext dc,SchematicInstrument instrument,SchematicTexts.TextPlan plan) {
-        var value=Project?.IsAirHeatPump==true&&instrument.MetricKey=="t_liquid_c"
-            ? Role(HeatingMode?"EvapCoilTemperature":"CondCoilTemperature")
-            : Project?.IsAirHeatPump==true&&instrument.MetricKey=="t_discharge_c"
-                ? Role(HeatingMode?"EvapAirOutTemperature":"CondAirOutTemperature")
+        var ilp=Project?.IsAirHeatPump==true;
+        // ILP:n kylmäaineputkella ovat vain T1 (paksu putki) ja T2 (ohut putki).
+        // T3 on ulkoyksikön kenno ja T4 ulkoyksikön puhallus, ja ne näytetään
+        // ulkoyksikön paneelissa.
+        if(ilp&&instrument.MetricKey is "t_liquid_c" or "t_discharge_c")return;
+        // Putkilaatikot näyttävät laitteen omaat kanavavalukemat, koska
+        // kylmäaineen rooli vaihtuu käyttötilan mukaan.
+        var value=ilp&&instrument.MetricKey=="t_suction_c"
+            ? Role("SuctionTemperature")
+            : ilp&&instrument.MetricKey=="t_expansion_out_c"
+                ? Role("ExpansionOutTemperature")
                 : V(instrument.MetricKey);
         if(instrument.Kind=="pressure") {
             // Painemittarit piirtyvät omana vyöhykkeenään kaavion yläosassa.
@@ -410,11 +430,11 @@ public sealed class CircuitView : FrameworkElement {
         // pitkä nimi ei peitä laatikoa eikä naapurin otsikkoa.
         var manualKeys=ManualKeys();
         var caption=SchematicTexts.CaptionFor(instrument.MetricKey);
-        if(Project?.IsAirHeatPump==true)caption=instrument.MetricKey switch {
-            "t_suction_c"=>HeatingMode?"T1 · KUUMAKAASU · PAKSU PUTKI":"T1 · IMUKAASU · PAKSU PUTKI",
-            "t_discharge_c"=>HeatingMode?"T4 · ULKOKENNON PUHALLUS":"T4 · LAUHDUTINKENNON PUHALLUS",
-            "t_expansion_out_c"=>HeatingMode?"T2 · LAUHDUTTIMELTA PALUU · OHUT PUTKI":"T2 · PAISUNNAN JÄLKEEN · OHUT PUTKI",
-            "t_liquid_c"=>HeatingMode?"T3 · HÖYRYSTINKENNO · ULKO":"T3 · LAUHDUTINKENNO · ULKO",
+        if(ilp)caption=instrument.MetricKey switch {
+            // Putken väri kertoo jo roolin ja käyttötila näkyy kaavion tunnuksessa,
+            // joten otsikot pidetään lyhyinä ja ne mahtuvat laatikkoon.
+            "t_suction_c"=>"T1 · PAKSU PUTKI",
+            "t_expansion_out_c"=>"T2 · OHUT PUTKI",
             _=>caption
         };
         var boxWidth=SchematicTexts.BoxWidth(instrument.MetricKey,manualKeys);
@@ -443,13 +463,16 @@ public sealed class CircuitView : FrameworkElement {
         // mittarin läpi eikä pääty tyhjään renkaaseen.
         dc.DrawEllipse(tone,new Pen(Ink,1.1),new(instrument.X,below?instrument.Y+8:instrument.Y-8),3.4,3.4);
         var boxW=value!=null?SchematicTexts.BoxWManual:boxWidth;
-        dc.DrawRectangle(Surface,new Pen(tone,1),new(instrument.X-boxW/2,tagY,boxW,SchematicTexts.BoxH));
         var kind=SourceKindFor(value!=null,manualKeys.Contains(instrument.MetricKey));
-        if(kind!=null){TextLeft(dc,caption,instrument.X-boxW/2+6,tagY+7,SchematicTexts.BoxCaptionSize,Muted);SourceTag(dc,kind,instrument.X+boxW/2-5,tagY+7);}
-        else Text(dc,caption,instrument.X,tagY+7,SchematicTexts.BoxCaptionSize,Muted);
-        Text(dc,value==null?"ei mitattu":F(value,1)+" °C",instrument.X,tagY+18,value==null?10:12,value==null?Faint:Ink,true);
+        // Lähdemerkintä on omalla rivillään, joten laatikko on kolme riviä
+        // korkea: otsikko, arvo ja lähdemerkintä eivät peitä toisiaan.
+        var boxH=kind!=null?SchematicTexts.BoxHKind:SchematicTexts.BoxH;
+        dc.DrawRectangle(Surface,new Pen(tone,1),new(instrument.X-boxW/2,tagY,boxW,boxH));
+        Text(dc,caption,instrument.X,tagY+(kind!=null?9:7),SchematicTexts.BoxCaptionSize,Muted);
+        Text(dc,value==null?"ei mitattu":F(value,1)+" °C",instrument.X,tagY+(kind!=null?21:18),value==null?10:12,value==null?Faint:Ink,true);
+        if(kind!=null)SourceTag(dc,kind,instrument.X,tagY+32,"middle");
         var probeRole=Measurement.RoleForField(instrument.MetricKey);
-        if(probeRole!=null)Hit(new Rect(instrument.X-boxW/2,tagY,boxW,SchematicTexts.BoxH),probeRole,caption,"°C");
+        if(probeRole!=null)Hit(new Rect(instrument.X-boxW/2,tagY,boxW,boxH),probeRole,caption,"°C");
         // Käyttäjän antama paikan nimi mittarin vieressä, kuten webissä. Jos
         // paikalle on jo jokin muu teksti, nimi siirtyy omaan riviinsä.
         // Kuumakaasun kohdalla nimeä käytetään kompressorin omaa nimeä, joten
@@ -511,23 +534,26 @@ public sealed class CircuitView : FrameworkElement {
             : medium switch {"water"=>"VESI","glycol"=>"GLYKOLI","brine"=>"KERUULIUOS","air"=>"ILMA","direct"=>"ILMA",_=>medium.ToUpper()};
         var x=side=="evap"?symbol.X-88:symbol.X+SchematicLayoutEngine.SymbolSize("condenser").W+82;
         var topY=symbol.Y;
+        var ilp=Project?.IsAirHeatPump==true;
+        var isIndoor=HeatingMode?side=="cond":side=="evap";
         Text(dc,label,x,topY+7,10,Muted,false,true);
-        foreach(var port in new[]{("In",topY+32,Project?.IsAirHeatPump==true?"IMU":"SISÄÄN"),("Out",topY+88,Project?.IsAirHeatPump==true?"PUHALLUS":"ULOS")}) {
-            dc.DrawRectangle(Surface,new Pen(Line,.8),new(x-63,port.Item2,126,35));
-            var isIndoor=HeatingMode?side=="cond":side=="evap";
-            // T5/T6 remain at the indoor unit. The active air-side key swaps
-            // with heating/cooling; outdoor ambient is a separate manual point.
-            var portRole=Project?.IsAirHeatPump==true&&!isIndoor&&port.Item1=="In"
-                ? "IlpOutdoorAmbientTemperature"
+        foreach(var port in new[]{("In",topY+32,ilp?"IMU":"SISÄÄN"),("Out",topY+88,ilp?"PUHALLUS":"ULOS")}) {
+            // Lähdemerkintä on omalla rivillään, joten laatikko on kolme riviä
+            // korkea: otsikko, arvo ja lähdemerkintä eivät peitä toisiaan.
+            dc.DrawRectangle(Surface,new Pen(Line,.8),new(x-63,port.Item2,126,40));
+            // ILP: ulkoyksikön paneelissa ovat T4 (puhallus) ja T3 (kenno),
+            // sisäyksikössä T5 (imu) ja T6 (puhallus).
+            var portRole=ilp&&!isIndoor
+                ? port.Item1=="In"?"IlpOutdoorAmbientTemperature":"DischargeTemperature"
                 : prefix+(air?"Air":"")+port.Item1+"Temperature";
             var temperature=Role(portRole);
             var kind=SourceKindFor(temperature!=null,IsManualRole(portRole));
-            var sensor=Project?.IsAirHeatPump==true&&isIndoor?(port.Item1=="In"?"T5":"T6"):null;
+            var sensor=ilp?(isIndoor?(port.Item1=="In"?"T5":"T6"):(port.Item1=="Out"?"T4":null)):null;
             var pointCaption=sensor==null?SourceLabel(portRole=="IlpOutdoorAmbientTemperature"?"ULKOILMA":port.Item3,portRole):sensor+" · "+port.Item3;
-            if(kind!=null){TextLeft(dc,pointCaption,x-57,port.Item2+13,9.5,Muted);SourceTag(dc,kind,x+57,port.Item2+13);}
-            else Text(dc,pointCaption,x,port.Item2+13,9.5,Muted);
-            Text(dc,temperature==null?"ei mitattu":F(temperature)+" °C",x,port.Item2+27,temperature==null?10:14,temperature==null?Faint:Ink,true);
-            Hit(new Rect(x-63,port.Item2,126,35),portRole,port.Item3,"°C");
+            Text(dc,pointCaption,x,port.Item2+11,9.5,Muted);
+            Text(dc,temperature==null?"ei mitattu":F(temperature)+" °C",x,port.Item2+25,temperature==null?10:14,temperature==null?Faint:Ink,true);
+            if(kind!=null)SourceTag(dc,kind,x+57,port.Item2+35);
+            Hit(new Rect(x-63,port.Item2,126,40),portRole,port.Item3,"°C");
         }
         // Ilman kosteus kuuluu samaan paneeliin kuin lämpötila: tuloilman
         // kosteus tulo- ja lähtölämpötilan välissä, lähtöilman kosteus
@@ -539,23 +565,29 @@ public sealed class CircuitView : FrameworkElement {
             var inValue=V(inKey);
             var outValue=V(outKey);
             var visible=IlpOperatingMode.AirHumidityVisible(side,ilpMode,inValue,outValue);
-            if(visible.Inlet)HumidityRow(dc,x,topY+78,inKey,inValue,IlpOperatingMode.HumiditySensorId(side,true));
-            if(visible.Outlet)HumidityRow(dc,x,topY+134,outKey,outValue,IlpOperatingMode.HumiditySensorId(side,false));
+            if(visible.Inlet)HumidityRow(dc,x,topY+80,inKey,inValue,IlpOperatingMode.HumiditySensorId(side,true));
+            if(visible.Outlet)HumidityRow(dc,x,topY+136,outKey,outValue,IlpOperatingMode.HumiditySensorId(side,false));
         }
-        var ilpIndoorSide=Project?.IsAirHeatPump==true&&(HeatingMode?side=="cond":side=="evap");
-        if(ilpIndoorSide) {
-            var start=V("ilp_t7_indoor_coil_start_c");var end=V("ilp_t8_indoor_coil_end_c");
-            TextLeft(dc,"T7 · KENNON ALKUPÄÄ",x-57,topY+171,8.5,Muted);
-            TextAt(dc,start==null?"ei mitattu":F(start)+" °C",x+57,topY+171,9.5,start==null?Faint:Ink,"end",true);
-            TextLeft(dc,"T8 · KENNON LOPPUPÄÄ",x-57,topY+193,8.5,Muted);
-            TextAt(dc,end==null?"ei mitattu":F(end)+" °C",x+57,topY+193,9.5,end==null?Faint:Ink,"end",true);
-            Hit(new Rect(x-63,topY+165,126,20),"IlpIndoorCoilStartTemperature","T7 · kennon alkupää","°C");
-            Hit(new Rect(x-63,topY+187,126,20),"IlpIndoorCoilEndTemperature","T8 · kennon loppupää","°C");
+        if(ilp&&isIndoor) {
+            // Sisäkennolla ei ole luotettavaa lämpötila-anturia, joten kennon
+            // lämpötila johdetaan puhallusilmasta ja merkitään arvioksi.
+            var derived=IlpOperatingMode.IndoorCoilTemperature(IlpMode,Role(prefix+"AirOutTemperature"));
+            Text(dc,"KENNON LÄMPÖTILA",x,topY+178,9.5,Muted);
+            Text(dc,derived==null?"ei mitattu":F(derived)+" °C",x,topY+193,derived==null?10:14,derived==null?Faint:Ink,true);
+            if(derived!=null)SourceTag(dc,SourceKind.Estimated,x+57,topY+193);
+        } else if(ilp) {
+            // Ulkoyksikön kenno on T3, joka on kylmäaineen lämpötilakanava.
+            var outdoorCoil=Role("LiquidTemperature");
+            var outdoorKind=SourceKindFor(outdoorCoil!=null,IsManualRole("LiquidTemperature"));
+            Text(dc,"T3 · KENNO",x,topY+178,9.5,Muted);
+            Text(dc,outdoorCoil==null?"ei mitattu":F(outdoorCoil)+" °C",x,topY+193,outdoorCoil==null?10:14,outdoorCoil==null?Faint:Ink,true);
+            if(outdoorKind!=null)SourceTag(dc,outdoorKind,x+57,topY+193);
+            Hit(new Rect(x-63,topY+170,126,35),"LiquidTemperature","T3 · KENNO","°C");
         } else {
             var coilKind=SourceKindFor(coil!=null,IsManualRole(prefix+"CoilTemperature"));
-            if(coilKind!=null){TextLeft(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x-57,topY+178,9.5,Muted);SourceTag(dc,coilKind,x+57,topY+178);}
-            else Text(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x,topY+178,9.5,Muted);
+            Text(dc,SourceLabel("KENNON LÄMPÖTILA",prefix+"CoilTemperature"),x,topY+178,9.5,Muted);
             Text(dc,coil==null?"ei mitattu":F(coil)+" °C",x,topY+193,coil==null?10:14,coil==null?Faint:Ink,true);
+            if(coilKind!=null)SourceTag(dc,coilKind,x+57,topY+193);
             Hit(new Rect(x-63,topY+170,126,35),prefix+"CoilTemperature","KENNON LÄMPÖTILA","°C");
         }
         // Ilmamäärän ja virtaaman käsinsyönnissä käytetään samoja
@@ -567,7 +599,7 @@ public sealed class CircuitView : FrameworkElement {
         var estimate=air||storedFlow!=null?null:FlowEstimate(side);
         var flow=storedFlow??estimate?.LitresPerMinute;
         var flowKind=air?SourceKindFor(flow!=null,IsManualRole(flowRole)):SourceKindFor(flow!=null,IsManualRole(flowRole),estimate!=null,flow:true);
-        if(flowKind!=null){TextLeft(dc,SourceLabel(air?"ILMAMÄÄRÄ":"VIRTAAMA",flowRole),x-57,topY+224,8.5,Muted);SourceTag(dc,flowKind,x+57,topY+224);}
+        if(flowKind!=null){Text(dc,SourceLabel(air?"ILMAMÄÄRÄ":"VIRTAAMA",flowRole),x,topY+224,8.5,Muted,false,true);SourceTag(dc,flowKind,x+57,topY+248);}
         else Text(dc,SourceLabel(air?"ILMAMÄÄRÄ":"VIRTAAMA",flowRole),x,topY+224,8.5,Muted,false,true);
         var flowText=flow==null?(air? "ei mitattu":"ei arviota"):estimate!=null?F(estimate.LitresPerSecond,2)+" l/s ("+F(flow,1)+" l/min)":F(flow,air?0:1)+" "+(air?"m³/h":"l/min");
         Text(dc,flowText,x,topY+238,flow==null?9:estimate!=null?11:12,flow==null?Faint:Ink,true);

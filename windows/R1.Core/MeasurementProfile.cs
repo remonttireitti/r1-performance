@@ -72,7 +72,7 @@ public static class MeasurementProfiles {
     public static readonly MeasurementProfile SplitCooling=new(
         "split_cooling",
         "Ilma-ilmalämpöpumppu (jäähdytys)",
-        "Yksi paine: imupaine. Kylmäaineen meno- ja paluulämpötila sekä sisä- ja ulkoyksikön imu- ja puhalluslämpötilat.",
+        "Yksi paine: imupaine. Kylmäaineen putkien lämpötilat, sisäyksikön imu- ja puhallusilma sekä ulkoyksikön kenno ja puhallus. Ulkoilma syötetään tarvittaessa erikseen.",
         false,
         new[]{
             "LowPressure","SuctionTemperature","DischargeTemperature","LiquidTemperature",
@@ -87,7 +87,7 @@ public static class MeasurementProfiles {
     public static readonly MeasurementProfile SplitHeating=new(
         "split_heating",
         "Ilma-ilmalämpöpumppu (lämmitys)",
-        "Yksi paine: korkeapaine. Kylmäaineen meno- ja paluulämpötila sekä sisä- ja ulkoyksikön imu- ja puhalluslämpötilat.",
+        "Yksi paine: korkeapaine. Kylmäaineen putkien lämpötilat, sisäyksikön imu- ja puhallusilma sekä ulkoyksikön kenno ja puhallus. Ulkoilma syötetään tarvittaessa erikseen.",
         true,
         new[]{"HighPressure","DischargeTemperature","LiquidTemperature","EvapAirInTemperature","EvapAirOutTemperature","CondAirInTemperature","CondAirOutTemperature","CondAirVolumeFlow","ElectricalPower"},
         new[]{"p_high_barg","t_discharge_c","t_liquid_c","evap_air_in_c","evap_air_out_c","cond_air_in_c","cond_air_out_c","cond_airflow_m3h","electrical_power_w"});

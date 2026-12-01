@@ -206,7 +206,7 @@ public static class EspPressureRelay {
     /// puolen mukaan. Suora kylmäaine jättää väliainepisteet pois.
     /// Ilman projektia käytetään nestepisteitä.
     /// </summary>
-    public static List<Input> TemperatureInputs(Func<string,bool> testoAssigned,string? evapSide,string? condSide,double? suctionC,double? dischargeC,double? expansionC,double? liquidC,double? evapInC,double? evapOutC,double? condInC,double? condOutC,bool ilpIndoorLayout=false,bool ilpHeating=false) {
+    public static List<Input> TemperatureInputs(Func<string,bool> testoAssigned,string? evapSide,string? condSide,double? suctionC,double? dischargeC,double? expansionC,double? liquidC,double? evapInC,double? evapOutC,double? condInC,double? condOutC,bool ilpIndoorLayout=false) {
         var list=new List<Input>();
         void Add(string? role,double? value) {
             if(role==null||testoAssigned(role)||value is not {} temp||!double.IsFinite(temp))return;
@@ -217,14 +217,13 @@ public static class EspPressureRelay {
         Add("ExpansionOutTemperature",expansionC);
         Add("LiquidTemperature",liquidC);
         if(ilpIndoorLayout) {
-            // ILP: T5/T6 stay at the indoor unit in both modes; only its
-            // refrigerant role changes (evaporator while cooling, condenser
-            // while heating). T7/T8 remain the indoor-coil endpoints.
-            var indoorPrefix=ilpHeating?"Cond":"Evap";
-            Add(indoorPrefix+"AirInTemperature",evapInC);
-            Add(indoorPrefix+"AirOutTemperature",evapOutC);
-            Add("IlpIndoorCoilStartTemperature",condInC);
-            Add("IlpIndoorCoilEndTemperature",condOutC);
+            // ILP: T5 ja T6 ovat aina sisäyksikön ilma, ja ne raportoidaan
+            // höyrystimen avaimissa kuten muualla. Kumpikin puoli vaihtuu
+            // käyttötilan mukaan, joten roolinvaihto tehdään mittausasemalla.
+            // Sisäkennolla ei ole omaa lämpötila-anturia: kennon lämpötila
+            // johdetaan puhallusilmasta.
+            Add("EvapAirInTemperature",evapInC);
+            Add("EvapAirOutTemperature",evapOutC);
         } else {
             Add(MediumRole("Evap",evapSide,true),evapInC);
             Add(MediumRole("Evap",evapSide,false),evapOutC);
