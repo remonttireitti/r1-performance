@@ -560,27 +560,35 @@ class SupabaseClient(
     suspend fun listProjects(accessToken: String): Result<List<R1Project>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val response = request(
+                val filter = "&status=eq.active&order=updated_at.desc"
+                // Sarake voi puuttua vanhasta tietokannasta. Silloin haetaan
+                // ilman sitä, jotta projektit näkyvät silti.
+                var response = request(
                     method = "GET",
-                    path = "/rest/v1/r1_projects" + projectSelect(includeTest = true) +
-                        "&status=eq.active&order=updated_at.desc",
+                    path = "/rest/v1/r1_projects" + projectSelect(includeTest = true) + filter,
                     headers = authHeaders(accessToken),
                 )
-                val usable = if (response.code in 200..299) response else if (missingColumn(response.body)) {
-                    request(
+                if (response.code !in 200..299 && missingColumn(response.body)) {
+                    response = request(
                         method = "GET",
-                        path = "/rest/v1/r1_projects" + projectSelect(includeTest = false) +
-                            "&status=eq.active&order=updated_at.desc",
+                        path = "/rest/v1/r1_projects" + projectSelect(includeTest = false) + filter,
                         headers = authHeaders(accessToken),
                     )
-                } else response
+                }
+                if (response.code !in 200..299 && missingColumn(response.body)) {
+                    response = request(
+                        method = "GET",
+                        path = "/rest/v1/r1_projects" + projectSelect(includeTest = false, optional = false) + filter,
+                        headers = authHeaders(accessToken),
+                    )
+                }
 
-                if (usable.code !in 200..299) {
-                    throw SupabaseException("Projektien haku epäonnistui", usable.code)
+                if (response.code !in 200..299) {
+                    throw SupabaseException("Projektien haku epäonnistui", response.code)
                 }
                 supabaseJson.decodeFromString(
                     ListSerializer(R1Project.serializer()),
-                    usable.body,
+                    response.body,
                 )
             }
         }
@@ -864,14 +872,20 @@ class SupabaseClient(
     }
 
     /** Lähettää ingest-pyynnön bc-smartapin reunatoimintoon. */
-    private fun projectSelect(includeTest: Boolean): String {
+    private fun projectSelect(includeTest: Boolean, optional: Boolean = true): String {
         val base = "?select=id,company_id,customer_id,device_id,name,site_label,equipment_type," +
             "refrigerant,evap_side_type,cond_side_type,electrical_enabled,electrical_meter," +
             "electrical_meter_host,supply_phase,compressor_model_id,high_pressure_measured," +
             "measurement_setup,status,updated_at"
-        return if (includeTest) {
-            base + ",project_kind,test_baseline,test_sensor_labels,test_pressure_channels"
-        } else base
+        // ILP:n toimintila ja sähkömittarin mittauskanava ovat uusia sarakkeita:
+        // vanha tietokanta ei välttämättä sisällä niitä.
+        val optionalColumns = if (optional) ",operating_mode,electrical_meter_channel" else ""
+        val testColumns = if (includeTest) {
+            ",project_kind,test_baseline,test_sensor_labels,test_pressure_channels"
+        } else {
+            ""
+        }
+        return base + optionalColumns + testColumns
     }
 
     private fun missingColumn(body: String): Boolean =

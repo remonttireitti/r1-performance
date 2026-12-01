@@ -38,7 +38,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.measurement.ElectricalSource
+import fi.remonttireitti.r1.measurement.IlpOperatingMode
 import fi.remonttireitti.r1.measurement.ManualSensorKey
+import fi.remonttireitti.r1.measurement.mergeMissing
 import fi.remonttireitti.r1.measurement.MeasurementPositions
 import fi.remonttireitti.r1.measurement.MeasurementSlot
 import fi.remonttireitti.r1.measurement.ProbeRole
@@ -46,6 +48,7 @@ import fi.remonttireitti.r1.measurement.ProjectRequirements
 import fi.remonttireitti.r1.measurement.SensorSnapshot
 import fi.remonttireitti.r1.measurement.clampCheck
 import fi.remonttireitti.r1.measurement.slotValue
+import fi.remonttireitti.r1.data.R1SideType
 import fi.remonttireitti.r1.data.measuresHighPressure
 import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.ui.theme.R1Colors
@@ -144,6 +147,41 @@ fun LivePage(
         else -> liveRoleValue(role, sensors, state.effectivePowerKw)
     }
 
+    // Ilmapuolen ilmamäärä ja kosteus näytetään erillisinä pisteinä: ne ovat
+    // lämpötehon laskennan lähteitä, eivät pakollisia antureita. Säännöt ovat
+    // samat kuin verkkokäyttöliittymän piirikaaviossa. ILP:n näkymä näyttää
+    // fyysiset mittauspisteet, joten käsinarvot ja projektin arvot täydentävät
+    // anturiarvoja mutta eivät käännä rooleja.
+    val evapAirSide = project?.evapSideType == R1SideType.Air.value
+    val condAirSide = project?.condSideType == R1SideType.Air.value
+    val sideSensors = if (isIlp) {
+        state.sensors.mergeMissing(state.manualSensors).mergeMissing(state.projectSensors)
+    } else {
+        state.effectiveSensors
+    }
+    val extraRoles = IlpOperatingMode.airflowRoles(
+        ilp = isIlp,
+        heating = state.heatingMode,
+        evapAir = evapAirSide,
+        condAir = condAirSide,
+    ) + IlpOperatingMode.humidityRoles(
+        ilp = isIlp,
+        heating = state.heatingMode,
+        evapInPct = sideSensors.evapAirInHumidityPct,
+        evapOutPct = sideSensors.evapAirOutHumidityPct,
+        condInPct = sideSensors.condAirInHumidityPct,
+        condOutPct = sideSensors.condAirOutHumidityPct,
+    )
+    val extraPoints = extraRoles.map { role ->
+        LivePoint(
+            role = role,
+            label = role.label,
+            value = liveRoleValue(role, sideSensors, state.effectivePowerKw),
+            unit = unitFor(role),
+            channel = channelLabel(state, role),
+        )
+    }
+
     // Mittauskokoonpano on kokonaisuuden totuus: kun verkkokäyttöliittymä on
     // määritellyt paikat, ne näytetään sellaisinaan käyttäjän nimineen.
     // ILP:llä verkkoprojektin yleiset mittauspaikat (esim. Nestelinja,
@@ -151,7 +189,7 @@ fun LivePage(
     // Käytä siksi ILP:n roolilistaa myös silloin, kun projektilla on plan.
     val plan = state.measurementPlan.takeUnless { project?.equipmentType == "air_to_air_hp" }
     val measured = if (plan != null) {
-        plan.slots.map { slot ->
+        val planPoints = plan.slots.map { slot ->
             val role = MeasurementPositions.role(slot.position)
             LivePoint(
                 role = role,
@@ -164,15 +202,21 @@ fun LivePage(
                 unit = MeasurementPositions.unit(slot.position),
                 channel = sourceChannel(state, role).ifBlank { channelLabelForSlot(state, slot) },
             )
-        } + if (project?.equipmentType == "air_to_air_hp") listOf(
-            LivePoint(
-                role = ProbeRole.IlpOutdoorAmbientTemperature,
-                label = "Ulkoilma · käsin",
-                value = liveRoleValue(ProbeRole.IlpOutdoorAmbientTemperature, sensors, state.effectivePowerKw),
-                unit = "°C",
-                channel = "käsin",
-            ),
-        ) else emptyList()
+        }
+        val outdoorAmbient = if (project?.equipmentType == "air_to_air_hp") {
+            listOf(
+                LivePoint(
+                    role = ProbeRole.IlpOutdoorAmbientTemperature,
+                    label = "Ulkoilma · käsin",
+                    value = liveRoleValue(ProbeRole.IlpOutdoorAmbientTemperature, sensors, state.effectivePowerKw),
+                    unit = "°C",
+                    channel = "käsin",
+                ),
+            )
+        } else {
+            emptyList()
+        }
+        planPoints + outdoorAmbient + extraPoints
     } else {
         roles.map { role ->
             LivePoint(
@@ -182,7 +226,7 @@ fun LivePage(
                 unit = unitFor(role),
                 channel = sourceChannel(state, role).ifBlank { channelLabel(state, role) },
             )
-        }
+        } + extraPoints
     }
     // Sähköteho näytetään aina, kun projekti käyttää sähköä. Kokoonpanon
     // paikoissa ei ole sähkömittaria, mutta Shellyn tai ESP32:n teho on
@@ -763,6 +807,10 @@ private fun manualKeyFor(role: ProbeRole?): ManualSensorKey? = when (role) {
     ProbeRole.LiquidTemperature -> ManualSensorKey.Liquid
     ProbeRole.ExpansionOutTemperature -> ManualSensorKey.ExpansionOut
     ProbeRole.IlpOutdoorAmbientTemperature -> ManualSensorKey.IlpOutdoorAmbient
+    ProbeRole.AirVolumeFlow -> ManualSensorKey.EvapAirFlow
+    ProbeRole.CondAirVolumeFlow -> ManualSensorKey.CondAirFlow
+    ProbeRole.WaterFlow -> ManualSensorKey.EvapWaterFlow
+    ProbeRole.CondWaterFlow -> ManualSensorKey.CondWaterFlow
     else -> null
 }
 

@@ -44,6 +44,8 @@ object R1PayloadMapper {
         electrical: fi.remonttireitti.r1.measurement.ThreePhaseElectrical? = null,
         electricalSource: fi.remonttireitti.r1.measurement.ElectricalSource =
             fi.remonttireitti.r1.measurement.ElectricalSource.Esp32,
+        electricalChannel: Int =
+            fi.remonttireitti.r1.measurement.ThreePhaseElectrical.DEFAULT_SINGLE_PHASE_CHANNEL,
     ): Map<String, Double?> = buildMap {
         put("p_low_barg", sensors.pLowBarG)
         put("p_high_barg", sensors.pHighBarG)
@@ -97,6 +99,15 @@ object R1PayloadMapper {
         put("electrical_current_a", sensors.electricalCurrentA)
         put("electrical_voltage_v", sensors.electricalVoltageV)
         put("electrical_power_factor", sensors.electricalPowerFactor)
+        // 1-vaihetilanteessa käytetään vaihekohtaista mittaria vain valitulta
+        // kanavalta: silloin teho, virta, jännite ja tehokerroin ovat samasta
+        // vaiheesta. 3-vaihetilanteessa vaiheet summataan eikä kanava vaikuta.
+        if (electrical != null && electricalSource.measuresPhases && !supplyPhaseUsesThreeMeters) {
+            put("electrical_current_a", electrical.channelCurrentA(electricalChannel))
+            put("electrical_voltage_v", electrical.channelVoltageV(electricalChannel))
+            put("electrical_power_factor", electrical.channelPowerFactor(electricalChannel))
+            put("_status_electrical_channel", electricalChannel.toDouble())
+        }
         // Sähkön lähde: 1 = ESP32, 2 = Testo, 3 = käsinsyötetty, 4 = Shelly.
         put("_status_electrical_source", electricalSourceCode(electricalPowerKw, electricalSource))
         // Vaihekohtaiset sähkölukemat. ESP32 ja Shelly mittaavat kaikki kolme

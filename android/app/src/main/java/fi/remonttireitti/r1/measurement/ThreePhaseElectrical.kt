@@ -36,9 +36,51 @@ data class ThreePhaseElectrical(
     /**
      * Kompressorin sähköteho valitun syötön mukaan.
      *
-     * 1-vaihetilassa käytetään vaiheen 1 pätötehoa, 3-vaihetilassa
+     * 1-vaihetilassa käytetään valitun mittauskanavan pätötehoa, 3-vaihetilassa
      * firmwaren summaamaa kokonaistehoa.
+     *
+     * @param threePhase onko kyseessä 3-vaihesyöttö
+     * @param channel 1-vaihetilanteessa käytettävä kanava (1 = L1, 2 = L2, 3 = L3)
+     * @return teho (kW)
      */
-    fun effectivePowerKw(threePhase: Boolean): Double =
-        if (threePhase) totalPowerKw else powerL1Kw
+    fun effectivePowerKw(threePhase: Boolean, channel: Int = 1): Double =
+        if (threePhase) totalPowerKw else channelPowerKw(channel)
+
+    /** Valitun kanavan pätöteho (kW). */
+    fun channelPowerKw(channel: Int): Double = when (channel) {
+        2 -> powerL2Kw
+        3 -> powerL3Kw
+        else -> powerL1Kw
+    }
+
+    /** Valitun kanavan jännite (V). */
+    fun channelVoltageV(channel: Int): Double = when (channel) {
+        2 -> voltageL2
+        3 -> voltageL3
+        else -> voltageL1
+    }
+
+    /** Valitun kanavan virta (A). */
+    fun channelCurrentA(channel: Int): Double = when (channel) {
+        2 -> currentL2
+        3 -> currentL3
+        else -> currentL1
+    }
+
+    /** Valitun kanavan tehokerroin (cos φ). */
+    fun channelPowerFactor(channel: Int): Double = when (channel) {
+        2 -> powerFactorL2
+        3 -> powerFactorL3
+        else -> powerFactorL1
+    }
+
+    companion object {
+        /**
+         * 1-vaihetilanteen oletuskanava.
+         *
+         * Shelly Pro 3EM mittaa vaiheet erikseen, mutta kompressori on
+         * yleensä kytketty vaiheeseen C/L3, joten oletuksena luetaan kanava 3.
+         */
+        const val DEFAULT_SINGLE_PHASE_CHANNEL = 3
+    }
 }
