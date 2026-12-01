@@ -53,12 +53,12 @@ object ProjectRequirements {
             return buildList {
                 add(Requirement(ProbeRole.LowPressure, "P1 · imupaine / lämmityksessä korkeapaine"))
                 if (project.measuresHighPressure()) add(Requirement(ProbeRole.HighPressure, "P2 · toinen paine"))
-                add(Requirement(ProbeRole.ExpansionOutTemperature, "T1 · kylmäaineputki ohut"))
-                add(Requirement(ProbeRole.SuctionTemperature, "T2 · kylmäaineputki paksu"))
-                add(Requirement(ProbeRole.EvapAirInTemperature, "Sisäyksikkö · imu"))
-                add(Requirement(ProbeRole.EvapAirOutTemperature, "Sisäyksikkö · puhallus"))
-                add(Requirement(ProbeRole.CondAirInTemperature, "Ulkoyksikkö · imu"))
-                add(Requirement(ProbeRole.CondAirOutTemperature, "Ulkoyksikkö · puhallus"))
+                add(Requirement(ProbeRole.SuctionTemperature, "T1 · paksu kylmäaineputki"))
+                add(Requirement(ProbeRole.ExpansionOutTemperature, "T2 · ohut kylmäaineputki"))
+                add(Requirement(ProbeRole.CondAirInTemperature, "T3 · ulkoyksikön imu"))
+                add(Requirement(ProbeRole.CondAirOutTemperature, "T4 · ulkoyksikön puhallus"))
+                add(Requirement(ProbeRole.EvapAirInTemperature, "T5 · sisäyksikön imu"))
+                add(Requirement(ProbeRole.EvapAirOutTemperature, "T6 · sisäyksikön puhallus"))
                 add(Requirement(ProbeRole.ElectricalPower, "Sähkömittari"))
             }
         }

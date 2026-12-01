@@ -200,13 +200,29 @@ public sealed class Station : Notify, IDisposable {
                     if(role!=null)value=ActiveManualInputs.FirstOrDefault(m=>m.Role.Id==role)?.Value;
                 }
                 rows.Add(new ProfilePointStatus(
-                    MeasurementProfiles.PointLabels.GetValueOrDefault(key,key),
+                    ProfilePointLabel(key),
                     key,
                     value!=null,
                     MeasurementProfiles.PointUnits.GetValueOrDefault(key,"")));
             }
             return rows;
         }
+    }
+    private string ProfilePointLabel(string key) {
+        var label=MeasurementProfiles.PointLabels.GetValueOrDefault(key,key);
+        if(SelectedProjectConfiguration?.IsAirHeatPump!=true)return label;
+        var id=key switch {
+            "p_low_barg"=>"P1",
+            "p_high_barg"=>SelectedProjectConfiguration.MeasuresHighPressure?"P2":"P1",
+            "t_suction_c" or "t_discharge_c"=>"T1",
+            "t_expansion_out_c" or "t_liquid_c"=>"T2",
+            "evap_air_in_c"=>HeatingMode?"T3":"T5",
+            "evap_air_out_c"=>HeatingMode?"T4":"T6",
+            "cond_air_in_c"=>HeatingMode?"T5":"T3",
+            "cond_air_out_c"=>HeatingMode?"T6":"T4",
+            _=>null
+        };
+        return id==null?label:$"{id} · {label}";
     }
     /// Tallennusjakso: lukemat tallentuvat vain jakson aikana.
     private bool recordingActive;

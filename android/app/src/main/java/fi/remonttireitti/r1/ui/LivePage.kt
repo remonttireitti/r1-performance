@@ -313,8 +313,8 @@ private fun ilpPointLabel(isIlp: Boolean, state: AppState, role: ProbeRole, fall
     return when (role) {
         ProbeRole.LowPressure -> if (state.heatingMode) "P1 · korkeapaine" else "P1 · imupaine"
         ProbeRole.HighPressure -> "P2 · toinen paine"
-        ProbeRole.ExpansionOutTemperature -> if (state.heatingMode) "T1 · kylmäaine meno / lauhduttimen neste" else "T1 · nesteputki paisuntaventtiilin jälkeen"
-        ProbeRole.SuctionTemperature -> if (state.heatingMode) "T2 · kuumakaasu meno" else "T2 · imuputki kompressorille"
+        ProbeRole.ExpansionOutTemperature -> if (state.heatingMode) "T2 · alijäähtynyt neste · ohut putki" else "T2 · paisuntaventtiilin jälkeen · ohut putki"
+        ProbeRole.SuctionTemperature -> if (state.heatingMode) "T1 · kuumakaasu · paksu putki" else "T1 · imukaasu · paksu putki"
         ProbeRole.EvapAirInTemperature -> if (state.heatingMode) "T3 · ulkoyksikön imu" else "T5 · sisäyksikön imu"
         ProbeRole.EvapAirOutTemperature -> if (state.heatingMode) "T4 · ulkoyksikön puhallus" else "T6 · sisäyksikön puhallus"
         ProbeRole.CondAirInTemperature -> if (state.heatingMode) "T5 · sisäyksikön imu" else "T3 · ulkoyksikön imu"
