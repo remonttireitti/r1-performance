@@ -48,6 +48,12 @@ class SupplyPhaseTest {
     }
 
     @Test
+    fun yksivaiheinenShellyKayttaaVaihettaC() {
+        val label = SupplyPhase.SinglePhase.methodLabel(ElectricalSource.Shelly)
+        assertTrue(label.contains("C/L3"))
+    }
+
+    @Test
     fun esp32KolmevaiheessaSummataanVaiheet() {
         val label = SupplyPhase.ThreePhase.methodLabel(ElectricalSource.Esp32)
         assertTrue(label.contains("summataan"))
