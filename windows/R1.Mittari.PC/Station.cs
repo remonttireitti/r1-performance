@@ -1847,10 +1847,12 @@ public sealed class Station : Notify, IDisposable {
         string? host=null;
         if(meter=="shelly_pro_3em"){try{host=ShellyClient.ValidateHost(ShellyHostDraft);}catch(Exception e){Message=e.Message;Refresh();return;}}
         try {
-            if(host!=null) await shellyClient.Read(host,life.Token);
+            string? readWarning=null;
+            // Yhteystesti ei estä tallennusta: uusi IP voi olla toisessa verkossa kuin PC tai laite vasta käynnistymässä.
+            if(host!=null) { try{await shellyClient.Read(host,life.Token);}catch(Exception e) when(!life.IsCancellationRequested){readWarning=e is TaskCanceledException?"HTTP-aikakatkaisu":e is HttpRequestException?"HTTP-yhteys epäonnistui":e.Message;} }
             var token=await AccessToken();
             await cloud.Request(HttpMethod.Patch,"/rest/v1/r1_projects?id=eq."+Uri.EscapeDataString(project.Id),new Dictionary<string,object?>{["electrical_meter"]=meter,["electrical_meter_host"]=host,["electrical_meter_channel"]=MeterChannelIndex+1},token,ct:life.Token,writeNulls:true);
-            meterDraftDirty=false;Message="Sähkömittari tallennettu projektiin.";
+            meterDraftDirty=false;Message=readWarning==null?"Sähkömittari tallennettu projektiin.":"Sähkömittari tallennettu projektiin, mutta Shelly ei vastannut osoitteessa "+host+" ("+readWarning+").";
             await LoadProjectConfiguration(project.Id);
         }catch(Exception e){Message="Sähkömittarin tallennus epäonnistui: "+e.Message;Refresh();}
     }
