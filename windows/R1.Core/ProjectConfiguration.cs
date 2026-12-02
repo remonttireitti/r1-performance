@@ -267,6 +267,10 @@ public sealed class ProjectConfiguration {
     /// </summary>
     public bool IsRelevantRole(string role) {
         var evapAir=EquipmentSides.IsAir(EvapSide);var condAir=EquipmentSides.IsAir(CondSide);
+        // ILP:n sisäkennolla ei ole luotettavaa lämpötila-anturia, joten T7 ja
+        // T8 eivät ole ILP:n mittauspisteitä. Muille laitetyypeille ne ovat
+        // ennellaan, joten rajaus tehdään vain ILP:n kohdalla.
+        if(IsAirHeatPump&&role is "IlpIndoorCoilStartTemperature" or "IlpIndoorCoilEndTemperature")return false;
         if(role=="ElectricalPower"&&!ElectricalEnabled)return false;
         if((role.StartsWith("EvapAir")||role is "AirVelocity" or "AirVolumeFlow")&&!evapAir)return false;
         if((role.StartsWith("CondAir")||role=="CondAirVelocity")&&!condAir)return false;

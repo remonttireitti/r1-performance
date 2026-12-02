@@ -10,6 +10,11 @@ new("SuctionTemperature", "Imuputki (ennen kompressoria)", Kind.Temperature),
 new("DischargeTemperature", "Kuumakaasu", Kind.Temperature),
 new("LiquidTemperature", "Nestelinja", Kind.Temperature),
 new("CoilTemperature", "Kenno (CH4)", Kind.Temperature),
+// ILP:n sisäkennon roolit. Ilma-ilmalämpöpumpun sisäkennolla ei ole
+// luotettavaa lämpötila-anturia, joten ne piilotetaan ILP-projekteissa
+// (katso Station.IsRoleRelevant). Muille laitetyypeille ne ovat ennellaan.
+new("IlpIndoorCoilStartTemperature", "ILP: sisäkennon alkupään lämpötila", Kind.Temperature),
+new("IlpIndoorCoilEndTemperature", "ILP: sisäkennon loppupään lämpötila", Kind.Temperature),
 new("IlpOutdoorAmbientTemperature", "ILP: ulkoilman lämpötila (käsin)", Kind.Temperature),
 new("ExpansionOutTemperature", "Paisuntaventtiilin jälkeen", Kind.Temperature),
 new("EvapCoilTemperature", "Höyrystin: kennon lämpötila", Kind.Temperature),
