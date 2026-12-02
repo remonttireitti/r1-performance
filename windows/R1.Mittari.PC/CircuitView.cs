@@ -612,6 +612,7 @@ public sealed class CircuitView : FrameworkElement {
         var flow=storedFlow??estimate?.LitresPerMinute;
         var indoorFlowRole=HeatingMode?"CondAirVolumeFlow":"AirVolumeFlow";
         var airEstimate=air&&AirflowEstimate is {} ae&&flowRole==(ae.Heating?"CondAirVolumeFlow":"AirVolumeFlow")&&!IsManualRole(flowRole)?AirflowEstimate:null;
+        if(airEstimate!=null)flow??=airEstimate.Value;
         var airNote=air&&airEstimate==null&&flow==null&&flowRole==indoorFlowRole?AirflowNote:null;
         var flowKind=air?(airEstimate!=null?SourceKind.Estimated:SourceKindFor(flow!=null,IsManualRole(flowRole))):SourceKindFor(flow!=null,IsManualRole(flowRole),estimate!=null,flow:true);
         if(flowKind!=null){Text(dc,SourceLabel(air?"ILMAMÄÄRÄ":"VIRTAAMA",flowRole),x,topY+224,8.5,Muted,false,true);SourceTag(dc,flowKind,x+57,topY+248);}
