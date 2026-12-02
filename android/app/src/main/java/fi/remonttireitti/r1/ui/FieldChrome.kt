@@ -163,22 +163,38 @@ fun RecordingActionBar(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (recordingActive) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                val compact = isCompactWidth()
+                if (compact) {
                     Text(
                         caption,
                         style = MaterialTheme.typography.titleMedium,
                         color = R1Colors.Success,
-                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
                     )
                     WebPrimaryButton(
                         text = "Lopeta tallennus",
                         onClick = onStop,
                         danger = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            caption,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = R1Colors.Success,
+                            modifier = Modifier.weight(1f),
+                        )
+                        WebPrimaryButton(
+                            text = "Lopeta tallennus",
+                            onClick = onStop,
+                            danger = true,
+                        )
+                    }
                 }
             } else {
                 WebPrimaryButton(

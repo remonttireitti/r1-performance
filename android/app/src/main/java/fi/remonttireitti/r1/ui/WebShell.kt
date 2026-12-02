@@ -86,12 +86,13 @@ fun WebTopBar(
 ) {
     val project = state.projects.firstOrNull { it.id == state.projectId }
     val compact = isCompactWidth()
+    val compactH = isCompactHeight()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(R1Colors.BgSurface)
             .border(1.dp, R1Colors.Border, RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compactH) 6.dp else 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             WebBrandMark(size = 40)
@@ -133,7 +134,7 @@ fun WebTopBar(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(if (compactH) 6.dp else 10.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -355,12 +356,13 @@ private fun ProjectTitle(
 @Composable
 fun WebStatusStrip(state: AppState) {
     val sharing = state.shareStatusText.startsWith("Jakaa")
+    val compactH = isCompactHeight()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(R1Colors.BgSurface)
             .border(1.dp, R1Colors.Border, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = if (compactH) 4.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {

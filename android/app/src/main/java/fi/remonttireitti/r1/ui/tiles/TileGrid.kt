@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.ui.WebCardShape
+import fi.remonttireitti.r1.ui.isCompactHeight
 import fi.remonttireitti.r1.ui.theme.R1Colors
 import kotlin.math.floor
 
@@ -86,7 +87,10 @@ private fun TileFrame(
 ) {
     val accent = tile.color.argb?.let { Color(it) }
     var frame = modifier
-    if (tile.size == TileSize.Tall) frame = frame.heightIn(min = TallMinHeight)
+    if (tile.size == TileSize.Tall) {
+        val minH = if (isCompactHeight()) 180.dp else TallMinHeight
+        frame = frame.heightIn(min = minH)
+    }
     if (accent != null) frame = frame.border(2.dp, accent, WebCardShape)
     if (editing) frame = frame.border(1.dp, R1Colors.Primary, WebCardShape).padding(6.dp)
     Column(modifier = frame) {

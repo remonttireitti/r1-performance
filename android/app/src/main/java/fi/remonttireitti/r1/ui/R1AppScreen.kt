@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -773,31 +775,30 @@ private fun MeasurementActions(
             Spacer(modifier = Modifier.height(8.dp))
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Button(
+            onClick = if (state.measuring) onStop else onStart,
+            enabled = !blocked,
+            shape = RoundedCornerShape(6.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (state.measuring) R1Colors.Danger else R1Colors.Primary,
+            ),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         ) {
-            Button(
-                onClick = if (state.measuring) onStop else onStart,
-                enabled = !blocked,
-                shape = RoundedCornerShape(6.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (state.measuring) R1Colors.Danger else R1Colors.Primary,
-                ),
-                modifier = Modifier.height(56.dp),
-            ) {
-                Text(if (state.measuring) "Pysäytä live-lähetys" else "Käynnistä live-lähetys")
-            }
+            Text(
+                if (state.measuring) "Pysäytä live-lähetys" else "Käynnistä live-lähetys",
+                maxLines = 2,
+            )
+        }
 
-            state.cop?.warnings?.takeIf { it.isNotEmpty() }?.let { warnings ->
-                Column(modifier = Modifier.weight(1f)) {
-                    warnings.take(3).forEach { warning ->
-                        Text(
-                            "• $warning",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = R1Colors.Warning,
-                        )
-                    }
+        state.cop?.warnings?.takeIf { it.isNotEmpty() }?.let { warnings ->
+            Spacer(modifier = Modifier.height(8.dp))
+            Column {
+                warnings.take(3).forEach { warning ->
+                    Text(
+                        "• $warning",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = R1Colors.Warning,
+                    )
                 }
             }
         }
@@ -1995,6 +1996,7 @@ private fun ChargePanel(
  *
  * Molemmat raportit tallennetaan laitteelle ja voidaan jakaa PDF-muodossa.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReportPanel(
     state: AppState,
@@ -2016,7 +2018,7 @@ private fun ReportPanel(
     var minDurationText by remember { mutableStateOf(report.config.minDurationSeconds.toString()) }
 
     PanelCard(title = "Raportit (tyhjennys / tiiveyskoe)") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ReportKind.entries.forEach { kind ->
                 val active = report.kind == kind
                 if (active) {
@@ -2134,13 +2136,18 @@ private fun ReportPanel(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             Button(
                 onClick = if (report.recording) onStop else onStart,
                 shape = RoundedCornerShape(6.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (report.recording) R1Colors.Danger else R1Colors.Primary,
                 ),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text(if (report.recording) "Pysäytä ja arvioi" else "Aloita mittaus")
             }
@@ -2148,6 +2155,7 @@ private fun ReportPanel(
                 onClick = onSave,
                 shape = RoundedCornerShape(6.dp),
                 enabled = report.points.size >= 2,
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text("Tallenna raportti")
             }
