@@ -24,9 +24,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +47,22 @@ import kotlin.math.floor
  * välillä ja pyöristetyt pillerit. Näin tabletin sivut näyttävät samalta
  * kuin verkkosivun R1-projektin sivut.
  */
+
+/** Kapean puhelimen raja (Material compact). Tabletti jää tämän yläpuolelle. */
+const val CompactWidthDp = 600
+
+/** Matalan näytön raja: puhelimen vaakanäyttö, ei Galaxy Tab Active3. */
+const val CompactHeightDp = 500
+
+/** Onko näyttö kapea puhelin, ei Galaxy Tab Active3. */
+@Composable
+@ReadOnlyComposable
+fun isCompactWidth(): Boolean = LocalConfiguration.current.screenWidthDp < CompactWidthDp
+
+/** Onko näyttö matala (tyypillisesti puhelin vaakasuunnassa). */
+@Composable
+@ReadOnlyComposable
+fun isCompactHeight(): Boolean = LocalConfiguration.current.screenHeightDp < CompactHeightDp
 
 /** Kortin pyöristys ja ääriviiva. */
 val WebCardShape = RoundedCornerShape(18.dp)
@@ -132,6 +150,8 @@ fun WebKicker(text: String, modifier: Modifier = Modifier, color: Color = R1Colo
         style = MaterialTheme.typography.labelSmall,
         color = color,
         modifier = modifier,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -284,9 +304,14 @@ fun WebPrimaryButton(
             containerColor = if (danger) R1Colors.Danger else R1Colors.Primary,
             contentColor = Color.White,
         ),
-        modifier = modifier.height(56.dp),
+        modifier = modifier.heightIn(min = 56.dp),
     ) {
-        Text(text = text, style = MaterialTheme.typography.labelLarge)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -356,12 +381,13 @@ fun WebBottomNav(
     tabs: List<AppTab> = AppTab.entries.toList(),
     modifier: Modifier = Modifier,
 ) {
+    val compactH = isCompactHeight()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(R1Colors.BgSurface)
             .border(1.dp, R1Colors.Border, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = if (compactH) 2.dp else 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -371,11 +397,11 @@ fun WebBottomNav(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier
-                    .heightIn(min = 56.dp)
+                    .heightIn(min = if (compactH) 48.dp else 56.dp)
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { onSelect(tab) }
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                    .padding(horizontal = 6.dp, vertical = if (compactH) 4.dp else 8.dp),
             ) {
                 Box(
                     modifier = Modifier
@@ -391,6 +417,8 @@ fun WebBottomNav(
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     ),
                     color = if (active) R1Colors.PrimaryText else R1Colors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

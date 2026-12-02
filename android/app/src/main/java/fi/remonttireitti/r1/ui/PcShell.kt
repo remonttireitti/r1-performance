@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -153,12 +154,16 @@ fun SettingsTabStrip(selected: SettingsTab, onSelect: (SettingsTab) -> Unit) {
                     letterSpacing = 0.05.em,
                 ),
                 color = if (active) R1Colors.PrimaryText else R1Colors.TextMuted,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
+                    .weight(1f)
                     .heightIn(min = 48.dp)
                     .clip(CircleShape)
                     .background(if (active) R1Colors.BgSurface else Color.Transparent)
                     .clickable { onSelect(entry) }
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                    .padding(horizontal = 6.dp, vertical = 14.dp),
             )
         }
     }

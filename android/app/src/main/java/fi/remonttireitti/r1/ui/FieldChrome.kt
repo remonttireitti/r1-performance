@@ -3,6 +3,8 @@ package fi.remonttireitti.r1.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -13,6 +15,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.data.R1EquipmentType
 import fi.remonttireitti.r1.data.supportsHeatingMode
@@ -157,22 +163,38 @@ fun RecordingActionBar(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (recordingActive) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                val compact = isCompactWidth()
+                if (compact) {
                     Text(
                         caption,
                         style = MaterialTheme.typography.titleMedium,
                         color = R1Colors.Success,
-                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
                     )
                     WebPrimaryButton(
                         text = "Lopeta tallennus",
                         onClick = onStop,
                         danger = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            caption,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = R1Colors.Success,
+                            modifier = Modifier.weight(1f),
+                        )
+                        WebPrimaryButton(
+                            text = "Lopeta tallennus",
+                            onClick = onStop,
+                            danger = true,
+                        )
+                    }
                 }
             } else {
                 WebPrimaryButton(
@@ -360,6 +382,7 @@ private fun FactLine(label: String, value: String) {
  * sitä ei lähetetä anturidatana eikä se kuulu trendiin. Projektin omat
  * käsinpisteet tulevat webistä.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ManualPointDialog(
     label: String,
@@ -375,7 +398,13 @@ fun ManualPointDialog(
         onDismissRequest = onDismiss,
         title = { Text(label) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (shownValue != null) {
                     Text(
                         "Nyt näkyvä lukema: $shownValue ${unit.ifBlank { "" }}".trim(),
@@ -434,7 +463,7 @@ fun ManualPointDialog(
         },
         dismissButton = {
             if (manualKey != null) {
-                Row {
+                FlowRow(horizontalArrangement = Arrangement.End) {
                     if (initialText.isNotBlank()) {
                         TextButton(
                             onClick = {
@@ -487,7 +516,9 @@ fun SegmentStrip(
                     .background(if (active) R1Colors.BgSurface else Color.Transparent)
                     .clickable { onSelect(index) }
                     .padding(horizontal = 8.dp, vertical = 14.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

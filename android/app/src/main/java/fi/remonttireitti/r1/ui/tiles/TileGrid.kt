@@ -1,6 +1,9 @@
 package fi.remonttireitti.r1.ui.tiles
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.ui.WebCardShape
+import fi.remonttireitti.r1.ui.isCompactHeight
 import fi.remonttireitti.r1.ui.theme.R1Colors
 import kotlin.math.floor
 
@@ -83,7 +87,10 @@ private fun TileFrame(
 ) {
     val accent = tile.color.argb?.let { Color(it) }
     var frame = modifier
-    if (tile.size == TileSize.Tall) frame = frame.heightIn(min = TallMinHeight)
+    if (tile.size == TileSize.Tall) {
+        val minH = if (isCompactHeight()) 180.dp else TallMinHeight
+        frame = frame.heightIn(min = minH)
+    }
     if (accent != null) frame = frame.border(2.dp, accent, WebCardShape)
     if (editing) frame = frame.border(1.dp, R1Colors.Primary, WebCardShape).padding(6.dp)
     Column(modifier = frame) {
@@ -100,11 +107,13 @@ private fun TileFrame(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = 6.dp),
                 )
-                EditAction("◀") { onLayoutChange(TileLayouts.move(layout, tile.id, -1)) }
-                EditAction("▶") { onLayoutChange(TileLayouts.move(layout, tile.id, 1)) }
-                EditAction(tile.size.label) { onLayoutChange(TileLayouts.cycleSize(layout, tile.id)) }
-                EditAction(tile.color.label) { onLayoutChange(TileLayouts.cycleColor(layout, tile.id)) }
-                EditAction("✕") { onLayoutChange(TileLayouts.remove(layout, tile.id)) }
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    EditAction("◀") { onLayoutChange(TileLayouts.move(layout, tile.id, -1)) }
+                    EditAction("▶") { onLayoutChange(TileLayouts.move(layout, tile.id, 1)) }
+                    EditAction(tile.size.label) { onLayoutChange(TileLayouts.cycleSize(layout, tile.id)) }
+                    EditAction(tile.color.label) { onLayoutChange(TileLayouts.cycleColor(layout, tile.id)) }
+                    EditAction("✕") { onLayoutChange(TileLayouts.remove(layout, tile.id)) }
+                }
             }
         }
         content(tile)
@@ -125,6 +134,7 @@ private fun EditAction(text: String, onClick: () -> Unit) {
  * Muokkaustilan yläpalkki: lisää ruutu, palauta oletus ja valmis.
  * Normaalitilassa vain "Muokkaa näkymää" -painike.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TileEditBar(
     editing: Boolean,
@@ -133,10 +143,10 @@ fun TileEditBar(
     onReset: () -> Unit,
 ) {
     var adding by remember { mutableStateOf(false) }
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.Center,
     ) {
         if (editing) {
             EditAction("+ Lisää ruutu") { adding = true }

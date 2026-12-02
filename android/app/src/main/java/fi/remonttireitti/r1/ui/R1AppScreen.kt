@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -49,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -774,31 +775,30 @@ private fun MeasurementActions(
             Spacer(modifier = Modifier.height(8.dp))
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Button(
+            onClick = if (state.measuring) onStop else onStart,
+            enabled = !blocked,
+            shape = RoundedCornerShape(6.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (state.measuring) R1Colors.Danger else R1Colors.Primary,
+            ),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         ) {
-            Button(
-                onClick = if (state.measuring) onStop else onStart,
-                enabled = !blocked,
-                shape = RoundedCornerShape(6.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (state.measuring) R1Colors.Danger else R1Colors.Primary,
-                ),
-                modifier = Modifier.height(56.dp),
-            ) {
-                Text(if (state.measuring) "Pysäytä live-lähetys" else "Käynnistä live-lähetys")
-            }
+            Text(
+                if (state.measuring) "Pysäytä live-lähetys" else "Käynnistä live-lähetys",
+                maxLines = 2,
+            )
+        }
 
-            state.cop?.warnings?.takeIf { it.isNotEmpty() }?.let { warnings ->
-                Column(modifier = Modifier.weight(1f)) {
-                    warnings.take(3).forEach { warning ->
-                        Text(
-                            "• $warning",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = R1Colors.Warning,
-                        )
-                    }
+        state.cop?.warnings?.takeIf { it.isNotEmpty() }?.let { warnings ->
+            Spacer(modifier = Modifier.height(8.dp))
+            Column {
+                warnings.take(3).forEach { warning ->
+                    Text(
+                        "• $warning",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = R1Colors.Warning,
+                    )
                 }
             }
         }
@@ -1421,6 +1421,9 @@ private fun ChannelRow(
                     Text(
                         "$probeModel · ${channel.name}",
                         style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -1428,6 +1431,7 @@ private fun ChannelRow(
                         style = MaterialTheme.typography.bodyMedium,
                         fontFamily = FontFamily.Monospace,
                         color = R1Colors.TextSecondary,
+                        maxLines = 1,
                     )
                 }
                 Text(
@@ -1477,7 +1481,7 @@ private fun ChannelRow(
                     singleLine = true,
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roleOpen) },
                     modifier = Modifier
-                        .width(280.dp)
+                        .fillMaxWidth()
                         .menuAnchor(),
                 )
                 ExposedDropdownMenu(
@@ -1514,7 +1518,7 @@ private fun ChannelRow(
                     singleLine = true,
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roleOpen) },
                     modifier = Modifier
-                        .width(280.dp)
+                        .fillMaxWidth()
                         .menuAnchor(),
                 )
                 ExposedDropdownMenu(
@@ -1651,7 +1655,7 @@ private fun DuctEditor(duct: AirDuct, onChange: (AirDuct) -> Unit) {
                 },
                 label = { Text("Halkaisija (mm)") },
                 singleLine = true,
-                modifier = Modifier.width(220.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1663,7 +1667,7 @@ private fun DuctEditor(duct: AirDuct, onChange: (AirDuct) -> Unit) {
                     },
                     label = { Text("Leveys (mm)") },
                     singleLine = true,
-                    modifier = Modifier.width(180.dp),
+                    modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
                     value = height,
@@ -1673,7 +1677,7 @@ private fun DuctEditor(duct: AirDuct, onChange: (AirDuct) -> Unit) {
                     },
                     label = { Text("Korkeus (mm)") },
                     singleLine = true,
-                    modifier = Modifier.width(180.dp),
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -1992,6 +1996,7 @@ private fun ChargePanel(
  *
  * Molemmat raportit tallennetaan laitteelle ja voidaan jakaa PDF-muodossa.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReportPanel(
     state: AppState,
@@ -2013,7 +2018,7 @@ private fun ReportPanel(
     var minDurationText by remember { mutableStateOf(report.config.minDurationSeconds.toString()) }
 
     PanelCard(title = "Raportit (tyhjennys / tiiveyskoe)") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ReportKind.entries.forEach { kind ->
                 val active = report.kind == kind
                 if (active) {
@@ -2131,13 +2136,17 @@ private fun ReportPanel(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Button(
                 onClick = if (report.recording) onStop else onStart,
                 shape = RoundedCornerShape(6.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (report.recording) R1Colors.Danger else R1Colors.Primary,
                 ),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text(if (report.recording) "Pysäytä ja arvioi" else "Aloita mittaus")
             }
@@ -2145,6 +2154,7 @@ private fun ReportPanel(
                 onClick = onSave,
                 shape = RoundedCornerShape(6.dp),
                 enabled = report.points.size >= 2,
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text("Tallenna raportti")
             }

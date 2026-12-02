@@ -85,12 +85,14 @@ fun WebTopBar(
     onOpenCloud: () -> Unit = {},
 ) {
     val project = state.projects.firstOrNull { it.id == state.projectId }
+    val compact = isCompactWidth()
+    val compactH = isCompactHeight()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(R1Colors.BgSurface)
             .border(1.dp, R1Colors.Border, RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compactH) 6.dp else 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             WebBrandMark(size = 40)
@@ -122,20 +124,30 @@ fun WebTopBar(
             }
             Spacer(modifier = Modifier.width(8.dp))
             ThemeToggleButton(dark = state.themeMode.isDark, onToggle = onToggleTheme)
-            Spacer(modifier = Modifier.width(8.dp))
-            HeaderChip(
-                label = state.recordingCaption(),
-                detail = "",
-                ok = state.recordingActive,
-                onClick = onToggleRecording,
-            )
+            if (!compact) {
+                Spacer(modifier = Modifier.width(8.dp))
+                HeaderChip(
+                    label = state.recordingCaption(),
+                    detail = "",
+                    ok = state.recordingActive,
+                    onClick = onToggleRecording,
+                )
+            }
         }
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(if (compactH) 6.dp else 10.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (compact) {
+                HeaderChip(
+                    label = state.recordingCaption(),
+                    detail = "",
+                    ok = state.recordingActive,
+                    onClick = onToggleRecording,
+                )
+            }
             // ILP-tila tunnistetaan antureista eikä tätä vaihdeta käsin.
             if (project?.supportsHeatingMode() == true) {
                 HeaderChip(
@@ -235,6 +247,8 @@ private fun HeaderChip(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
             color = if (ok) R1Colors.Success else R1Colors.TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         if (detail.isNotBlank()) {
             Text(
@@ -342,12 +356,13 @@ private fun ProjectTitle(
 @Composable
 fun WebStatusStrip(state: AppState) {
     val sharing = state.shareStatusText.startsWith("Jakaa")
+    val compactH = isCompactHeight()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(R1Colors.BgSurface)
             .border(1.dp, R1Colors.Border, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = if (compactH) 4.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
