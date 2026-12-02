@@ -49,7 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -1421,6 +1420,9 @@ private fun ChannelRow(
                     Text(
                         "$probeModel · ${channel.name}",
                         style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -1428,6 +1430,7 @@ private fun ChannelRow(
                         style = MaterialTheme.typography.bodyMedium,
                         fontFamily = FontFamily.Monospace,
                         color = R1Colors.TextSecondary,
+                        maxLines = 1,
                     )
                 }
                 Text(
@@ -1477,7 +1480,7 @@ private fun ChannelRow(
                     singleLine = true,
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roleOpen) },
                     modifier = Modifier
-                        .width(280.dp)
+                        .fillMaxWidth()
                         .menuAnchor(),
                 )
                 ExposedDropdownMenu(
@@ -1514,7 +1517,7 @@ private fun ChannelRow(
                     singleLine = true,
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roleOpen) },
                     modifier = Modifier
-                        .width(280.dp)
+                        .fillMaxWidth()
                         .menuAnchor(),
                 )
                 ExposedDropdownMenu(
@@ -1651,7 +1654,7 @@ private fun DuctEditor(duct: AirDuct, onChange: (AirDuct) -> Unit) {
                 },
                 label = { Text("Halkaisija (mm)") },
                 singleLine = true,
-                modifier = Modifier.width(220.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1663,7 +1666,7 @@ private fun DuctEditor(duct: AirDuct, onChange: (AirDuct) -> Unit) {
                     },
                     label = { Text("Leveys (mm)") },
                     singleLine = true,
-                    modifier = Modifier.width(180.dp),
+                    modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
                     value = height,
@@ -1673,7 +1676,7 @@ private fun DuctEditor(duct: AirDuct, onChange: (AirDuct) -> Unit) {
                     },
                     label = { Text("Korkeus (mm)") },
                     singleLine = true,
-                    modifier = Modifier.width(180.dp),
+                    modifier = Modifier.weight(1f),
                 )
             }
         }

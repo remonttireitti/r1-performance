@@ -1,6 +1,9 @@
 package fi.remonttireitti.r1.ui.tiles
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,11 +103,13 @@ private fun TileFrame(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = 6.dp),
                 )
-                EditAction("◀") { onLayoutChange(TileLayouts.move(layout, tile.id, -1)) }
-                EditAction("▶") { onLayoutChange(TileLayouts.move(layout, tile.id, 1)) }
-                EditAction(tile.size.label) { onLayoutChange(TileLayouts.cycleSize(layout, tile.id)) }
-                EditAction(tile.color.label) { onLayoutChange(TileLayouts.cycleColor(layout, tile.id)) }
-                EditAction("✕") { onLayoutChange(TileLayouts.remove(layout, tile.id)) }
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    EditAction("◀") { onLayoutChange(TileLayouts.move(layout, tile.id, -1)) }
+                    EditAction("▶") { onLayoutChange(TileLayouts.move(layout, tile.id, 1)) }
+                    EditAction(tile.size.label) { onLayoutChange(TileLayouts.cycleSize(layout, tile.id)) }
+                    EditAction(tile.color.label) { onLayoutChange(TileLayouts.cycleColor(layout, tile.id)) }
+                    EditAction("✕") { onLayoutChange(TileLayouts.remove(layout, tile.id)) }
+                }
             }
         }
         content(tile)
@@ -125,6 +130,7 @@ private fun EditAction(text: String, onClick: () -> Unit) {
  * Muokkaustilan yläpalkki: lisää ruutu, palauta oletus ja valmis.
  * Normaalitilassa vain "Muokkaa näkymää" -painike.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TileEditBar(
     editing: Boolean,
@@ -133,10 +139,10 @@ fun TileEditBar(
     onReset: () -> Unit,
 ) {
     var adding by remember { mutableStateOf(false) }
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.Center,
     ) {
         if (editing) {
             EditAction("+ Lisää ruutu") { adding = true }

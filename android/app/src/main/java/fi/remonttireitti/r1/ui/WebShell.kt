@@ -85,6 +85,7 @@ fun WebTopBar(
     onOpenCloud: () -> Unit = {},
 ) {
     val project = state.projects.firstOrNull { it.id == state.projectId }
+    val compact = isCompactWidth()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -122,13 +123,15 @@ fun WebTopBar(
             }
             Spacer(modifier = Modifier.width(8.dp))
             ThemeToggleButton(dark = state.themeMode.isDark, onToggle = onToggleTheme)
-            Spacer(modifier = Modifier.width(8.dp))
-            HeaderChip(
-                label = state.recordingCaption(),
-                detail = "",
-                ok = state.recordingActive,
-                onClick = onToggleRecording,
-            )
+            if (!compact) {
+                Spacer(modifier = Modifier.width(8.dp))
+                HeaderChip(
+                    label = state.recordingCaption(),
+                    detail = "",
+                    ok = state.recordingActive,
+                    onClick = onToggleRecording,
+                )
+            }
         }
         Spacer(modifier = Modifier.height(10.dp))
         FlowRow(
@@ -136,6 +139,14 @@ fun WebTopBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (compact) {
+                HeaderChip(
+                    label = state.recordingCaption(),
+                    detail = "",
+                    ok = state.recordingActive,
+                    onClick = onToggleRecording,
+                )
+            }
             // ILP-tila tunnistetaan antureista eikä tätä vaihdeta käsin.
             if (project?.supportsHeatingMode() == true) {
                 HeaderChip(
@@ -235,6 +246,8 @@ private fun HeaderChip(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
             color = if (ok) R1Colors.Success else R1Colors.TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         if (detail.isNotBlank()) {
             Text(

@@ -24,9 +24,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +47,14 @@ import kotlin.math.floor
  * välillä ja pyöristetyt pillerit. Näin tabletin sivut näyttävät samalta
  * kuin verkkosivun R1-projektin sivut.
  */
+
+/** Kapean puhelimen raja (Material compact). Tabletti jää tämän yläpuolelle. */
+const val CompactWidthDp = 600
+
+/** Onko näyttö kapea pystysuuntainen puhelin, ei Galaxy Tab Active3. */
+@Composable
+@ReadOnlyComposable
+fun isCompactWidth(): Boolean = LocalConfiguration.current.screenWidthDp < CompactWidthDp
 
 /** Kortin pyöristys ja ääriviiva. */
 val WebCardShape = RoundedCornerShape(18.dp)
@@ -132,6 +142,8 @@ fun WebKicker(text: String, modifier: Modifier = Modifier, color: Color = R1Colo
         style = MaterialTheme.typography.labelSmall,
         color = color,
         modifier = modifier,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -391,6 +403,8 @@ fun WebBottomNav(
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     ),
                     color = if (active) R1Colors.PrimaryText else R1Colors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
