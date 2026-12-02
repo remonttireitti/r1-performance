@@ -146,6 +146,46 @@ public sealed class Station : Notify, IDisposable {
     /// lämpötilat (T1 ja T3) ja lopuksi sisäyksikön ilman lämpötilaero, joka
     /// vahvistetaan kolmella lukemalla. Yksi poikkeava lukema ei vaihda tilaa.
     /// </summary>
+
+    /// <summary>
+    /// Ulkoilma laskentaan ja kaavioon: mittaus tai käsinarvo, tai kennon
+    /// imupuolen lukemasta johdettu ARVIO. T3:a ei käytetä haihtumislämpönä.
+    /// </summary>
+    private OutdoorAirEstimate.Result? CurrentOutdoorAir() {
+        if(SelectedProjectConfiguration?.IsAirHeatPump!=true)return null;
+        var now=DateTimeOffset.UtcNow;
+        var inputs=Rows.Where(r=>r.Role!="None"&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now))
+            .Concat(EspPressureInputs(now))
+            .Concat(projectInputs)
+            .Concat(ActiveManualInputs.Select(m=>m.AsInput()))
+            .ToArray();
+        return ResolveOutdoorAir(inputs);
+    }
+    /// <summary>Ulkoilman arvo raaoista rooleista: T3 on LiquidTemperature.</summary>
+    private OutdoorAirEstimate.Result? ResolveOutdoorAir(Input[] inputs) {
+        if(SelectedProjectConfiguration?.IsAirHeatPump!=true)return null;
+        var outdoor=inputs.LastOrDefault(i=>i.Fresh&&i.Role=="IlpOutdoorAmbientTemperature"&&i.Channel.Value!=null);
+        var serial=outdoor?.Channel.Serial??"";
+        var measured=outdoor!=null&&!serial.StartsWith("MANUAL-",StringComparison.Ordinal)&&!serial.StartsWith("PROJEKTI-",StringComparison.Ordinal)&&!serial.StartsWith("ARVIO-",StringComparison.Ordinal);
+        var coil=inputs.LastOrDefault(i=>i.Fresh&&i.Role=="LiquidTemperature")?.Channel.Value;
+        var defrost=ilpDefrosting||ilpOperatingState=="SULATUS";
+        return OutdoorAirEstimate.Resolve(outdoor?.Channel.Value,measured,coil,defrost);
+    }
+    /// <summary>
+    /// Lisää ulkoilman arvion analyysin syötteisiin. Lähetettävää näytettä
+    /// ei täytetä, jotta arvio ei näyttäisi anturin mittaukselta pilvessä.
+    /// </summary>
+    private Input[] WithOutdoorAirEstimate(IEnumerable<Input> raw,IEnumerable<Input> aligned) {
+        var list=aligned.ToList();
+        var resolved=ResolveOutdoorAir(raw.ToArray());
+        if(resolved==null)return list.ToArray();
+        Input Make(string role)=>new(new Channel(resolved.Estimated?"ARVIO-ULKOILMA":resolved.Manual?"PROJEKTI-IlpOutdoorAmbientTemperature":"MITTAUS-ULKOILMA","Ulkoilma",role,"1",Kind.Temperature,resolved.Value,"°C"),role,true);
+        if(resolved.Estimated)list.Add(Make("IlpOutdoorAmbientTemperature"));
+        var airIn=HeatingMode?"EvapAirInTemperature":"CondAirInTemperature";
+        if(!list.Any(i=>i.Fresh&&i.Role==airIn&&i.Channel.Value!=null))list.Add(Make(airIn));
+        return list.ToArray();
+    }
+
     private void DetectIlpOperatingState(Input[] inputs) {
         if(!CanSelectHeatingMode)return;
         double? Read(string role)=>inputs.LastOrDefault(i=>i.Fresh&&i.Role==role)?.Channel.Value;
@@ -271,7 +311,7 @@ public sealed class Station : Notify, IDisposable {
             "evap_air_out_c" or "cond_air_out_c"=>"T6 · sisäyksikön puhallus",
             "ilp_t7_indoor_coil_start_c"=>"T7 · sisäkennon alkupää",
             "ilp_t8_indoor_coil_end_c"=>"T8 · sisäkennon loppupää",
-            "ilp_outdoor_ambient_c"=>"Ulkoilma · käsin",
+            "ilp_outdoor_ambient_c"=>CurrentOutdoorAir() is {} outdoor?(outdoor.Estimated?"Ulkoilma · ARVIO":outdoor.Manual?"Ulkoilma · käsin":"Ulkoilma"):"Ulkoilma",
             _=>null
         };
         return id??label;
@@ -629,6 +669,8 @@ public sealed class Station : Notify, IDisposable {
     /// </summary>
     private List<Input> projectInputs=new();
     public string[] ManualRoles=>ActiveManualInputs.Select(m=>m.Role.Id).Concat(projectInputs.Select(i=>i.Role)).Distinct().ToArray();
+    /// <summary>Kennon imupuolelta johdettu ulkoilman ARVIO, ei mittaus eikä käsinarvo.</summary>
+    public string[] EstimatedRoles=>CurrentOutdoorAir()?.Estimated==true?new[]{"IlpOutdoorAmbientTemperature"}:Array.Empty<string>();
     public string ManualSummary=>ActiveManualInputs.Any()||ActiveManualCalculated.Any()?$"Analyysissä {ActiveManualInputs.Count()+ActiveManualCalculated.Count()} käsinarvoa":"Käsinarvot";
     public IReadOnlyList<Assessment> Assessments {
         get {
@@ -1006,6 +1048,7 @@ public sealed class Station : Notify, IDisposable {
                 .Concat(projectInputs.Select(i=>new KeyValuePair<string,double?>(i.Role,i.Channel.Value)))
                 .Concat(ActiveManualInputs.Select(m=>new KeyValuePair<string,double?>(m.Role.Id,m.Value)))
                 .GroupBy(r=>r.Key).ToDictionary(g=>g.Key,g=>g.Last().Value);
+        if(CurrentOutdoorAir() is {} outdoor)values["IlpOutdoorAmbientTemperature"]=outdoor.Value;
         return AlignIlpAirRoles(AlignIlpPressureRoles(values));
         }
     }
@@ -1356,14 +1399,17 @@ public sealed class Station : Notify, IDisposable {
         Current=engine.Build(HardwareId,measured,ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor,SelectedProjectConfiguration?.ElectricalMeterChannel??1);
         if(CanSelectHeatingMode){Current.payload["_status_operating_mode"]=HeatingMode?1:0;Current.payload["_status_defrost"]=ilpOperatingState=="SULATUS"?1:0;}
         AttachVacuumPayload(Current,measured);
-        analysisReading=engine.Build(HardwareId,AlignIlpPipeInputs(AlignIlpAirInputs(alignedPressure)),ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor,SelectedProjectConfiguration?.ElectricalMeterChannel??1);
+        analysisReading=engine.Build(HardwareId,WithOutdoorAirEstimate(alignedPressure,AlignIlpPipeInputs(AlignIlpAirInputs(alignedPressure))),ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor,SelectedProjectConfiguration?.ElectricalMeterChannel??1);
         var manual=ActiveManualInputs.ToArray();var manualCalculated=ActiveManualCalculated.ToArray();
         // Käsinarvot koskevat vain analyysiä. Lähetettava näyte (Current) pidetään
         // puhtaana, jotta käsinarvo ei päätyisi anturimittauksena pilveen.
         // Projektin käsin tallennetut arvot täydentävät antureita: ne tulevat
         // ensin, joten käyttäjän sovellukseen syöttämä arvo voittaa ne.
         var projectManual=ProjectManualInputs(now);projectInputs=projectManual;
-        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0)analysisReading=engine.Build(HardwareId,AlignIlpPipeInputs(AlignIlpAirInputs(alignedPressure.Concat(projectManual).Concat(manual.Select(m=>m.AsInput())))),ElectricalEnabled&&MeterFresh&&(!HasProject||SupplyPhase!=null)?EffectivePower:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor,SelectedProjectConfiguration?.ElectricalMeterChannel??1);
+        if(manual.Length>0||manualCalculated.Length>0||projectManual.Count>0){
+            var analysisInputs=alignedPressure.Concat(projectManual).Concat(manual.Select(m=>m.AsInput())).ToArray();
+            analysisReading=engine.Build(HardwareId,WithOutdoorAirEstimate(analysisInputs,AlignIlpPipeInputs(AlignIlpAirInputs(analysisInputs))),ElectricalEnabled&&MeterFresh&&(!HasProject||SupplyPhase!=null)?EffectivePower:null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out _,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor,SelectedProjectConfiguration?.ElectricalMeterChannel??1);
+        }
         if(manualCalculated.Length>0)ManualCalculated.Apply(analysisReading,manualCalculated.ToDictionary(m=>m.Key,m=>m.Value));
         // Lähetettävä näyte ei saa käsinarvoja payloadiin, mutta lasketut
         // kentät tulevat samasta analyysistä. Muuten pilvi näkee tulistuksen
