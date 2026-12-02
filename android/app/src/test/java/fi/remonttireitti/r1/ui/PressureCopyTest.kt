@@ -44,6 +44,12 @@ class PressureCopyTest {
         val fault = healthy.copy(lowFault = true, supplyFault = true, supplyVolts = 3.1)
         assertEquals("Vika", espPressureStatus(fault, true))
         assertEquals("Vika: matalapaine, syöttöjännite", espPressureFaultText(fault))
+        // Käyttämätön A1 (fault_high) ei merkitse A0:n laitetta vikaantuneeksi.
+        val unusedHigh = healthy.copy(highBarG = null, highFault = true, ratioHigh = 0.0)
+        assertEquals("Yhdistetty · 5,02 V", espPressureStatus(unusedHigh, true))
+        assertEquals("Ei vikaa", espPressureFaultText(unusedHigh))
+        assertEquals(false, espPressureHasFault(unusedHigh))
+        assertEquals(true, espPressureHasFault(fault))
     }
 
     @Test

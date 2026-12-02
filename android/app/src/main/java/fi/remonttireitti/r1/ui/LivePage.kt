@@ -38,7 +38,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.measurement.ElectricalSource
+import fi.remonttireitti.r1.cop.RefrigerantProperties
+import fi.remonttireitti.r1.cop.RefrigerantTableLoader
 import fi.remonttireitti.r1.measurement.IlpOperatingMode
+import fi.remonttireitti.r1.measurement.IlpSuctionEstimate
 import fi.remonttireitti.r1.measurement.ManualSensorKey
 import fi.remonttireitti.r1.measurement.mergeMissing
 import fi.remonttireitti.r1.measurement.MeasurementPositions
@@ -49,7 +52,6 @@ import fi.remonttireitti.r1.measurement.SensorSnapshot
 import fi.remonttireitti.r1.measurement.clampCheck
 import fi.remonttireitti.r1.measurement.slotValue
 import fi.remonttireitti.r1.data.R1SideType
-import fi.remonttireitti.r1.data.measuresHighPressure
 import fi.remonttireitti.r1.testo.ChannelKind
 import fi.remonttireitti.r1.ui.theme.R1Colors
 import androidx.compose.ui.platform.LocalContext
@@ -95,6 +97,22 @@ fun LivePage(
 ) {
     val project = state.projects.firstOrNull { it.id == state.projectId }
     val requirements = project?.let { ProjectRequirements.required(it) }.orEmpty()
+    val appContext = LocalContext.current
+    val refrigerantProperties = remember {
+        RefrigerantProperties(RefrigerantTableLoader.load(appContext))
+    }
+    val ratedPowerW = IlpSuctionEstimate.recentPeakElectricalW(state.history)
+    val runStatus = liveRunStatus(
+        heatingMode = state.heatingMode,
+        defrosting = state.defrosting,
+        electricalKw = state.effectivePowerKw,
+        ratedPowerW = ratedPowerW,
+        evapCapacityKw = state.evapCapacityKw,
+        condCapacityKw = state.condCapacityKw,
+        circuitCop = state.cop?.cop,
+        sideCop = state.sideCop,
+        condSideCop = state.condSideCop,
+    )
 
     // Mittauspisteet: projektin vaatimukset, ja ilman projektia perusjoukko.
     val isIlp = project?.equipmentType == "air_to_air_hp"
@@ -104,12 +122,8 @@ fun LivePage(
             // ILP-kaavion paine- ja putkitunnukset seuraavat fyysisiä
             // mittauspisteitä. Kummassakin käyttötilassa näytetään vain
             // kyseisen tilan kaksi aktiivista putkilämpötilaa.
-            val pressureRoles = buildList {
-                add(if (state.heatingMode) ProbeRole.HighPressure else ProbeRole.LowPressure)
-                if (project?.measuresHighPressure() == true) {
-                    add(if (state.heatingMode) ProbeRole.LowPressure else ProbeRole.HighPressure)
-                }
-            }
+            // Sama järjestys kuin web-kaaviossa: imupaine vasemmalla, korkeapaine oikealla.
+            val pressureRoles = listOf(ProbeRole.LowPressure, ProbeRole.HighPressure)
             val indoorAirRoles = setOf(
                 ProbeRole.EvapAirInTemperature,
                 ProbeRole.EvapAirOutTemperature,
@@ -247,13 +261,29 @@ fun LivePage(
         }
         planPoints + outdoorAmbient + extraPoints
     } else {
+        val suctionEstimate = if (isIlp && state.heatingMode) {
+            IlpSuctionEstimate.estimatedSuctionBarG(
+                heating = true,
+                defrosting = state.defrosting,
+                powerKw = state.effectivePowerKw,
+                ratedPowerW = ratedPowerW,
+                measuredSecondBarG = sensors.pHighBarG,
+                coilC = sensors.tLiquidC ?: sensors.tCoilC,
+                refrigerant = project?.refrigerant,
+                properties = refrigerantProperties,
+            )
+        } else {
+            null
+        }
         val rolePoints = roles.map { role ->
+            val estimatedSuction = isIlp && state.heatingMode && role == ProbeRole.LowPressure && suctionEstimate != null
             LivePoint(
                 role = role,
                 label = ilpPointLabel(project?.equipmentType == "air_to_air_hp", state, role, requirements.firstOrNull { it.role == role }?.label ?: role.label),
-                value = displayRoleValue(role),
+                value = if (estimatedSuction) suctionEstimate else displayRoleValue(role),
                 unit = unitFor(role),
                 channel = sourceChannel(state, role).ifBlank { channelLabel(state, role) },
+                source = if (estimatedSuction) "ARVIO" else null,
             )
         }
         // ILP:n kennon lämpötila näytetään heti sisäyksikön ilmapisteiden jälkeen.
@@ -326,6 +356,8 @@ fun LivePage(
             .padding(horizontal = if (isCompactWidth()) 10.dp else 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        LiveRunStatusRow(status = runStatus)
+
         TileEditBar(
             editing = editingLayout,
             onToggle = { editingLayout = !editingLayout },
@@ -520,6 +552,57 @@ private fun EmptyTile(text: String) {
 }
 
 /**
+ * Mittaus-näkymän yläreunan tilarivi: käynti, sähköteho, lämpö- tai
+ * jäähdytysteho ja COP. Puuttuva teho tai COP näkyy "—".
+ */
+@Composable
+private fun LiveRunStatusRow(status: LiveRunStatus) {
+    val compact = isCompactWidth()
+    WebCard {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+        ) {
+            Text(
+                text = status.modeText,
+                style = MaterialTheme.typography.titleLarge,
+                color = R1Colors.PrimaryText,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 16.dp),
+            ) {
+                StatusMetric(label = "Sähköteho", value = liveRunStatusValue(status.electricalKw), modifier = Modifier.weight(1f))
+                StatusMetric(label = status.powerLabel, value = liveRunStatusValue(status.powerKw), modifier = Modifier.weight(1f))
+                StatusMetric(label = "COP", value = liveRunStatusValue(status.cop, unit = ""), modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = R1Colors.TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            color = R1Colors.Text,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
  * Painemittareiden ruudukka.
  *
  * Sarakkeiden määrä määräytyy käytettävissä olevan leveyden mukaan, joten
@@ -688,6 +771,13 @@ private fun GaugeCard(point: LivePoint, onEdit: () -> Unit, modifier: Modifier =
                             text = point.unit,
                             style = MaterialTheme.typography.labelSmall,
                             color = R1Colors.TextMuted,
+                        )
+                    }
+                    if (point.source != null) {
+                        Text(
+                            text = point.source,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = R1Colors.Limitation,
                         )
                     }
                 }

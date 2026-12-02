@@ -447,7 +447,7 @@ private fun DeviceCards(
     val pressureReading = state.espPressure
     val selectedProject = state.projects.firstOrNull { it.id == state.projectId }
     val isIlp = selectedProject?.equipmentType == "air_to_air_hp"
-    val pressureFault = pressureReading?.let { it.lowFault || it.highFault || it.supplyFault } == true
+    val pressureFault = pressureReading?.let(::espPressureHasFault) == true
     CollapsibleDeviceCard(
         title = "ESP32-paineanturit",
         status = espPressureStatus(pressureReading, state.espPressureConnected),
@@ -659,7 +659,7 @@ private fun EspPressureCard(
         Text(
             espPressureFaultText(reading),
             style = MaterialTheme.typography.bodyMedium,
-            color = if (reading.lowFault || reading.highFault || reading.supplyFault) {
+            color = if (espPressureHasFault(reading)) {
                 R1Colors.Warning
             } else {
                 R1Colors.TextMuted
