@@ -23,9 +23,10 @@ data class MeasurementState(
     /**
      * Sähkömittarin mittauskanava.
      *
-     * 1-vaihetilanteessa Shelly Pro 3EM mittaa vaiheet erikseen, mutta vain
-     * valitun kanavan lukema on mittaus: oletuksena C/L3 (kanava 3). 3-vaihe-
-     * tilanteessa kanava ei vaikuta, sillä vaiheet summataan. null = oletus.
+     * 1-vaiheisessa Shelly-mittauksessa kanavaa ei käytetä: laskenta ja
+     * tallennus ottavat aina vaiheen C/L3. Muut vaiheet voidaan silti
+     * näyttää. 3-vaihetilanteessa kanava ei vaikuta, sillä vaiheet
+     * summataan. null = oletus.
      */
     val electricalChannel: Int? = null,
     /** Valittu kompressori (EN12900-kertoimella tai pyyhkäisytilavuudella). */
@@ -372,8 +373,8 @@ class MeasurementEngine(
     /**
      * Asettaa sähkömittarin mittauskanavan.
      *
-     * 1-vaihetilanteessa kanava valitsee, minkä vaiheen lukemaa käytetään
-     * (oletus C/L3). 3-vaihetilanteessa kanava ei vaikuta.
+     * 1-vaiheisessa Shelly-mittauksessa asetus ei vaikuta: mittaus käyttää
+     * aina vaihetta C/L3. 3-vaihetilanteessa kanava ei myöskään vaikuta.
      *
      * @param value kanava 1–3 tai null = oletus
      */
@@ -385,14 +386,21 @@ class MeasurementEngine(
     /**
      * Mittauskanava, jota käytetään 1-vaihetilanteessa.
      *
-     * 3-vaihetilanteessa kanava ei vaikuta, joten siellä käytetään kanavaa 1.
+     * Shelly-mittauksessa kanava on aina C/L3, vaikka projektissa olisi
+     * vanha oletus (vaihe 1). Muut vaiheet voidaan näyttää, mutta teho
+     * ja energia lasketaan ja tallennetaan vain vaiheesta 3. 3-vaihe-
+     * tilanteessa kanava ei vaikuta, joten siellä käytetään kanavaa 1.
      *
      * @param current moottorin tila
      * @return kanava 1–3
      */
-    fun measurementChannel(current: MeasurementState): Int =
-        current.electricalChannel
-            ?: if (current.supplyPhase.usesThreeMeters) 1 else ThreePhaseElectrical.DEFAULT_SINGLE_PHASE_CHANNEL
+    fun measurementChannel(current: MeasurementState): Int = when {
+        current.supplyPhase.usesThreeMeters -> 1
+        current.electricalSource == ElectricalSource.Shelly ->
+            ThreePhaseElectrical.DEFAULT_SINGLE_PHASE_CHANNEL
+        else -> current.electricalChannel
+            ?: ThreePhaseElectrical.DEFAULT_SINGLE_PHASE_CHANNEL
+    }
 
     /**
      * Päättelee ILP:n toimintilan.
@@ -797,8 +805,8 @@ class MeasurementEngine(
         sensors: SensorSnapshot = current.sensors,
     ): Double? = when (current.electricalSource) {
         // ESP32 ja Shelly mittaavat kaikki kolme vaihetta erikseen, joten
-        // teho tulee mittarista itsestään. 1-vaihetilanteessa käytetään vain
-        // valitun kanavan lukemaa, 3-vaihetilanteessa vaiheet summataan.
+        // teho tulee mittarista itsestään. 1-vaiheisessa Shelly-mittauksessa
+        // käytetään aina vaihetta C/L3, 3-vaihetilanteessa vaiheet summataan.
         ElectricalSource.Esp32,
         ElectricalSource.Shelly ->
             current.electrical?.effectivePowerKw(current.supplyPhase.usesThreeMeters, measurementChannel(current))

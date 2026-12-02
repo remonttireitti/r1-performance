@@ -61,7 +61,7 @@ enum class SupplyPhase(val label: String) {
         meter == ElectricalSource.Testo -> "1 vaihe · Teston mitattu vaihe on koko koneen teho"
         meter == ElectricalSource.Shelly && usesThreeMeters ->
             "3 vaihe · Shelly mittaa kaikki kolme vaihetta erikseen"
-        meter == ElectricalSource.Shelly -> "1 vaihe · Shellyn vaiheen 1 teho"
+        meter == ElectricalSource.Shelly -> "1 vaihe · Shellyn vaiheen C/L3 teho"
         meter == ElectricalSource.Manual -> "1 vaihe · teho syötetään käsin"
         meter == ElectricalSource.AirflowEstimate -> "teho arvioidaan ilmanvirtauksesta"
         usesThreeMeters -> "3 vaihe · ESP32-mittasalkun vaiheiden tehot summataan"

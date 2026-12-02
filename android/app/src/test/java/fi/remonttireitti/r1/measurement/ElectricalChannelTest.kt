@@ -13,7 +13,7 @@ import org.junit.Test
  * Sähkömittarin mittauskanava.
  *
  * Shelly Pro 3EM mittaa vaiheet erikseen, mutta 1-vaihetilanteessa vain
- * valitun kanavan lukema on mittaus: oletuksena C/L3 (kanava 3). 3-vaihe-
+ * vaiheen C/L3 lukema on mittaus. Muut vaiheet voidaan näyttää. 3-vaihe-
  * tilanteessa kanava ei vaikuta, sillä vaiheet summataan.
  */
 class ElectricalChannelTest {
@@ -64,13 +64,32 @@ class ElectricalChannelTest {
     }
 
     @Test
-    fun `channels one and two work as well`() {
+    fun `single phase Shelly always uses channel three even if another channel is selected`() {
         val engine = engine()
         engine.setElectricalSource(ElectricalSource.Shelly)
         engine.setSupplyPhase(SupplyPhase.SinglePhase)
         engine.updateElectrical(meter())
 
+        // Projektin vanha oletuskanava 1 ei saa syrjäyttää C/L3-mittausta:
+        // 1-vaiheisessa koneessa Shelly saa syötön vain liittimestä C.
         engine.setElectricalChannel(1)
+        assertEquals(3, engine.measurementChannel(engine.state.value))
+        assertEquals(3.0, engine.measuredPowerKw(engine.state.value)!!, 1e-9)
+
+        engine.setElectricalChannel(2)
+        assertEquals(3, engine.measurementChannel(engine.state.value))
+        assertEquals(3.0, engine.measuredPowerKw(engine.state.value)!!, 1e-9)
+    }
+
+    @Test
+    fun `single phase ESP32 still follows the selected channel`() {
+        val engine = engine()
+        engine.setElectricalSource(ElectricalSource.Esp32)
+        engine.setSupplyPhase(SupplyPhase.SinglePhase)
+        engine.updateElectrical(meter())
+
+        engine.setElectricalChannel(1)
+        assertEquals(1, engine.measurementChannel(engine.state.value))
         assertEquals(1.0, engine.measuredPowerKw(engine.state.value)!!, 1e-9)
 
         engine.setElectricalChannel(2)
