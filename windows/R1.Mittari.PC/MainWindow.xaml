@@ -75,6 +75,14 @@
             <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
           <StackPanel Grid.Row="0">
+            <Border Visibility="{Binding ShowCircuitMeasurement,Converter={StaticResource VisibleIf}}" Background="#191F25" BorderBrush="#343D46" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,7">
+              <WrapPanel>
+                <TextBlock Visibility="{Binding ShowLiveStatusState,Converter={StaticResource VisibleIf}}" Text="{Binding LiveStatusState}" FontSize="22" FontWeight="SemiBold" Foreground="#8AE0D2" VerticalAlignment="Center" Margin="0,0,34,0" />
+                <StackPanel Margin="0,0,34,0"><TextBlock Text="Sähköteho" FontSize="10" Foreground="#8DA0AD" /><TextBlock Text="{Binding LiveElectricalPower}" FontSize="22" FontWeight="SemiBold" /></StackPanel>
+                <StackPanel Margin="0,0,34,0"><TextBlock Text="{Binding LiveUsefulPowerLabel}" FontSize="10" Foreground="#8DA0AD" /><TextBlock Text="{Binding LiveUsefulPower}" FontSize="22" FontWeight="SemiBold" /></StackPanel>
+                <StackPanel><TextBlock Text="COP" FontSize="10" Foreground="#8DA0AD" /><TextBlock Text="{Binding Cop}" FontSize="22" FontWeight="SemiBold" /></StackPanel>
+              </WrapPanel>
+            </Border>
             <StackPanel x:Name="TestoBannerHost">
               <Border Visibility="{Binding NeedsTestoSetup,Converter={StaticResource VisibleIf}}" Background="#252F35" Padding="8" Margin="0,0,0,7" CornerRadius="12">
                 <DockPanel>

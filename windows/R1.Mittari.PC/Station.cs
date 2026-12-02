@@ -1033,6 +1033,26 @@ public sealed class Station : Notify, IDisposable {
             return Format(value)+(hand?" (käsin)":DisplayReading?.CopIsEstimate==true?" (arvio)":"");
         }
     }
+    // Mittaus-välilehden tilarivi: samat arvot kuin tuloksissa, ei uutta laskentaa.
+    // Teho on laskettu ilma- tai nestevirtaamasta; ilman virtaamaa se on "—".
+    private bool LiveUsefulIsCooling {
+        get {
+            if(CanSelectHeatingMode)return !HeatingMode;
+            return DisplayReading?.payload.GetValueOrDefault("evap_air_capacity_kw")!=null&&DisplayReading?.payload.GetValueOrDefault("cond_air_capacity_kw")==null;
+        }
+    }
+    public bool ShowLiveStatusState=>CanSelectHeatingMode;
+    public string LiveStatusState=>ilpOperatingState;
+    public string LiveUsefulPowerLabel=>LiveUsefulIsCooling?"Jäähdytysteho":"Lämpöteho";
+    public string LiveUsefulPower {
+        get {
+            var kw=DisplayReading?.payload.GetValueOrDefault(LiveUsefulIsCooling?"evap_air_capacity_kw":"cond_air_capacity_kw");
+            if(kw==null)return "—";
+            var hand=ManualRoles.Any(r=>r is "AirVolumeFlow" or "CondAirVolumeFlow" or "WaterFlow" or "CondWaterFlow");
+            return Format(Math.Abs(kw.Value))+" kW"+(hand?" (käsin)":"");
+        }
+    }
+    public string LiveElectricalPower=>Watts=="—"?"—":Watts+" kW";
     public string CompressorCop{
         get {
             var value=DisplayReading?.calculated.GetValueOrDefault("compressor_cop");
