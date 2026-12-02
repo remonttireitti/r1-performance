@@ -148,4 +148,20 @@ class SensorStatusTest {
 
         assertFalse(SensorStatus.electricalConnected(roles, SensorSnapshot()))
     }
+
+    @Test
+    fun `indoor coil roles read their own measurement values`() {
+        val sensors = SensorSnapshot(ilpIndoorCoilStartC = 36.5, ilpIndoorCoilEndC = 37.5)
+
+        assertEquals(
+            36.5,
+            SensorStatus.valueOf(ProbeRole.IlpIndoorCoilStartTemperature, sensors)!!,
+            1e-9,
+        )
+        assertEquals(
+            37.5,
+            SensorStatus.valueOf(ProbeRole.IlpIndoorCoilEndTemperature, sensors)!!,
+            1e-9,
+        )
+    }
 }

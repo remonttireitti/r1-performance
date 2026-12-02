@@ -1059,6 +1059,12 @@ class MeasurementViewModel(
     }
 
     /**
+     * Mittausprojekti, johon näytteet tallennetaan.
+     */
+    private fun currentProject(): R1Project? =
+        _state.value.projects.firstOrNull { it.id == _state.value.projectId }
+
+    /**
      * Ottaa projektin mittausasetukset käyttöön.
      *
      * Korkeapainetta mitataan vain, jos siinä on päätetty: ilmalämpöpumpuissa
@@ -2314,7 +2320,7 @@ class MeasurementViewModel(
         // kun rooli vaihtuu tässä sovelluksessa.
         val probeRoles = ProbeRoles.reports(
             probes = _state.value.testoProbes,
-            roles = _state.value.channelRoles,
+            roles = ProjectRequirements.forProject(currentProject(), _state.value.channelRoles),
             slots = _state.value.channelSlots,
             plan = _state.value.measurementPlan,
         )
@@ -2422,6 +2428,9 @@ class MeasurementViewModel(
         val electricalConnected = _state.value.powerConnected ||
             _state.value.shellyConnected ||
             SensorStatus.electricalConnected(_state.value.channelRoles, engineState.sensors)
+        // ILP:n sisäkennolla ei ole lämpötila-anturia, joten T7/T8 eivät
+        // kuulu ILP:n mittaukseen eivätkä lähetettävään näytteeseen.
+        val ilp = currentProject()?.equipmentType == "air_to_air_hp"
         return R1Reading(
             sampleId = "${deviceIdentity.hardwareId}-${sample.recordedAt}",
             recordedAt = sample.recordedAt,
@@ -2440,7 +2449,7 @@ class MeasurementViewModel(
                     electricalEnabled = electricalConnected ||
                         engineState.electricalSource == ElectricalSource.Esp32 ||
                         engineState.electricalSource == ElectricalSource.Shelly,
-                    ilp = _state.value.projects.firstOrNull { it.id == _state.value.projectId }?.equipmentType == "air_to_air_hp",
+                    ilp = ilp,
                     heatingMode = engineState.heatingMode,
                 ) + mapOf(
                     "_status_operating_mode" to if (engineState.heatingMode) 1.0 else 0.0,
@@ -2449,6 +2458,7 @@ class MeasurementViewModel(
                 electrical = engineState.electrical,
                 electricalSource = engineState.electricalSource,
                 electricalChannel = engine.measurementChannel(engineState),
+                ilp = ilp,
             ),
             calculated = R1PayloadMapper.buildCalculated(engineState.cop),
         )
@@ -2542,7 +2552,7 @@ class MeasurementViewModel(
 
         val probeRoles = ProbeRoles.reports(
             probes = _state.value.testoProbes,
-            roles = _state.value.channelRoles,
+            roles = ProjectRequirements.forProject(currentProject(), _state.value.channelRoles),
             slots = _state.value.channelSlots,
             plan = _state.value.measurementPlan,
         )
@@ -2783,9 +2793,12 @@ class MeasurementViewModel(
         val probes = current.testoProbes
         if (probes.isEmpty()) return
 
+        val project = currentProject()
         val snapshot = SensorMapper.map(
             probes = probes,
-            roles = current.channelRoles,
+            // ILP:n sisäkennolla ei ole lämpötila-anturia, joten T7/T8 eivät
+            // kuulu ILP:n mittaukseen.
+            roles = ProjectRequirements.forProject(project, current.channelRoles),
             ducts = current.airDucts,
             slots = current.channelSlots,
             plan = current.measurementPlan,

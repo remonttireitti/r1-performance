@@ -60,6 +60,8 @@ data class HistoryPoint(
     val tDischargeC: Double? = null,
     val tLiquidC: Double? = null,
     val tCoilC: Double? = null,
+    val ilpIndoorCoilStartC: Double? = null,
+    val ilpIndoorCoilEndC: Double? = null,
     val ilpOutdoorAmbientC: Double? = null,
     val tExpansionOutC: Double? = null,
     val evapCoilC: Double? = null,
@@ -103,6 +105,8 @@ data class HistoryPoint(
             tDischargeC == other.tDischargeC &&
             tLiquidC == other.tLiquidC &&
             tCoilC == other.tCoilC &&
+            ilpIndoorCoilStartC == other.ilpIndoorCoilStartC &&
+            ilpIndoorCoilEndC == other.ilpIndoorCoilEndC &&
             ilpOutdoorAmbientC == other.ilpOutdoorAmbientC &&
             tExpansionOutC == other.tExpansionOutC &&
             evapCoilC == other.evapCoilC &&
@@ -198,6 +202,11 @@ enum class TrendMetric(
     /** Kennon lämpötila. */
     TCoilC("t_coil_c", "Kennon lämpötila · CH4", "°C", TrendSection.REFRIGERANT),
 
+    /** ILP:n sisäkennon alkupään lämpötila. */
+    IlpIndoorCoilStartC("ilp_t7_indoor_coil_start_c", "T7 · Sisäkennon alkupää", "°C", TrendSection.REFRIGERANT),
+
+    /** ILP:n sisäkennon loppupään lämpötila. */
+    IlpIndoorCoilEndC("ilp_t8_indoor_coil_end_c", "T8 · Sisäkennon loppupää", "°C", TrendSection.REFRIGERANT),
     IlpOutdoorAmbientC("ilp_outdoor_ambient_c", "Ulkoilma · käsin", "°C", TrendSection.AMBIENT),
 
     /** Paisuntaventtiilin jälkeinen lämpötila. */
@@ -279,6 +288,8 @@ enum class TrendMetric(
         TDischargeC -> point.tDischargeC
         TLiquidC -> point.tLiquidC
         TCoilC -> point.tCoilC
+        IlpIndoorCoilStartC -> point.ilpIndoorCoilStartC
+        IlpIndoorCoilEndC -> point.ilpIndoorCoilEndC
         IlpOutdoorAmbientC -> point.ilpOutdoorAmbientC
         TExpansionOutC -> point.tExpansionOutC
         EvapInC -> point.evapInC

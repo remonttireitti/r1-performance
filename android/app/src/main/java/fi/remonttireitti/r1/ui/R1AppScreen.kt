@@ -1307,6 +1307,10 @@ private fun ProbePanel(
     val project = state.projects.firstOrNull { it.id == state.projectId }
     val evapSide = project?.let { R1SideType.fromValue(it.evapSideType) }
     val condSide = project?.let { R1SideType.fromValue(it.condSideType) }
+    // ILP:n sisäkennolla ei ole lämpötila-anturia, joten T7/T8 eivät ole
+    // ILP-projektin rooleja. Muille laitetyypeille ne näkyvät.
+    val isIlp = project?.equipmentType == "air_to_air_hp"
+    val roles = ProjectRequirements.forProject(project, state.channelRoles)
 
     PanelCard(title = "Anturit") {
         Text(
@@ -1337,13 +1341,14 @@ private fun ProbePanel(
                 ChannelRow(
                     probeModel = probe.model,
                     channel = channel,
-                    role = state.channelRoles[key],
+                    role = roles[key],
                     slot = state.channelSlots[key]?.let { slotId ->
                         plan?.slotById(slotId)
                     },
                     plan = plan,
                     evapSide = evapSide,
                     condSide = condSide,
+                    isIlp = isIlp,
                     duct = state.airDucts[key],
                     quality = state.channelQuality[key],
                     expanded = openKey == key,
@@ -1373,6 +1378,7 @@ private fun ChannelRow(
     plan: MeasurementPlan?,
     evapSide: R1SideType?,
     condSide: R1SideType?,
+    isIlp: Boolean,
     duct: AirDuct?,
     quality: SensorLinkStatus? = null,
     expanded: Boolean,
@@ -1385,9 +1391,10 @@ private fun ChannelRow(
     var roleOpen by remember { mutableStateOf(false) }
 
     // Roolit rajataan kanavan tyypin ja projektin väliaineen mukaan.
+    // ILP-projektissa kennon T7/T8 eivät ole rooleja.
     val options = ProbeRole.entries.filter {
         (it == ProbeRole.None || it.kind == channel.kind) &&
-            ProjectRequirements.allowsRole(it, evapSide, condSide)
+            ProjectRequirements.allowsRole(it, evapSide, condSide, isIlp)
     }
     // Mittauspaikat rajataan samalla tavalla: paineanturiin ei voi valita
     // lämpötilapaikkaa.

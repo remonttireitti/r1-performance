@@ -37,6 +37,19 @@ class ProjectManualPointsTest {
     }
 
     @Test
+    fun `indoor coil points map to their own measurement fields`() {
+        val values = projectManualValues(
+            mapOf(
+                "ilp_t7_indoor_coil_start_c" to 36.5,
+                "ilp_t8_indoor_coil_end_c" to 37.5,
+            ),
+        )
+
+        assertEquals(36.5, values.sensors.ilpIndoorCoilStartC!!, 1e-9)
+        assertEquals(37.5, values.sensors.ilpIndoorCoilEndC!!, 1e-9)
+    }
+
+    @Test
     fun `electrical power is converted from watts to kilowatts`() {
         val values = projectManualValues(mapOf("electrical_power_w" to 12500.0))
 

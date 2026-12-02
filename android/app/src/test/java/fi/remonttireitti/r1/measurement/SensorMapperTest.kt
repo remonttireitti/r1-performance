@@ -228,6 +228,26 @@ class SensorMapperTest {
     }
 
     @Test
+    fun `sisakennon roolit mapataan omiin kenttiinsa`() {
+        val coilProbes = TestoLiveParser.parse(
+            """
+            {
+              "8": {"DeviceId":"T115i","Serial":"8","Temperature1":"36,5°C","Temperature2":"37,5°C"}
+            }
+            """.trimIndent(),
+        ).probes
+        val roles = mapOf(
+            TestoChannelKeys.key("8", "Temperature1") to ProbeRole.IlpIndoorCoilStartTemperature,
+            TestoChannelKeys.key("8", "Temperature2") to ProbeRole.IlpIndoorCoilEndTemperature,
+        )
+
+        val snapshot = SensorMapper.map(coilProbes, roles)
+
+        assertEquals(36.5, snapshot.ilpIndoorCoilStartC!!, 1e-9)
+        assertEquals(37.5, snapshot.ilpIndoorCoilEndC!!, 1e-9)
+    }
+
+    @Test
     fun `ilman mittausplanaia arvot kertyvat vanhoilla avaimilla`() {
         val multiProbes = TestoLiveParser.parse(
             """

@@ -31,7 +31,12 @@ import fi.remonttireitti.r1.cop.CopCalculator
  */
 object R1PayloadMapper {
 
-    /** Lähetettävän näytteen yksikkökohtaiset avaimet. */
+    /**
+     * Lähetettävän näytteen yksikkökohtaiset avaimet.
+     *
+     * @param ilp onko kyseessä ILP-projekti; ILP:n sisäkennon lämpötila-
+     *   antureita (T7/T8) ei ole, joten niitä ei lähetetä
+     */
     fun buildPayload(
         sensors: SensorSnapshot,
         electricalPowerKw: Double?,
@@ -46,6 +51,7 @@ object R1PayloadMapper {
             fi.remonttireitti.r1.measurement.ElectricalSource.Esp32,
         electricalChannel: Int =
             fi.remonttireitti.r1.measurement.ThreePhaseElectrical.DEFAULT_SINGLE_PHASE_CHANNEL,
+        ilp: Boolean = false,
     ): Map<String, Double?> = buildMap {
         put("p_low_barg", sensors.pLowBarG)
         put("p_high_barg", sensors.pHighBarG)
@@ -55,6 +61,12 @@ object R1PayloadMapper {
         put("t_discharge_c", sensors.tDischargeC)
         put("t_liquid_c", sensors.tLiquidC)
         put("t_coil_c", sensors.tCoilC)
+        // ILP:n sisäkennolla ei ole lämpötila-anturia, joten T7/T8 eivät
+        // kuulu ILP:n mittaukseen eivätkä lähetettävään näytteeseen.
+        if (!ilp) {
+            put("ilp_t7_indoor_coil_start_c", sensors.ilpIndoorCoilStartC)
+            put("ilp_t8_indoor_coil_end_c", sensors.ilpIndoorCoilEndC)
+        }
         put("ilp_outdoor_ambient_c", sensors.ilpOutdoorAmbientC)
         // Paisuntaventtiilin jälkeen mitattu lämpötila.
         put("t_expansion_out_c", sensors.tExpansionOutC)

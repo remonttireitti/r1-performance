@@ -24,6 +24,8 @@ class TrendMetricTest {
         Triple("t_discharge_c", "Kuumakaasun lämpötila", "°C"),
         Triple("t_liquid_c", "Nestelinjan lämpötila", "°C"),
         Triple("t_coil_c", "Kennon lämpötila · CH4", "°C"),
+        Triple("ilp_t7_indoor_coil_start_c", "T7 · Sisäkennon alkupää", "°C"),
+        Triple("ilp_t8_indoor_coil_end_c", "T8 · Sisäkennon loppupää", "°C"),
         Triple("ilp_outdoor_ambient_c", "Ulkoilma · käsin", "°C"),
         Triple("t_expansion_out_c", "Paisuntaventtiilin jälkeen", "°C"),
         Triple("evap_in_c", "Imupuolen neste sisään", "°C"),
@@ -88,6 +90,8 @@ class TrendMetricTest {
             tDischargeC = 55.5,
             tLiquidC = 30.5,
             tCoilC = 35.5,
+            ilpIndoorCoilStartC = 36.5,
+            ilpIndoorCoilEndC = 37.5,
             tExpansionOutC = 6.5,
             evapInC = 12.5,
             evapOutC = 8.5,
@@ -107,6 +111,8 @@ class TrendMetricTest {
         assertEquals(55.5, TrendMetric.TDischargeC.value(point)!!, 0.0001)
         assertEquals(30.5, TrendMetric.TLiquidC.value(point)!!, 0.0001)
         assertEquals(35.5, TrendMetric.TCoilC.value(point)!!, 0.0001)
+        assertEquals(36.5, TrendMetric.IlpIndoorCoilStartC.value(point)!!, 0.0001)
+        assertEquals(37.5, TrendMetric.IlpIndoorCoilEndC.value(point)!!, 0.0001)
         assertEquals(6.5, TrendMetric.TExpansionOutC.value(point)!!, 0.0001)
         assertEquals(12.5, TrendMetric.EvapInC.value(point)!!, 0.0001)
         assertEquals(8.5, TrendMetric.EvapOutC.value(point)!!, 0.0001)

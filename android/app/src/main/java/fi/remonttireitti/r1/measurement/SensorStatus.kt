@@ -188,6 +188,8 @@ object SensorStatus {
         ProbeRole.LiquidTemperature -> sensors.tLiquidC
         ProbeRole.ExpansionOutTemperature -> sensors.tExpansionOutC
         ProbeRole.CoilTemperature -> sensors.tCoilC
+        ProbeRole.IlpIndoorCoilStartTemperature -> sensors.ilpIndoorCoilStartC
+        ProbeRole.IlpIndoorCoilEndTemperature -> sensors.ilpIndoorCoilEndC
         ProbeRole.IlpOutdoorAmbientTemperature -> sensors.ilpOutdoorAmbientC
         ProbeRole.EvapAirInTemperature -> sensors.evapAirInC
         ProbeRole.EvapAirOutTemperature -> sensors.evapAirOutC
