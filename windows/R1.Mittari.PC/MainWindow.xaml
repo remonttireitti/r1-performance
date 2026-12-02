@@ -75,6 +75,14 @@
             <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
           <StackPanel Grid.Row="0">
+            <Border Visibility="{Binding ShowCircuitMeasurement,Converter={StaticResource VisibleIf}}" Background="#191F25" BorderBrush="#343D46" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,7">
+              <WrapPanel>
+                <TextBlock Visibility="{Binding ShowLiveStatusState,Converter={StaticResource VisibleIf}}" Text="{Binding LiveStatusState}" FontSize="28" FontWeight="SemiBold" Foreground="#8AE0D2" VerticalAlignment="Center" Margin="0,0,34,0" />
+                <StackPanel Margin="0,0,34,0"><TextBlock Text="Sähköteho" FontSize="10" Foreground="#8DA0AD" /><TextBlock Text="{Binding LiveElectricalPower}" FontSize="28" FontWeight="SemiBold" /></StackPanel>
+                <StackPanel Margin="0,0,34,0"><TextBlock Text="{Binding LiveUsefulPowerLabel}" FontSize="10" Foreground="#8DA0AD" /><TextBlock Text="{Binding LiveUsefulPower}" FontSize="28" FontWeight="SemiBold" /></StackPanel>
+                <StackPanel><TextBlock Text="COP" FontSize="10" Foreground="#8DA0AD" /><TextBlock Text="{Binding Cop}" FontSize="28" FontWeight="SemiBold" /></StackPanel>
+              </WrapPanel>
+            </Border>
             <StackPanel x:Name="TestoBannerHost">
               <Border Visibility="{Binding NeedsTestoSetup,Converter={StaticResource VisibleIf}}" Background="#252F35" Padding="8" Margin="0,0,0,7" CornerRadius="12">
                 <DockPanel>
@@ -103,7 +111,7 @@
             </local:TileBoard>
             <ScrollViewer Visibility="{Binding ShowPressureTestMeasurement,Converter={StaticResource VisibleIf}}" Background="#12151C" VerticalScrollBarVisibility="Auto">
               <StackPanel Margin="16,12,16,16">
-                <TextBlock Text="{Binding PressureTestTitle}" FontSize="22" FontWeight="SemiBold" Foreground="#E5EBEF" />
+                <TextBlock Text="{Binding PressureTestTitle}" FontSize="28" FontWeight="SemiBold" Foreground="#E5EBEF" />
                 <TextBlock Text="{Binding SelectedProjectConfiguration.Name}" FontSize="14" Foreground="#E5EBEF" Margin="0,2,0,6" />
                 <TextBlock Text="{Binding PressureTestHint}" TextWrapping="Wrap" Foreground="#9BAAB6" Margin="0,0,0,12" />
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,12" Visibility="{Binding ShowTightnessChannels,Converter={StaticResource VisibleIf}}">
