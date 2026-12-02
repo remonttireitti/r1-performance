@@ -2441,6 +2441,50 @@ Test("ILP:n alijäähtymisen arvio käyttää ulkoilmaa, ei sisäilmaa",()=>{
     var missing=rules.Evaluate(noOutdoor,"R32","txv",new(),Array.Empty<string>(),condSide:"air",equipmentType:"air_to_air_hp").Single(a=>a.Title.StartsWith("Alijäähdytys"));
     Assert(missing.Level==AssessmentLevel.Note,"ilman ILP-ulkoilmaa ei käytetä sisäilmaa");
 });
+Test("ILP-lämmityksen ilmamäärän ARVIO täsmää webin laskentaan",()=>{
+    var r=IlpAirflowEstimate.Calculate(new(true,"R410A",2000,true,false,null,22,75,35,-2,20,38));
+    Assert(r.Ok!=null,r.Reason);Near(r.Ok!.Value,820.8,1.5);Near(r.Ok.Low,757.6,1.5);Near(r.Ok.High,947.0,1.5);Near(r.Ok.HeatKw,5.023,0.01);
+    Assert(r.Ok.SuctionPressureEstimated,"imupaine on arvio T3:sta");
+});
+Test("ILP-jäähdytyksen ilmamäärän ARVIO täsmää webin laskentaan (kosteus 50 % ARVIO)",()=>{
+    var r=IlpAirflowEstimate.Calculate(new(false,"R410A",1500,true,false,5.5,null,12,30,38,27,13));
+    Assert(r.Ok!=null,r.Reason);Near(r.Ok!.Value,381.0,1.0);Assert(r.Ok.HighPressureEstimated&&r.Ok.HumidityEstimated,"korkeapaine ja kosteus ARVIO");
+    var measured=IlpAirflowEstimate.Calculate(new(false,"R32",1500,true,false,5.5,null,12,30,38,27,13,60,90));
+    Assert(measured.Ok!=null&&!measured.Ok.HumidityEstimated,"mitattu kosteus");Near(measured.Ok!.Value,696.6,1.5);
+});
+Test("ILP-ilmamäärää ei lasketa ilman perustetta eikä oletusta käytetä",()=>{
+    string? Why(IlpAirflowEstimate.Input i)=>IlpAirflowEstimate.Calculate(i).Reason;
+    var ok=new IlpAirflowEstimate.Input(true,"R410A",2000,true,false,null,22,75,35,-2,20,38);
+    Assert(Why(ok with {Running=false})=="kone ei käy");
+    Assert(Why(ok with {Defrost=true})=="sulatus");
+    Assert(Why(ok with {ElectricalW=null})=="sähköteho puuttuu");
+    Assert(Why(ok with {AirOutC=22})=="ilman ΔT alle 3 K");
+    Assert(Why(ok with {HighBarg=null})=="korkeapaine puuttuu");
+    Assert(Why(ok with {OutdoorCoilC=null})=="ulkoyksikön kennon T (T3) puuttuu");
+    Assert(Why(ok with {AirInC=null})=="ilman lämpötila puuttuu");
+    Assert(Why(ok with {Refrigerant="R1234yf"})=="kylmäaineen taulukko puuttuu");
+});
+Test("Mitattu imupaine voittaa arvion",()=>{
+    var est=IlpAirflowEstimate.Calculate(new(true,"R410A",2000,true,false,null,22,75,35,-2,20,38)).Ok!;
+    var meas=IlpAirflowEstimate.Calculate(new(true,"R410A",2000,true,false,6.0,22,75,35,-2,20,38)).Ok!;
+    Assert(!meas.SuctionPressureEstimated&&Math.Abs(meas.Value-est.Value)>1,"mitattu paine muuttaa tulosta");
+});
+Test("ILP-ilmamäärän arvio tasoitetaan 3 min mediaanilla",()=>{
+    var sm=new IlpAirflowEstimate.Smoother();var t0=DateTimeOffset.UtcNow;
+    IlpAirflowEstimate.Result R(double v)=>new(true,v,v*.9,v*1.1,v/150,v/160,v/140,0.02,false,false,false);
+    sm.Add(t0,R(800));sm.Add(t0.AddSeconds(10),R(1000));var s=sm.Add(t0.AddSeconds(20),R(900));
+    Near(s!.Value,900);Near(s.Low,720);Near(s.High,1100);
+    Assert(sm.Add(t0.AddSeconds(30),null)==null,"ei arviota, kun kone ei käy");
+    Assert(sm.Add(t0.AddMinutes(10),R(500))!.Value==500,"vanhat näytteet poistuvat");
+});
+Test("Arvioitu ilmamäärä tuottaa tehon ja COP:n samalla laskennalla kuin mitattu",()=>{
+    var r=IlpAirflowEstimate.Calculate(new(true,"R410A",2000,true,false,null,22,75,35,-2,20,38)).Ok!;
+    var inputs=new[]{new Input(new Channel("c","T115i","Temperature","1",Kind.Temperature,20,"°C"),"CondAirInTemperature",true),new Input(new Channel("c2","T115i","Temperature","2",Kind.Temperature,38,"°C"),"CondAirOutTemperature",true),new Input(new Channel("ARVIO-ILMAMAARA","Arvio","CondAirVolumeFlow","1",Kind.VolumeFlow,r.Value,"m³/h"),"CondAirVolumeFlow",true),new Input(new Channel("p","PZEM","Power","1",Kind.Power,2000,"W"),"ElectricalPower",true)};
+    var reading=engine.Build("PC-T",inputs,null,false,"R410A",new(),time,out _,highPressureMeasured:false,heatingMode:true);
+    var kw=reading.payload.GetValueOrDefault("cond_air_capacity_kw");
+    Assert(kw!=null,"teho lasketaan arvioidusta virtaamasta");Near(Math.Abs(kw!.Value),r.HeatKw,0.1);
+    Assert(reading.calculated.GetValueOrDefault("cop") is >2 and <4,"COP lasketaan arvioidusta virtaamasta");
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

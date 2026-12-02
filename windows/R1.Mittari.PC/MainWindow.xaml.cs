@@ -95,6 +95,9 @@ public partial class MainWindow : Window {
                         schematicView.SetValue(CircuitView.LiveRolesProperty,IlpDemoRoles(true));
                         schematicView.SetValue(CircuitView.HeatingModeProperty,true);
                         schematicView.SetValue(CircuitView.OperatingStateProperty,"LÄMMITYS");
+                        // Kuvatesti: ilmamäärän ARVIO näkyy kaaviossa merkinnällä ja välillä.
+                        schematicView.SetValue(CircuitView.AirflowEstimateProperty,new R1.Core.IlpAirflowEstimate.Result(true,821,758,947,5.02,4.6,5.8,0.023,true,false,false));
+                        schematicView.SetValue(CircuitView.EstimatedRolesProperty,new[]{"CondAirVolumeFlow"});
                         await Task.Delay(900);
                         if(schematicWindow is {} heatWindow&&heatWindow.Content is FrameworkElement heatContent)CaptureVisual(heatContent,folder,"r1pc-ilp-heating.png");
                     }
@@ -174,6 +177,8 @@ public partial class MainWindow : Window {
         view.SetBinding(CircuitView.SupplyPhaseProperty, new System.Windows.Data.Binding("SupplyPhase"));
         view.SetBinding(CircuitView.ManualRolesProperty, new System.Windows.Data.Binding("ManualRoles"));
         view.SetBinding(CircuitView.EstimatedRolesProperty, new System.Windows.Data.Binding("EstimatedRoles"));
+        view.SetBinding(CircuitView.AirflowEstimateProperty, new System.Windows.Data.Binding("AirflowEstimate"));
+        view.SetBinding(CircuitView.AirflowNoteProperty, new System.Windows.Data.Binding("AirflowNote"));
         view.SetBinding(CircuitView.HeatingModeProperty, new System.Windows.Data.Binding("HeatingMode"));
         view.SetBinding(CircuitView.RecordingActiveProperty, new System.Windows.Data.Binding("RecordingActive"));
         view.ManualPointEdit+=OnSchematicManualEdit;

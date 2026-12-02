@@ -136,6 +136,58 @@ public sealed class Station : Notify, IDisposable {
     private bool ilpDefrosting;
     private string ilpOperatingState="TILAA EI VIELÄ TUNNISTETA";
     private bool ilpModeKnown;
+    // ILP:n sisäyksikön ilmamäärän ARVIO kylmäainepuolelta (sama laskenta kuin webissä).
+    private readonly IlpAirflowEstimate.Smoother airflowSmoother=new();
+    private IlpAirflowEstimate.Result? airflowEstimate;
+    private string? airflowReason;
+    private Input[] airflowInjection=Array.Empty<Input>();
+    private static readonly string[] IndoorFlowRoles={"AirVolumeFlow","CondAirVolumeFlow"};
+    /// <summary>Ilmamäärä on laskettu (ARVIO), ei mitattu eikä syötetty käsin.</summary>
+    public bool AirflowIsEstimated=>airflowEstimate!=null;
+    /// <summary>Syy, miksi ilmamäärän arviota ei voitu laskea (null, kun virtaama on mitattu tai arvio onnistui).</summary>
+    public string? AirflowEstimateReason=>airflowEstimate==null?airflowReason:null;
+    public IlpAirflowEstimate.Result? AirflowEstimate=>airflowEstimate;
+    /// <summary>
+    /// Laskee ILP:n ilmamäärän arvion tämän kierroksen raakasyötteistä. Mitattu tai käsin
+    /// syötetty ilmamäärä voittaa arvion. Arvio lisätään vain analyysiin, ei lähetettävään näytteeseen.
+    /// </summary>
+    private void UpdateAirflowEstimate(IEnumerable<Input> rawInputs,DateTimeOffset now) {
+        airflowInjection=Array.Empty<Input>();airflowReason=null;
+        if(!CanSelectHeatingMode||SelectedProjectConfiguration?.IsAirHeatPump!=true){airflowEstimate=null;airflowSmoother.Clear();return;}
+        var raw=rawInputs.Concat(projectInputs).Concat(ActiveManualInputs.Select(m=>m.AsInput())).ToArray();
+        double? Read(string role)=>raw.LastOrDefault(i=>i.Fresh&&i.Role==role&&i.Channel.Value!=null)?.Channel.Value;
+        var heating=HeatingMode;
+        var flowRole=heating?"CondAirVolumeFlow":"AirVolumeFlow";
+        if(Read(flowRole) is >0){airflowEstimate=null;airflowSmoother.Clear();return;}
+        // Ilmakehän kohina (|p| < 0,5 bar) ei ole piirin paine, kuten webissä.
+        double? Circuit(string role)=>Read(role) is {} p&&Math.Abs(p)>=0.5?p:null;
+        var p1=Circuit("LowPressure");var p2=Circuit("HighPressure");
+        var reading=analysisReading;
+        var compressor=EffectiveCompressor;
+        var running=true;
+        if(reading!=null) {
+            var run=UnitRun.Classify(reading.payload,reading.calculated,SelectedProjectConfiguration?.PumpDown??false,measuredSuction:!ManualRoles.Contains("LowPressure"),ratedCurrentA:compressor.RatedCurrentA,ratedPowerW:compressor.NominalPowerW());
+            running=run!=UnitRunState.Stopped&&run!=UnitRunState.PumpDown;
+        }
+        var electricalW=Measurement.DisplayElectricalPowerW(reading,SelectedProjectConfiguration?.ElectricalMeterFactor??1);
+        var input=new IlpAirflowEstimate.Input(
+            heating,EffectiveFluid,electricalW,running,ilpDefrosting||ilpOperatingState=="SULATUS",
+            heating?p2:p1,heating?p1:p2,
+            Read("SuctionTemperature"),Read("ExpansionOutTemperature"),Read("LiquidTemperature"),
+            Read("EvapAirInTemperature")??Read("CondAirInTemperature"),Read("EvapAirOutTemperature")??Read("CondAirOutTemperature"),
+            Read("EvapAirInHumidity")??Read("CondAirInHumidity"),Read("EvapAirOutHumidity")??Read("CondAirOutHumidity"));
+        var outcome=IlpAirflowEstimate.Calculate(input);
+        airflowEstimate=airflowSmoother.Add(now,outcome.Ok);
+        airflowReason=outcome.Reason;
+        if(airflowEstimate==null)return;
+        var list=new List<Input>{new(new Channel("ARVIO-ILMAMAARA","Arvio",flowRole,"1",Kind.VolumeFlow,airflowEstimate.Value,"m³/h"),flowRole,true)};
+        if(!heating) {
+            // Jäähdytyksen arvio olettaa puuttuvan kosteuden 50 %:ksi (ARVIO), kuten webissä.
+            if(input.RhInPct==null)list.Add(new(new Channel("ARVIO-KOSTEUS","Arvio","EvapAirInHumidity","1",Kind.Humidity,IlpAirflowEstimate.DefaultRhPct,"%"),"EvapAirInHumidity",true));
+            if(input.RhOutPct==null)list.Add(new(new Channel("ARVIO-KOSTEUS","Arvio","EvapAirOutHumidity","1",Kind.Humidity,IlpAirflowEstimate.DefaultRhPct,"%"),"EvapAirOutHumidity",true));
+        }
+        airflowInjection=list.ToArray();
+    }
     public string IlpOperatingState=>ilpOperatingState;
     /// <summary>Kaavion ja otsikon tilateksti. Käsin valittu tila merkitään KÄSIN.</summary>
     public string IlpOperatingStateLabel=>ilpOperatingState+(SelectedProjectConfiguration?.ManualOperatingMode!=null?" · KÄSIN":"");
@@ -177,6 +229,7 @@ public sealed class Station : Notify, IDisposable {
     /// </summary>
     private Input[] WithOutdoorAirEstimate(IEnumerable<Input> raw,IEnumerable<Input> aligned) {
         var list=aligned.ToList();
+        foreach(var estimated in airflowInjection)if(!list.Any(i=>i.Fresh&&i.Role==estimated.Role&&i.Channel.Value!=null))list.Add(estimated);
         var resolved=ResolveOutdoorAir(raw.ToArray());
         if(resolved==null)return list.ToArray();
         Input Make(string role)=>new(new Channel(resolved.Estimated?"ARVIO-ULKOILMA":resolved.Manual?"PROJEKTI-IlpOutdoorAmbientTemperature":"MITTAUS-ULKOILMA","Ulkoilma",role,"1",Kind.Temperature,resolved.Value,"°C"),role,true);
@@ -670,7 +723,16 @@ public sealed class Station : Notify, IDisposable {
     private List<Input> projectInputs=new();
     public string[] ManualRoles=>ActiveManualInputs.Select(m=>m.Role.Id).Concat(projectInputs.Select(i=>i.Role)).Distinct().ToArray();
     /// <summary>Kennon imupuolelta johdettu ulkoilman ARVIO, ei mittaus eikä käsinarvo.</summary>
-    public string[] EstimatedRoles=>CurrentOutdoorAir()?.Estimated==true?new[]{"IlpOutdoorAmbientTemperature"}:Array.Empty<string>();
+    public string[] EstimatedRoles {
+        get {
+            var roles=new List<string>();
+            if(CurrentOutdoorAir()?.Estimated==true)roles.Add("IlpOutdoorAmbientTemperature");
+            if(AirflowEstimate is {} flow)roles.Add(flow.Heating?"CondAirVolumeFlow":"AirVolumeFlow");
+            return roles.ToArray();
+        }
+    }
+    /// <summary>Syy kaavion ilmamäärälaatikkoon, kun arviota ei saatu (muuten null).</summary>
+    public string? AirflowNote=>AirflowEstimateReason is {} reason?"syy: "+reason:null;
     public string ManualSummary=>ActiveManualInputs.Any()||ActiveManualCalculated.Any()?$"Analyysissä {ActiveManualInputs.Count()+ActiveManualCalculated.Count()} käsinarvoa":"Käsinarvot";
     public IReadOnlyList<Assessment> Assessments {
         get {
@@ -1030,7 +1092,7 @@ public sealed class Station : Notify, IDisposable {
             // Arviosta kerrotaan näkyvästi: käsinsyötetty virtaama tai
             // arvioitu/skaalattu sähköteho tekee COP:sta arvion.
             var hand=ManualRoles.Length>0;
-            return Format(value)+(hand?" (käsin)":DisplayReading?.CopIsEstimate==true?" (arvio)":"");
+            return Format(value)+(hand?" (käsin)":AirflowIsEstimated?" ARVIO":DisplayReading?.CopIsEstimate==true?" (arvio)":"");
         }
     }
     // Mittaus-välilehden tilarivi: samat arvot kuin tuloksissa, ei uutta laskentaa.
@@ -1049,7 +1111,25 @@ public sealed class Station : Notify, IDisposable {
             var kw=DisplayReading?.payload.GetValueOrDefault(LiveUsefulIsCooling?"evap_air_capacity_kw":"cond_air_capacity_kw");
             if(kw==null)return "—";
             var hand=ManualRoles.Any(r=>r is "AirVolumeFlow" or "CondAirVolumeFlow" or "WaterFlow" or "CondWaterFlow");
-            return Format(Math.Abs(kw.Value))+" kW"+(hand?" (käsin)":"");
+            return Format(Math.Abs(kw.Value))+" kW"+(hand?" (käsin)":AirflowIsEstimated?" ARVIO":"");
+        }
+    }
+    /// <summary>Arvion vaihteluväli (η 0,60–0,75) teholle ja COP:lle, tai syy, miksi arviota ei ole.</summary>
+    public string LiveUsefulNote {
+        get {
+            var kw=DisplayReading?.payload.GetValueOrDefault(LiveUsefulIsCooling?"evap_air_capacity_kw":"cond_air_capacity_kw");
+            if(AirflowEstimate is {} e&&kw!=null&&e.Value>0) {
+                var power=Math.Abs(kw.Value);
+                return "väli "+Format(power*e.Low/e.Value)+"–"+Format(power*e.High/e.Value)+" kW";
+            }
+            return kw==null&&AirflowEstimateReason is {} reason?"ei arviota: "+reason:"";
+        }
+    }
+    public string LiveCopNote {
+        get {
+            var cop=DisplayReading?.calculated.GetValueOrDefault("cop");
+            if(AirflowEstimate is {} e&&cop!=null&&e.Value>0)return "väli "+Format(cop*e.Low/e.Value)+"–"+Format(cop*e.High/e.Value);
+            return cop==null&&AirflowEstimateReason is {} reason&&DisplayReading?.payload.GetValueOrDefault("electrical_power_w")!=null?"ei arviota: "+reason:"";
         }
     }
     public string LiveElectricalPower=>Watts=="—"?"—":Watts+" kW";
@@ -1415,6 +1495,7 @@ public sealed class Station : Notify, IDisposable {
         foreach(var r in Rows){r.Link.Expire(now);r.Refresh();}
         var measured=Rows.Where(r=>(ElectricalEnabled || r.Role!="ElectricalPower")&&IsRoleRelevant(r.Role)).Select(r=>r.Input(now)).Concat(EspPressureInputs(now)).ToArray();
         DetectIlpOperatingState(measured);
+        UpdateAirflowEstimate(measured,now);
         var alignedPressure=AlignIlpPressureInputs(measured);
         Current=engine.Build(HardwareId,measured,ElectricalEnabled && MeterFresh && (!HasProject || SelectedProjectConfiguration?.SupplyPhase!=null) ? EffectivePower : null,EffectiveThreePhase,EffectiveFluid,EffectiveCompressor,now,out var partial,MeasuresHighPressure,HeatingMode,EffectiveElectricalMeter,SlotValues(now),evapMedium,condMedium,mediumOverrides,meterFactor,SelectedProjectConfiguration?.ElectricalMeterChannel??1);
         if(CanSelectHeatingMode){Current.payload["_status_operating_mode"]=HeatingMode?1:0;Current.payload["_status_defrost"]=ilpOperatingState=="SULATUS"?1:0;}
