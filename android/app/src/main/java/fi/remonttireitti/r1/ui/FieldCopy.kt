@@ -1,5 +1,6 @@
 package fi.remonttireitti.r1.ui
 
+import fi.remonttireitti.r1.measurement.IlpSuctionEstimate
 import fi.remonttireitti.r1.measurement.Assessment
 import fi.remonttireitti.r1.measurement.AssessmentLevel
 import fi.remonttireitti.r1.measurement.ElectricalSource
@@ -254,20 +255,29 @@ fun AppState.readinessRows(): List<ReadyRow> {
  * ESP32-paineanturin tila Laitteet-kortin otsikossa.
  *
  * Yhdistetty kortti näyttää syöttöjännitteen. Vika ja katkos erottuvat.
+ * Vika-arviointi on vain huoltoyhteen kanavasta (A0, matala) ja
+ * syöttöjännitteestä. Käyttämättömän A1-kanavan vika ei merkitse
+ * laitetta vikaantuneeksi.
  */
 fun espPressureStatus(reading: Esp32Protocol.Esp32Pressure?, connected: Boolean): String {
     if (!connected || reading == null) return "Ei yhteyttä"
-    val fault = reading.lowFault || reading.highFault || reading.supplyFault
-    if (fault) return "Vika"
+    if (espPressureHasFault(reading)) return "Vika"
     val volts = reading.supplyVolts?.let { "${fiNumber(it, 2)} V" } ?: return "Yhdistetty"
     return "Yhdistetty · $volts"
 }
+
+/**
+ * Onko huoltoyhteen paine (A0) tai syöttöjännite vialla.
+ *
+ * A1 (korkeakanava) voi olla irti tai tyhjä; sen vika ei kuulu tähän.
+ */
+fun espPressureHasFault(reading: Esp32Protocol.Esp32Pressure): Boolean =
+    reading.lowFault || reading.supplyFault
 
 /** Vian tarkennus avatussa kortissa. */
 fun espPressureFaultText(reading: Esp32Protocol.Esp32Pressure): String {
     val parts = buildList {
         if (reading.lowFault) add("matalapaine")
-        if (reading.highFault) add("korkeapaine")
         if (reading.supplyFault) add("syöttöjännite")
     }
     return if (parts.isEmpty()) "Ei vikaa" else "Vika: ${parts.joinToString(", ")}"
@@ -552,3 +562,51 @@ fun isLinkFailure(raw: String): Boolean {
     )
     return markers.any { text.contains(it) }
 }
+
+/**
+ * Mittaus-näkymän tilarivi, sama idea kuin verkossa (#399 / #407).
+ *
+ * Sähköteho on mitattu. Lämpö- tai jäähdytysteho ja COP näytetään vain,
+ * kun ilmamäärä (tai muu teholaskenta) on olemassa: 700 m³/h -oletusta
+ * ei käytetä, puuttuva arvo on "—".
+ */
+data class LiveRunStatus(
+    val modeText: String,
+    val electricalKw: Double?,
+    val powerLabel: String,
+    val powerKw: Double?,
+    val cop: Double?,
+)
+
+fun liveRunStatus(
+    heatingMode: Boolean,
+    defrosting: Boolean,
+    electricalKw: Double?,
+    ratedPowerW: Double? = null,
+    evapCapacityKw: Double? = null,
+    condCapacityKw: Double? = null,
+    circuitCop: Double? = null,
+    sideCop: Double? = null,
+    condSideCop: Double? = null,
+): LiveRunStatus {
+    val idle = IlpSuctionEstimate.electricallyIdle(electricalKw, ratedPowerW)
+    val modeText = when {
+        defrosting -> "Sulatus"
+        idle -> "Pois"
+        heatingMode -> "Lämmitys päällä"
+        else -> "Jäähdytys päällä"
+    }
+    val powerKw = (if (heatingMode) condCapacityKw else evapCapacityKw)?.takeIf { it > 0.0 }
+    val cop = (circuitCop ?: if (heatingMode) condSideCop else sideCop)
+        ?.takeIf { it > 0.0 && powerKw != null }
+    return LiveRunStatus(
+        modeText = modeText,
+        electricalKw = electricalKw,
+        powerLabel = if (heatingMode) "Lämpöteho" else "Jäähdytysteho",
+        powerKw = powerKw,
+        cop = cop,
+    )
+}
+
+fun liveRunStatusValue(value: Double?, unit: String = "kW"): String =
+    value?.let { "${fiNumber(it, 2)}${if (unit.isEmpty()) "" else " $unit"}" } ?: "—"

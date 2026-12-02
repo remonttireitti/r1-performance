@@ -75,6 +75,21 @@ class Esp32ProtocolTest {
     }
 
     @Test
+    fun `unused high-channel fault does not drop the service-port pressure`() {
+        val body = """
+            {"p_low":25.3,"p_high":null,"v_supply":4.88,
+             "ratio_low":0.5493,"ratio_high":0.012,
+             "fault_low":0,"fault_high":1,"fault_supply":0}
+        """.trimIndent()
+        val pressure = Esp32Protocol.parseTelemetry(body)!!.pressure!!
+        assertFalse(pressure.lowFault)
+        assertTrue(pressure.highFault)
+        assertFalse(pressure.supplyFault)
+        assertEquals(25.3, pressure.usableLowBarG!!, 1e-9)
+        assertNull(pressure.usableHighBarG)
+    }
+
+    @Test
     fun `missing pressure is computed from the ratio when the channel is healthy`() {
         val body = """{"ratio_low":0.5,"fault_low":0,"fault_supply":0,"offset_low":0.0}"""
         val pressure = Esp32Protocol.parseTelemetry(body)!!.pressure!!
