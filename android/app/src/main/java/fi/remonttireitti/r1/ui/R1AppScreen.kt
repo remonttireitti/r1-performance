@@ -2139,7 +2139,6 @@ private fun ReportPanel(
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Button(
                 onClick = if (report.recording) onStop else onStart,
