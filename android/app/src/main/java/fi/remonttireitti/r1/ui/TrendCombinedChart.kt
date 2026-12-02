@@ -60,7 +60,7 @@ fun TrendCombinedChartCard(
     allowedKeys: Set<String>? = null,
 ) {
     PanelCard(title = TrendChartCopy.TITLE) {
-        Text(
+        WebHintText(
             TrendChartCopy.SUBTITLE_COMBINED,
             style = MaterialTheme.typography.bodySmall,
             color = R1Colors.TextMuted,
@@ -101,7 +101,7 @@ fun TrendCombinedChartCard(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        Text(
+        WebHintText(
             TrendChartCopy.EXPLANATION_COMBINED,
             style = MaterialTheme.typography.bodySmall,
             color = R1Colors.TextSubtle,

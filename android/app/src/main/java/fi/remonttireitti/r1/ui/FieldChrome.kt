@@ -38,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -159,7 +161,7 @@ fun RecordingActionBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = if (isCompactHeight()) 4.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (recordingActive) {
@@ -338,7 +340,7 @@ fun ProjectFactsCard(state: AppState) {
         }
         FactLine("Toiminto", mode)
         Spacer(modifier = Modifier.height(8.dp))
-        Text(
+        WebHintText(
             "Kylmäaine, syöttövaihe, mittausprofiili ja käsinpisteet tulevat web-projektista. " +
                 WEB_EDIT_HINT + ". Sähkömittarin osoite tallennetaan Laitteet-välilehdeltä, " +
                 "koska web ei ole lähiverkossa." +
@@ -356,6 +358,22 @@ fun ProjectFactsCard(state: AppState) {
 /** Yksi lukutilan rivi. */
 @Composable
 private fun FactLine(label: String, value: String) {
+    // Kapealla näytöllä tai isolla fontilla nimi ja arvo pinotaan päällekkäin,
+    // jotta nimi ei purkaudu yhden kirjaimen sarakkeeksi.
+    val stacked = isCompactWidth() &&
+        (LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.15f)
+    if (stacked) {
+        Column(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 4.dp)) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = R1Colors.TextMuted)
+            Text(
+                value,
+                style = MaterialTheme.typography.titleSmall,
+                color = R1Colors.Text,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        return
+    }
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -371,6 +389,8 @@ private fun FactLine(label: String, value: String) {
             style = MaterialTheme.typography.titleSmall,
             color = R1Colors.Text,
             fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End,
+            modifier = if (isCompactWidth()) Modifier.weight(1.3f) else Modifier,
         )
     }
 }

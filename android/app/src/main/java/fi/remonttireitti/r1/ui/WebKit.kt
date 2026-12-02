@@ -18,12 +18,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,15 +61,47 @@ const val CompactWidthDp = 600
 /** Matalan näytön raja: puhelimen vaakanäyttö, ei Galaxy Tab Active3. */
 const val CompactHeightDp = 500
 
+/** Leveysluokan raja medium -> expanded (Material window size class). */
+const val ExpandedWidthDp = 840
+
+/**
+ * Näytön leveysluokka (Material window size class).
+ *
+ *  - [Compact] alle 600 dp: puhelin pystysuunnassa. Käytössä tiivis asettelu:
+ *    paineet vierekkäin, kaksi saraketta, tiivis yläpalkki.
+ *  - [Medium] 600-839 dp: iso puhelin vaakasuunnassa tai pieni tabletti.
+ *  - [Expanded] vähintään 840 dp: tabletti (Galaxy Tab Active3) ja leveämmät.
+ *
+ * Medium ja Expanded käyttävät tabletin nykyistä asettelua.
+ */
+enum class WidthClass { Compact, Medium, Expanded }
+
+/** Leveysluokka dp-leveydestä. */
+fun widthClassOf(widthDp: Int): WidthClass = when {
+    widthDp < CompactWidthDp -> WidthClass.Compact
+    widthDp < ExpandedWidthDp -> WidthClass.Medium
+    else -> WidthClass.Expanded
+}
+
+/** Nykyisen ikkunan leveysluokka. */
+@Composable
+@ReadOnlyComposable
+fun currentWidthClass(): WidthClass = widthClassOf(LocalConfiguration.current.screenWidthDp)
+
 /** Onko näyttö kapea puhelin, ei Galaxy Tab Active3. */
 @Composable
 @ReadOnlyComposable
-fun isCompactWidth(): Boolean = LocalConfiguration.current.screenWidthDp < CompactWidthDp
+fun isCompactWidth(): Boolean = currentWidthClass() == WidthClass.Compact
 
 /** Onko näyttö matala (tyypillisesti puhelin vaakasuunnassa). */
 @Composable
 @ReadOnlyComposable
 fun isCompactHeight(): Boolean = LocalConfiguration.current.screenHeightDp < CompactHeightDp
+
+/** Tiivis asettelu: kapea puhelin tai matala (vaaka) näyttö. */
+@Composable
+@ReadOnlyComposable
+fun isDense(): Boolean = isCompactWidth() || isCompactHeight()
 
 /** Kortin pyöristys ja ääriviiva. */
 val WebCardShape = RoundedCornerShape(18.dp)
@@ -80,7 +119,8 @@ val WebCardShape = RoundedCornerShape(18.dp)
 @Composable
 fun WebCard(
     modifier: Modifier = Modifier,
-    padding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(16.dp),
+    padding: androidx.compose.foundation.layout.PaddingValues =
+        androidx.compose.foundation.layout.PaddingValues(if (isCompactWidth()) 12.dp else 16.dp),
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     Column(
@@ -106,6 +146,8 @@ fun WebCard(
  * @param items näytettävät kohteet
  * @param minColumnWidth yhden sarakkeen vähimmäisleveys
  * @param gap rivien ja sarakkeiden väli
+ * @param minColumns sarakkeiden vähimmäismäärä (puhelimella 2, jotta esimerkiksi
+ *   matala- ja korkeapaine ovat vierekkäin)
  * @param content yhden kohteen sisältö
  */
 @Composable
@@ -114,10 +156,12 @@ fun <T> WebResponsiveGrid(
     minColumnWidth: Dp,
     gap: Dp,
     modifier: Modifier = Modifier,
+    minColumns: Int = 1,
     content: @Composable (T) -> Unit,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val widthColumns = floor((maxWidth + gap) / (minColumnWidth + gap)).toInt().coerceAtLeast(1)
+        val widthColumns = floor((maxWidth + gap) / (minColumnWidth + gap)).toInt()
+            .coerceAtLeast(minColumns.coerceAtLeast(1))
         // Tyhjät solut näyttävät epätasaisilta, joten sarakkeita ei ole
         // enempää kuin kohteita on.
         val columns = minOf(widthColumns, items.size.coerceAtLeast(1))
@@ -160,7 +204,8 @@ fun WebKicker(text: String, modifier: Modifier = Modifier, color: Color = R1Colo
  *
  * @param kicker pieni yläotsikko
  * @param title osaston nimi
- * @param subtitle lisätieto
+ * @param subtitle lisätieto (puhelimella info-painikkeen takana)
+ * @param alwaysShowSubtitle näytä lisätieto aina, myös puhelimella (esimerkiksi asennettu versio)
  * @param trailing oikean puolen sisältö (esimerkiksi nappi)
  */
 @Composable
@@ -169,27 +214,61 @@ fun WebSectionHead(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    alwaysShowSubtitle: Boolean = false,
     trailing: @Composable (() -> Unit)? = null,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            WebKicker(kicker)
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = R1Colors.Text,
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = R1Colors.TextMuted)
+    // Puhelimella (compact) selitteet ovat tiiviin info-painikkeen takana,
+    // jotta mittarit ja kaaviot saavat tilan. Teksti avautuu napautuksella;
+    // mitään tietoa ei poisteta. Tabletilla selite näkyy kuten ennen.
+    val compact = isDense()
+    val hasInfo = compact && !alwaysShowSubtitle && !subtitle.isNullOrBlank()
+    var infoOpen by remember { mutableStateOf(false) }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                if (!compact) {
+                    WebKicker(kicker)
+                    Spacer(modifier = Modifier.height(3.dp))
+                }
+                Text(
+                    text = title,
+                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    color = R1Colors.Text,
+                )
+                if ((!compact || alwaysShowSubtitle) && !subtitle.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = R1Colors.TextMuted)
+                }
             }
+            if (hasInfo) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { infoOpen = !infoOpen },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = if (infoOpen) "Piilota selite" else "Näytä selite",
+                        tint = if (infoOpen) R1Colors.PrimaryText else R1Colors.TextMuted,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            trailing?.invoke()
         }
-        trailing?.invoke()
+        if (hasInfo && infoOpen) {
+            Text(
+                text = "$kicker · $subtitle",
+                style = MaterialTheme.typography.bodySmall,
+                color = R1Colors.TextMuted,
+            )
+        }
     }
 }
 
@@ -304,7 +383,7 @@ fun WebPrimaryButton(
             containerColor = if (danger) R1Colors.Danger else R1Colors.Primary,
             contentColor = Color.White,
         ),
-        modifier = modifier.heightIn(min = 56.dp),
+        modifier = modifier.heightIn(min = if (isCompactHeight()) 44.dp else 56.dp),
     ) {
         Text(
             text = text,
@@ -413,7 +492,7 @@ fun WebBottomNav(
                 Spacer(modifier = Modifier.height(5.dp))
                 Text(
                     text = tab.label,
-                    style = MaterialTheme.typography.labelLarge.copy(
+                    style = (if (isCompactWidth()) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge).copy(
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     ),
                     color = if (active) R1Colors.PrimaryText else R1Colors.TextMuted,
@@ -422,5 +501,56 @@ fun WebBottomNav(
                 )
             }
         }
+    }
+}
+
+/**
+ * Selitysteksti, joka tabletilla näkyy sellaisenaan.
+ *
+ * Puhelimella (compact) teksti on tiiviin info-painikkeen takana ja avautuu
+ * napautuksella, jotta mittarit ja kaaviot saavat tilan. Tietoa ei poisteta.
+ *
+ * @param text selitys
+ * @param modifier asettelu
+ * @param style tekstityyli
+ * @param color tekstin väri
+ */
+@Composable
+fun WebHintText(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodySmall,
+    color: Color = R1Colors.TextMuted,
+) {
+    if (!isDense()) {
+        Text(text = text, style = style, color = color, modifier = modifier)
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 40.dp)
+                .clip(CircleShape)
+                .clickable { open = !open }
+                .padding(end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = if (open) R1Colors.PrimaryText else R1Colors.TextMuted,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Text(
+                text = if (open) "Piilota selite" else "Selite",
+                style = MaterialTheme.typography.labelLarge,
+                color = R1Colors.TextMuted,
+            )
+        }
+        if (open) Text(text = text, style = style, color = color)
     }
 }

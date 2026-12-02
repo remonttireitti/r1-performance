@@ -3,6 +3,8 @@ package fi.remonttireitti.r1.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,59 +89,9 @@ fun WebTopBar(
     val project = state.projects.firstOrNull { it.id == state.projectId }
     val compact = isCompactWidth()
     val compactH = isCompactHeight()
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(R1Colors.BgSurface)
-            .border(1.dp, R1Colors.Border, RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
-            .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compactH) 6.dp else 12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            WebBrandMark(size = 40)
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                WebKicker("BESTCOOL · KYLMÄÄPIRIIN ANALYSAATTORI")
-                Spacer(modifier = Modifier.height(2.dp))
-                ProjectTitle(
-                    projects = state.projects,
-                    selectedId = state.projectId,
-                    loading = state.projectsLoading,
-                    onSelect = onSelectProject,
-                    onOpen = onRefreshProjects,
-                )
-                val details = listOfNotNull(
-                    project?.siteLabel?.takeIf { it.isNotBlank() },
-                    project?.equipmentType?.takeIf { it.isNotBlank() },
-                    state.refrigerant.takeIf { it.isNotBlank() },
-                )
-                if (details.isNotEmpty()) {
-                    Text(
-                        text = details.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = R1Colors.TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            ThemeToggleButton(dark = state.themeMode.isDark, onToggle = onToggleTheme)
-            if (!compact) {
-                Spacer(modifier = Modifier.width(8.dp))
-                HeaderChip(
-                    label = state.recordingCaption(),
-                    detail = "",
-                    ok = state.recordingActive,
-                    onClick = onToggleRecording,
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(if (compactH) 6.dp else 10.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+    // Matala vaakanäyttö (puhelin vaaka): tilapillerit samalle riville otsikon kanssa.
+    val inline = compactH && !compact
+        val chips: @Composable () -> Unit = {
             if (compact) {
                 HeaderChip(
                     label = state.recordingCaption(),
@@ -188,6 +140,90 @@ fun WebTopBar(
                     onClick = onOpenUpdate,
                 )
             }
+            // Puhelimella alapalkin tilarivi on piilotettu, joten jako ja
+            // lähettämättömät mittaukset näkyvät täällä.
+            if (compact || compactH) {
+                HeaderChip(
+                    label = state.shareStatusText,
+                    detail = "",
+                    ok = state.shareStatusText.startsWith("Jakaa"),
+                )
+                if (state.pendingUpload > 0) {
+                    HeaderChip(label = "${state.pendingUpload} odottaa", detail = "", ok = false)
+                }
+            }
+        }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(R1Colors.BgSurface)
+            .border(1.dp, R1Colors.Border, RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
+            .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compactH) 6.dp else 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            WebBrandMark(size = if (compact) 32 else 40)
+            Spacer(modifier = Modifier.width(if (compact) 10.dp else 12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                if (!compact && !compactH) {
+                    WebKicker("BESTCOOL · KYLMÄÄPIRIIN ANALYSAATTORI")
+                    Spacer(modifier = Modifier.height(2.dp))
+                }
+                ProjectTitle(
+                    projects = state.projects,
+                    selectedId = state.projectId,
+                    loading = state.projectsLoading,
+                    onSelect = onSelectProject,
+                    onOpen = onRefreshProjects,
+                )
+                val details = listOfNotNull(
+                    project?.siteLabel?.takeIf { it.isNotBlank() },
+                    project?.equipmentType?.takeIf { it.isNotBlank() },
+                    state.refrigerant.takeIf { it.isNotBlank() },
+                )
+                if (details.isNotEmpty()) {
+                    Text(
+                        text = details.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = R1Colors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (inline) {
+                Row(
+                    modifier = Modifier.weight(1.4f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) { chips() }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            ThemeToggleButton(dark = state.themeMode.isDark, onToggle = onToggleTheme)
+            if (!compact) {
+                Spacer(modifier = Modifier.width(8.dp))
+                HeaderChip(
+                    label = state.recordingCaption(),
+                    detail = "",
+                    ok = state.recordingActive,
+                    onClick = onToggleRecording,
+                )
+            }
+        }
+        if (!inline) Spacer(modifier = Modifier.height(if (compactH || compact) 6.dp else 10.dp))
+        if (inline) {
+            // Pillerit ovat jo otsikkorivillä.
+        } else if (compact) {
+            // Puhelimella tilapillerit ovat yhdellä vieritettävällä rivillä,
+            // jotta ne eivät vie useaa riviä sisällön päältä.
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) { chips() }
+        } else {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) { chips() }
         }
     }
 }
@@ -298,10 +334,12 @@ private fun ProjectTitle(
         ) {
             Text(
                 text = selected?.name ?: "Ei mittausprojektia",
-                style = MaterialTheme.typography.titleLarge,
+                style = if (isCompactWidth()) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                 color = if (selected == null) R1Colors.TextMuted else R1Colors.Text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                // Nimi lyhenee ensin, jotta valintanuoli pysyy näkyvissä.
+                modifier = Modifier.weight(1f, fill = false),
             )
             Icon(
                 imageVector = Icons.Filled.ExpandMore,

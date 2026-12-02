@@ -32,11 +32,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fi.remonttireitti.r1.ui.WebCardShape
 import fi.remonttireitti.r1.ui.isCompactHeight
+import fi.remonttireitti.r1.ui.isCompactWidth
 import fi.remonttireitti.r1.ui.theme.R1Colors
 import kotlin.math.floor
 
 private val TileGap = 12.dp
 private val TileMinColumn = 200.dp
+private val TileMinColumnCompact = 140.dp
 private val TallMinHeight = 320.dp
 
 /**
@@ -58,7 +60,9 @@ fun TileGrid(
     content: @Composable (TileConfig) -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val columns = floor((maxWidth + TileGap) / (TileMinColumn + TileGap)).toInt().coerceIn(1, 4)
+        // Puhelimella (compact) pienet ruudut menevät kahteen sarakkeeseen.
+        val minColumn = if (isCompactWidth()) TileMinColumnCompact else TileMinColumn
+        val columns = floor((maxWidth + TileGap) / (minColumn + TileGap)).toInt().coerceIn(1, 4)
         Column(verticalArrangement = Arrangement.spacedBy(TileGap)) {
             TileLayouts.rows(layout.tiles, columns).forEach { row ->
                 if (row.size == 1 && row[0].size == TileSize.Wide) {
