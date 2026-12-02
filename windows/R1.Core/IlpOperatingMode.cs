@@ -36,10 +36,10 @@ public static class IlpOperatingMode {
     ///
     /// ILP:n 4-tieventtiili kääntää saman putken suunnan, joten paksu putki (T1)
     /// on jäähdytyksessä imukaasu (viileä) ja lämmityksessä kuumakaasu (kuuma.
-    /// Ulkoyksikön kenno (T3) on jäähdytyksessä lauhdutin (lämmin) ja lämmityksessä
-    /// höyrystin (kylmä). Kun T1 on kuumempi kuin T3, kylmäaine jäähtyy
-    /// ulkoyksikössä ja laite on lämmitystilassa. Tämä tunnus toimii myös silloin
-    /// kun ilma-anturit eivät ole käytettävissä.
+    /// Ulkoyksikön kennon anturi (T3) on imupuolella: lukema ei ole kennon
+    /// todellinen haihtumis- tai lauhtumislämpötila, vaan lähellä ulkoilmaa.
+    /// Tunnistus vertaa silti T1:n ja T3:n eroa, koska paksun putken lämpötila
+    /// erottuu ulkoilman läheisestä lukemasta. T3:a ei käytetä haihtumislämpönä.
     /// </summary>
     public static string? FromRefrigerant(double? thickPipeC,double? outdoorCoilC) {
         if(thickPipeC is not {} thick||outdoorCoilC is not {} coil)return null;

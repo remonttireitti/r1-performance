@@ -2398,6 +2398,49 @@ Test("ILP:n automaattisessa tilassa profiili ja vaatimukset seuraavat todellista
     using var cooling=JsonDocument.Parse("{\"id\":\"p\",\"equipment_type\":\"air_to_air_hp\",\"operating_mode\":\"cooling\",\"measurement_profile\":\"split_heating\"}");
     Assert(ProjectConfiguration.Parse(cooling.RootElement).MeasurementProfile.Id=="split_cooling","käsin tila määrää profiilin");
 });
+Test("Ulkoilma arvioidaan kennon imupuolen lukemasta, ei haihtumislämpönä",()=>{
+    // Kenno on 0–2 K kylmempi kuin ulkoilma: arvio on kenno + 1 K.
+    Near(OutdoorAirEstimate.FromCoil(4),5);
+    Near(OutdoorAirEstimate.CoilOffsetK,1);
+    Near(OutdoorAirEstimate.AgreeMaxK,3);
+    // Ulkoilma puuttuu: käytetään kennon arviota.
+    var missing=OutdoorAirEstimate.Resolve(null,false,4,false);
+    Assert(missing!=null&&missing.Estimated,"puuttuva ulkoilma on arvio");
+    Near(missing!.Value,5);
+    // Mitattu ulkoilma täsmää kennon kanssa: mittaus voittaa.
+    var match=OutdoorAirEstimate.Resolve(5.2,true,4,false);
+    Assert(match!=null&&match.Measured&&!match.Estimated,"täsmäävä mittaus voittaa");
+    Near(match!.Value,5.2);
+    // Käsinarvo täsmää: käsinarvo voittaa, ei merkitä arvioksi.
+    var hand=OutdoorAirEstimate.Resolve(4.5,false,4,false);
+    Assert(hand!=null&&hand.Manual&&!hand.Estimated,"täsmäävä käsinarvo säilyy");
+    Near(hand!.Value,4.5);
+    // Pieni bulb poikkeaa kennosta selvästi: käytetään kennon arviota.
+    var disagree=OutdoorAirEstimate.Resolve(12,true,4,false);
+    Assert(disagree!=null&&disagree.Estimated,"poikkeava bulb väistyy");
+    Near(disagree!.Value,5);
+    // Sulatuksessa kennon lukemaa ei käytetä, koska kenno voi olla eri kuin ulkoilma.
+    var defrost=OutdoorAirEstimate.Resolve(null,false,4,true);
+    Assert(defrost==null,"sulatuksessa ei arviota ilman ulkoilmaa");
+    var defrostKeep=OutdoorAirEstimate.Resolve(6,true,4,true);
+    Assert(defrostKeep!=null&&defrostKeep.Measured&&!defrostKeep.Estimated,"sulatuksessa mittaus säilyy");
+    Near(defrostKeep!.Value,6);
+    // Ilman kennoa jäljelle jää vain ulkoilma.
+    var onlyAir=OutdoorAirEstimate.Resolve(-2,false,null,false);
+    Assert(onlyAir!=null&&onlyAir.Manual,"vain käsinarvo");
+    Near(onlyAir!.Value,-2);
+});
+Test("ILP:n alijäähtymisen arvio käyttää ulkoilmaa, ei sisäilmaa",()=>{
+    var rules=new AssessmentEngine();
+    // ILP: cond_air_in_c voi olla sisäilma, joten sitä ei käytetä ulkoilmana.
+    var indoor=new Reading("t","t",new(){["t_liquid_c"]=8.0,["cond_air_in_c"]=22.0,["ilp_outdoor_ambient_c"]=3.0},new(){["subcooling_c"]=18.0,["superheat_c"]=6.0});
+    var ilp=rules.Evaluate(indoor,"R32","txv",new(),Array.Empty<string>(),condSide:"air",equipmentType:"air_to_air_hp");
+    var note=ilp.Single(a=>a.Title.StartsWith("Alijäähdytys"));
+    Assert(note.Level==AssessmentLevel.Reference,"ILP:n ulkoilma 0–10 K nesteen alapuolella");
+    var noOutdoor=new Reading("t","t",new(){["t_liquid_c"]=8.0,["cond_air_in_c"]=22.0},new(){["subcooling_c"]=18.0,["superheat_c"]=6.0});
+    var missing=rules.Evaluate(noOutdoor,"R32","txv",new(),Array.Empty<string>(),condSide:"air",equipmentType:"air_to_air_hp").Single(a=>a.Title.StartsWith("Alijäähdytys"));
+    Assert(missing.Level==AssessmentLevel.Note,"ilman ILP-ulkoilmaa ei käytetä sisäilmaa");
+});
 Console.WriteLine($"RESULT {passed} passed, {failed} failed");return failed==0 ? 0 : 1;
 public sealed class StubHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send) : HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>send(request);

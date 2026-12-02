@@ -64,6 +64,9 @@ public sealed class CircuitView : FrameworkElement {
     public static readonly DependencyProperty ManualRolesProperty=DependencyProperty.Register(nameof(ManualRoles),typeof(string[]),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
     public string[]? ManualRoles {get=>(string[]?)GetValue(ManualRolesProperty);set=>SetValue(ManualRolesProperty,value);}
     private bool IsManualRole(string role)=>ManualRoles?.Contains(role)==true;
+    public static readonly DependencyProperty EstimatedRolesProperty=DependencyProperty.Register(nameof(EstimatedRoles),typeof(string[]),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
+    public string[]? EstimatedRoles {get=>(string[]?)GetValue(EstimatedRolesProperty);set=>SetValue(EstimatedRolesProperty,value);}
+    private bool IsEstimatedRole(string role)=>EstimatedRoles?.Contains(role)==true;
     private string SourceLabel(string label,string role)=>label;
     /// <summary>
     /// ILP:n toimintatila: jäähdytys, lämmitys tai null.
@@ -550,7 +553,7 @@ public sealed class CircuitView : FrameworkElement {
                 ? port.Item1=="In"?"IlpOutdoorAmbientTemperature":"DischargeTemperature"
                 : prefix+(air?"Air":"")+port.Item1+"Temperature";
             var temperature=Role(portRole);
-            var kind=SourceKindFor(temperature!=null,IsManualRole(portRole));
+            var kind=SourceKindFor(temperature!=null,IsManualRole(portRole),IsEstimatedRole(portRole));
             var sensor=ilp?(isIndoor?(port.Item1=="In"?"T5":"T6"):(port.Item1=="Out"?"T4":null)):null;
             var pointCaption=sensor==null?SourceLabel(portRole=="IlpOutdoorAmbientTemperature"?"ULKOILMA":port.Item3,portRole):sensor+" · "+port.Item3;
             Text(dc,pointCaption,x,port.Item2+11,9.5,Muted);

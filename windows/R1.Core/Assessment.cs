@@ -228,7 +228,7 @@ public sealed class AssessmentEngine {
         }
         if(c.GetValueOrDefault("superheat_c") is {} sh){var eev=expansion=="eev";var lo=eev?2.0:4;var hi=eev?8.0:12;var gap=sh<lo?lo-sh:sh>hi?sh-hi:0;var level=gap==0?AssessmentLevel.Reference:gap<2?AssessmentLevel.Note:AssessmentLevel.Warning;result.Add(BySuction(new(level,$"Tulistus {F(sh)} K · {(eev?"EEV":"TXV")}",sh<0?"Negatiivinen laskennallinen tulistus: tarkista kylmäaine, paine ja anturin mittauspaikka. Lukema ei yksin osoita venttiilivikaa.":$"Yleinen vertailu {lo}–{hi} K, ei säätöohje. "+(gap>0?"Arvo poikkeaa vertailusta: tarkista kuorma, anturipaikat ja valmistajan tavoite.":"Arvo on vertailualueella; varmista silti valmistajan tavoite ja käyttötila."))));}
         if(showFunctional&&p.GetValueOrDefault("p_high_barg")!=null&&c.GetValueOrDefault("cond_saturation_c") is {} condSat){var gap=Math.Max(35-condSat,condSat-45);if(gap>0){var level=gap<2?AssessmentLevel.Note:AssessmentLevel.Warning;result.Add(new(level,$"Lauhtumislämpö {F(condSat)} °C","Lauhtumislämpö on laskettu korkeapaineesta kuplapisteenä. Vertailualue 35–45 °C."+(gap<2?" Poikkeama on alle 2 K, joten kyse on tiedosta.":"")));}}
-        if(c.GetValueOrDefault("subcooling_c") is {} sc)result.Add(SubcoolingNote(sc,EquipmentSides.IsAir(condSide),p.GetValueOrDefault("t_liquid_c"),p.GetValueOrDefault("cond_air_in_c")));
+        if(c.GetValueOrDefault("subcooling_c") is {} sc)result.Add(SubcoolingNote(sc,EquipmentSides.IsAir(condSide),p.GetValueOrDefault("t_liquid_c"),OutdoorAirC(p,equipmentType)));
         if(p.GetValueOrDefault("p_low_barg") is {} low&&p.GetValueOrDefault("p_high_barg") is {} high&&low+1.01325>0){var ratio=(high+1.01325)/(low+1.01325);var range=RatioRange(fluid);var outside=ratio<1.15||range is {} r&&(ratio<r.Min*.8||ratio>r.Max*1.15);result.Add(BySuction(new(outside?AssessmentLevel.Warning:AssessmentLevel.Reference,$"Painesuhde {F(ratio)}",ratio<1.15?"Paine-ero on pieni: kompressori voi olla pysähtynyt tai järjestelmä tasaantumassa. Tarkista käyntitila ennen vian arviointia.":range is {} rr?$"{fluid}:n suuntaa-antava vertailu {F(rr.Min)}–{F(rr.Max)} (höyrystyminen 0–7 °C, lauhtuminen 35–55 °C). Käyttötila ja kuorma vaikuttavat.":"Painesuhde käyttää absoluuttipaineita. Kylmäaineelle ei ole tämän käyttöalueen vertailua.")));}
         if(electricalEnabled&&c.GetValueOrDefault("cop")==null){var meterCurrent=meterCurrentScaled;var meterIdle=p.GetValueOrDefault("_status_electrical_connected")==1&&meterCurrent is >=0&&meterCurrent<=0.5;var reason=reading.CopBlockReason??(meterIdle?"Sähkömittari on yhteydessä, mutta lukee 0 A: laite on todennäköisesti pois päältä tai mittari ei ole asennettu mittaamaan.":powerW is not >50?"Sähköteho puuttuu tai kuorma on liian pieni luotettavaan COP-arvioon.":string.IsNullOrWhiteSpace(compressor.Manufacturer)?"Projektin kompressori- ja suoritusarvot puuttuvat.":"Lämpötehon laskentaan tarvittavat mittaukset tai kompressorin suoritusarvot puuttuvat.");result.Add(new(AssessmentLevel.Limitation,"COP ei ole arvioitavissa",reason+" Puuttuva COP ei tarkoita nillahyötysuhdetta."));}
         // Lämpöpumpun COP:n peruste kerrotaan: hyödyllinen teho on lämmitystilassa
@@ -254,6 +254,18 @@ public sealed class AssessmentEngine {
     /// Ilman ulkolämpötilaa korkea alijäähdytys on havainto. Alle 2 K voi
     /// silti tarkoittaa vajaata täyttöä.
     /// </summary>
+    /// <summary>
+    /// Ulkoilman lämpötila arviointiin.
+    ///
+    /// ILP:llä käytetään ilp_outdoor_ambient_c (mittaus, käsin tai kennon
+    /// imupuolelta johdettu ARVIO). Lauhduttimen tuloilmaa ei käytetä, koska
+    /// se voi olla sisäilma. Muilla ilmalauhduttimilla tuloilma on ulkoilma.
+    /// </summary>
+    private static double? OutdoorAirC(IReadOnlyDictionary<string,double?> payload,string equipmentType)=>
+        equipmentType=="air_to_air_hp"
+            ?payload.GetValueOrDefault("ilp_outdoor_ambient_c")
+            :payload.GetValueOrDefault("ilp_outdoor_ambient_c")??payload.GetValueOrDefault("cond_air_in_c");
+
     private static Assessment SubcoolingNote(double sc,bool airCondenser,double? liquidC,double? outdoorC) {
         var title=$"Alijäähdytys {F(sc)} K";
         if(sc<0)return new(AssessmentLevel.Warning,title,"Negatiivinen alijäähdytys: tarkista nestelinjan mittauspaikka, kylmäaine ja paine. Tulos ei yksin osoita kylmäainevajetta.");
