@@ -28,6 +28,7 @@ public partial class MainWindow : Window {
         try{station=new Station(smoke);DataContext=station;Board.Attach(station);}
         catch(Exception e){MessageBox.Show("R1 Mittari PC ei voinut avata paikallisia asetuksia. Tiedostoja ei poistettu.\n"+e.Message,"R1 Mittari PC");throw;}
         SchematicView.ManualPointEdit+=OnSchematicManualEdit;
+        SchematicView.OperatingModeEdit+=OnOperatingModeEdit;
         Loaded+=async(_,_)=> {
             if(Environment.GetEnvironmentVariable("R1_UI_PREVIEW_ROOT")==null) station.Start();
             if(smoke) {
@@ -175,6 +176,7 @@ public partial class MainWindow : Window {
         view.SetBinding(CircuitView.HeatingModeProperty, new System.Windows.Data.Binding("HeatingMode"));
         view.SetBinding(CircuitView.RecordingActiveProperty, new System.Windows.Data.Binding("RecordingActive"));
         view.ManualPointEdit+=OnSchematicManualEdit;
+        view.OperatingModeEdit+=OnOperatingModeEdit;
         var viewbox = new Grid { Children = { view } };
         var zoomText=new TextBlock{Text="135 %",Foreground=new SolidColorBrush(Color.FromRgb(0xE2,0xE8,0xF0)),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,0,4,0),MinWidth=48,TextAlignment=TextAlignment.Center};
         void SetZoom(double value){view.ZoomFactor=Math.Clamp(value,.7,2.4);zoomText.Text=$"{view.ZoomFactor:P0}";}
@@ -443,6 +445,21 @@ public partial class MainWindow : Window {
 
     /// <summary>Piilottaa tai palauttaa arvio- ja diagnoosirivin.</summary>
     /// <summary>Kaavion arvoruudun käsinarvo: tallennus projektiin (manual_points).</summary>
+    private async void OnOperatingModeEdit() {
+        if(station.SelectedProjectConfiguration==null){
+            MessageBox.Show("Valitse mittausprojekti, jotta toimintatila tallentuu projektiin.","Toimintatila",MessageBoxButton.OK,MessageBoxImage.Information);
+            return;
+        }
+        if(!station.CanSelectHeatingMode){
+            MessageBox.Show("Toimintatila on vain ilmalämpöpumpulle.","Toimintatila",MessageBoxButton.OK,MessageBoxImage.Information);
+            return;
+        }
+        var current=station.SelectedProjectConfiguration.OperatingMode is "heating" or "cooling"?station.SelectedProjectConfiguration.OperatingMode:"auto";
+        var next=OperatingModeWindow.Ask(this,current??"auto");
+        if(next==null)return;
+        await Guard(()=>station.SaveOperatingMode(next));
+    }
+
     private void OnSchematicManualEdit(string role,string caption,string unit,string? note=null) {
         if(station.SelectedProjectConfiguration==null){
             MessageBox.Show("Valitse mittausprojekti, jotta käsinarvo tallentuu projektiin.","Käsinarvo",MessageBoxButton.OK,MessageBoxImage.Information);

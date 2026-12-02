@@ -135,7 +135,10 @@ public sealed class Station : Notify, IDisposable {
     private double? previousIndoorDelta;
     private bool ilpDefrosting;
     private string ilpOperatingState="TILAA EI VIELÄ TUNNISTETA";
+    private bool ilpModeKnown;
     public string IlpOperatingState=>ilpOperatingState;
+    /// <summary>Kaavion ja otsikon tilateksti. Käsin valittu tila merkitään KÄSIN.</summary>
+    public string IlpOperatingStateLabel=>ilpOperatingState+(SelectedProjectConfiguration?.ManualOperatingMode!=null?" · KÄSIN":"");
     /// <summary>
     /// ILP:n toimintatilan tunnistus.
     ///
@@ -177,8 +180,12 @@ public sealed class Station : Notify, IDisposable {
             ConfirmedAirMode:manual==null?ConfirmedAirMode(insideDelta):null));
         if(state==IlpOperatingMode.Defrost)HeatingMode=true;
         else if(state!=null)HeatingMode=state==IlpOperatingMode.Heating;
-        var label=ilpDefrosting?"SULATUS":HeatingMode?"LÄMMITYS":"JÄÄHDYTYS";
-        if(ilpOperatingState!=label){ilpOperatingState=label;Changed(nameof(IlpOperatingState));}
+        if(state is IlpOperatingMode.Heating or IlpOperatingMode.Cooling or IlpOperatingMode.Defrost)ilpModeKnown=true;
+        var label=ilpDefrosting||state==IlpOperatingMode.Defrost?"SULATUS"
+            :state==IlpOperatingMode.Heating||(state==null&&HeatingMode)?"LÄMMITYS"
+            :state==IlpOperatingMode.Cooling||(state==null&&ilpModeKnown)?"JÄÄHDYTYS"
+            :"TILAA EI VIELÄ TUNNISTETA";
+        if(ilpOperatingState!=label){ilpOperatingState=label;Changed(nameof(IlpOperatingState));Changed(nameof(IlpOperatingStateLabel));}
     }
     /// <summary>
     /// Sisäilman lämpötilaerosta ehdotettu tila, joka on vahvistettu kolmella
@@ -1782,6 +1789,24 @@ public sealed class Station : Notify, IDisposable {
         }catch(Exception e){Message="Sähkömittarin tallennus epäonnistui: "+e.Message;Refresh();}
     }
     /// <summary>
+    /// Kirjoittaa ILP:n toimintatilan projektiin samaan operating_mode-kenttään kuin web.
+    ///
+    /// auto = automaattinen tunnistus. heating ja cooling ovat käsin valittuja
+    /// tiloja, jotka voittavat automaattisen tunnistuksen. Web lukee saman kentän.
+    /// </summary>
+    public async Task SaveOperatingMode(string mode) {
+        var project=ChosenMeasurement;
+        if(project==null){Message="Valitse projekti ennen toimintatilan tallennusta.";Refresh();return;}
+        if(!CanSelectHeatingMode){Message="Toimintatila on vain ilmalämpöpumpulle.";Refresh();return;}
+        if(mode is not "auto" and not "heating" and not "cooling"){Message="Valitse Auto, lämmitys tai jäähdytys.";Refresh();return;}
+        try {
+            var token=await AccessToken();
+            await cloud.Request(HttpMethod.Patch,"/rest/v1/r1_projects?id=eq."+Uri.EscapeDataString(project.Id),new Dictionary<string,string?>{["operating_mode"]=mode},token,ct:life.Token);
+            Message=mode=="auto"?"Toimintatila: automaattinen tunnistus.":mode=="heating"?"Toimintatila: lämmitys (käsin).":"Toimintatila: jäähdytys (käsin).";
+            await LoadProjectConfiguration(project.Id);
+        }catch(Exception e){Message="Toimintatilan tallennus epäonnistui: "+e.Message;Refresh();}
+    }
+    /// <summary>
     /// Kirjoittaa valitun kylmäaineen mittausprojektiin.
     ///
     /// Kylmäaine valitaan R1-sovelluksessa, mutta sen omistaja on projekti:
@@ -1825,8 +1850,9 @@ public sealed class Station : Notify, IDisposable {
             // tilassa tila tunnistetaan kylmäaineen ja ilman lämpötiloista.
             heatingMode=configuration.ManualOperatingMode==IlpOperatingMode.Heating;
             ilpDefrosting=false;ilpModeCandidateTicks=0;previousIndoorDelta=null;
+            ilpModeKnown=configuration.ManualOperatingMode!=null;
             ilpOperatingState=configuration.ManualOperatingMode switch {IlpOperatingMode.Heating=>"LÄMMITYS",IlpOperatingMode.Cooling=>"JÄÄHDYTYS",_=>"TILAA EI VIELÄ TUNNISTETA"};
-            Changed(nameof(IlpOperatingState));channelDraft=null;baselineDraft=null;ApplyStoredManuals();ApplyMeterDraft(configuration);sampleCadence.Reset();SyncSlotRows();Refresh();
+            Changed(nameof(IlpOperatingState));Changed(nameof(IlpOperatingStateLabel));channelDraft=null;baselineDraft=null;ApplyStoredManuals();ApplyMeterDraft(configuration);sampleCadence.Reset();SyncSlotRows();Refresh();
         }catch(Exception e){OpenMeasurementStatus="Projektin asetuksia ei voitu lukea: "+e.Message;Message=OpenMeasurementStatus;Refresh();}
     }
 

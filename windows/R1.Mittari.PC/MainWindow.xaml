@@ -58,7 +58,7 @@
           </ComboBox>
         </StackPanel>
         <WrapPanel Grid.Column="0" VerticalAlignment="Center" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,12,0,2">
-          <Border Visibility="{Binding CanSelectHeatingMode,Converter={StaticResource VisibleIf}}" Background="#17232D" BorderBrush="#344957" BorderThickness="1" CornerRadius="12" Padding="10,6" Margin="0,0,10,0"><TextBlock Text="{Binding IlpOperatingState}" Foreground="#E5EBEF" FontSize="11" FontWeight="SemiBold" /></Border>
+          <Border Visibility="{Binding CanSelectHeatingMode,Converter={StaticResource VisibleIf}}" Background="#17232D" BorderBrush="#344957" BorderThickness="1" CornerRadius="12" Padding="10,6" Margin="0,0,10,0"><TextBlock Text="{Binding IlpOperatingStateLabel}" Foreground="#E5EBEF" FontSize="11" FontWeight="SemiBold" /></Border>
           <Button Content="{Binding TestoChip}" ToolTip="{Binding TestoDetail}" Click="OpenConnectionSettings" Padding="9,6" Margin="0,0,6,0" />
           <Button Content="{Binding PowerChip}" ToolTip="{Binding PowerDetail}" Click="OpenElectricalSettings" Padding="9,6" Margin="0,0,6,0" />
           <Button Content="{Binding CloudChip}" ToolTip="{Binding CloudDetail}" Click="OpenCloudSettings" Padding="9,6" />

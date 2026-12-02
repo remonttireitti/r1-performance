@@ -76,6 +76,19 @@ Test("Power packet keeps electrical values when pressure is included",()=>{
     Near(parsed.EspLowBarG,2.15);
     Near(parsed.EspHighBarG,18.4);
 });
+Test("Pressure ratio above the 90 % sensor range is not a usable reading",()=>{
+    // 5,17 V syöttö ja lähes 5 V signaali on noin 96 %. Firmware merkitsee
+    // viaksi vasta yli 95 %, joten 90–95 % näkyisi muuten noin 47 barina
+    // ja katoaisi seuraavassa näytteessä.
+    Assert(!EspPressureMath.RatioInSensorRange(0.949));
+    Assert(!EspPressureMath.RatioInSensorRange(0.967));
+    Assert(EspPressureMath.RatioInSensorRange(0.10));
+    Assert(EspPressureMath.RatioInSensorRange(0.90));
+    var nearFault=PowerData.Parse("{\"v_supply\":5.17,\"ratio_low\":0.9490,\"ratio_high\":0.9670,\"fault_low\":0,\"fault_high\":0,\"fault_supply\":0,\"p_low\":47.630,\"p_high\":48.640}");
+    Assert(nearFault.EspLowBarG==null && nearFault.EspHighBarG==null,"yli 90 % ei ole mittaus");
+    var atFull=PowerData.Parse("{\"ratio_low\":0.90,\"fault_low\":0,\"fault_supply\":0,\"offset_low\":0,\"p_low\":45.0}");
+    Near(atFull.EspLowBarG,45.0);
+});
 Test("Another device's open recording blocks a second start",()=>{
     Assert(RecordingSessionGuard.IsForeign("device-other","device-pc"));
     Assert(!RecordingSessionGuard.IsForeign("device-pc","device-pc"),"oma jakso jatkuu");
@@ -2273,6 +2286,8 @@ Test("ILP:n käsin valittu tila voittaa automaattisen tunnistuksen",()=>{
     Assert(autoProject.AutoOperatingMode,"tila tunnistetaan automaattisesti");
     Assert(IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(ProjectOperatingMode:"auto",ThickPipeC:70,OutdoorCoilC:5))==IlpOperatingMode.Heating,"automaattinen tunnistus");
     Assert(IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(ProjectOperatingMode:"auto",ThickPipeC:5,OutdoorCoilC:40))==IlpOperatingMode.Cooling,"automaattinen tunnistus");
+    Assert(IlpOperatingMode.ShowPressureGauge("p_low_barg")&&IlpOperatingMode.ShowPressureGauge("p_high_barg"),"molemmat mittarit näkyvät");
+    Assert(!IlpOperatingMode.ShowPressureGauge("t_suction_c"),"lämpötila ei ole painemittari");
 });
 Test("ILP:n sulatus on etusija toimintatilalle",()=>{
     Assert(IlpOperatingMode.Resolve(new IlpOperatingMode.StateInput(Defrost:true,ProjectOperatingMode:"cooling"))==IlpOperatingMode.Defrost,"sulatus ennen käsin valittua tilaa");

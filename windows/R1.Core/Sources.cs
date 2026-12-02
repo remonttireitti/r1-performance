@@ -147,9 +147,13 @@ public record PowerData(Dictionary<string,double?> Values) {
         }
         double? ChannelBar(string key,string ratioKey,string offsetKey,bool fault) {
             if(fault) return null;
+            var ratio=Num(ratioKey);
+            // Carel 0,5–4,5 V on 10–90 % syötöstä. Firmware merkitsee viaksi
+            // vasta alle 5 % tai yli 95 %, joten rikkoutunut anturi voi 90–95 %
+            // välillä näkyä noin 47 barina ja seuraavassa näytteessä kadota.
+            if(ratio is {} measured && !EspPressureMath.RatioInSensorRange(measured)) return null;
             var direct=Num(key);
             if(direct!=null) return direct;
-            var ratio=Num(ratioKey);
             if(ratio==null) return null;
             return EspPressureMath.BarFromRatio(ratio.Value,Num(offsetKey)??0);
         }
@@ -176,6 +180,10 @@ public record PowerData(Dictionary<string,double?> Values) {
 /// </summary>
 public static class EspPressureMath {
     public static readonly string[] Keys={"p_low","p_high","v_supply","ratio_low","ratio_high","fault_low","fault_high","fault_supply","offset_low","offset_high","zeroed","zero_at"};
+    /// <summary>Anturin kelvollinen suhde: 10 % = 0 bar, 90 % = 45 bar.</summary>
+    public const double RatioAtZero=0.10;
+    public const double RatioAtFull=0.90;
+    public static bool RatioInSensorRange(double ratio)=>double.IsFinite(ratio)&&ratio>=RatioAtZero&&ratio<=RatioAtFull;
     public static double BarFromRatio(double ratio,double offsetBar) {
         var raw=(ratio-0.1)/0.8*45.0+offsetBar;
         if(raw<-1) return -1;

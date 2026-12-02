@@ -168,4 +168,13 @@ public static class IlpOperatingMode {
         if(refrigerant!=null)return refrigerant;
         return input.ConfirmedAirMode is Cooling or Heating?input.ConfirmedAirMode:null;
     }
+
+    /// <summary>
+    /// Näytetäänkö ILP-kaavion painemittari.
+    ///
+    /// Molemmat mittarit piirretään aina, myös kun lukema puuttuu tai on
+    /// virheellinen. Näkyvyyttä ei sidota nykyiseen arvoon, jotta mittari ei
+    /// vaihda paikkaa eikä katoa, kun paine vilkkuu vikatilan rajalla.
+    /// </summary>
+    public static bool ShowPressureGauge(string metricKey)=>metricKey is "p_low_barg" or "p_high_barg";
 }
