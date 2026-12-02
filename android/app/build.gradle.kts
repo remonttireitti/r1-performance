@@ -13,8 +13,8 @@ android {
         applicationId = "fi.remonttireitti.r1"
         minSdk = 26
         targetSdk = 35
-        versionCode = 65
-        versionName = "1.0.65"
+        versionCode = 66
+        versionName = "1.0.66"
 
         // Pilvipalvelimen (Cloudflare Worker) perustaosoite.
         // Ohitettavissa: -PAPI_BASE_URL=https://api.example.com
@@ -68,6 +68,20 @@ android {
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
+    testOptions {
+        unitTests {
+            // Robolectric tarvitsee resurssit kuvakaappaustestiä varten.
+            isIncludeAndroidResources = true
+            all {
+                // Kuvakaappaukset kirjoitetaan vain, kun R1_SCREENSHOT_DIR on asetettu.
+                it.systemProperty("r1.screenshots", System.getenv("R1_SCREENSHOT_DIR") ?: "")
+                it.maxHeapSize = "2g"
+                if (System.getenv("R1_SCREENSHOT_DIR") != null) {
+                    it.systemProperty("roborazzi.test.record", "true")
+                }
+            }
+        }
+    }
 }
 
 dependencies {
@@ -90,7 +104,13 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    // Puhelinasettelun kuvakaappaustesti (JVM, ei emulaattoria).
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.32.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.32.0")
 }

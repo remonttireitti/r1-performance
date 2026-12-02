@@ -112,7 +112,7 @@ fun LogPhPage(state: AppState) {
                     style = MaterialTheme.typography.titleMedium,
                     color = R1Colors.Text,
                 )
-                Text(
+                WebHintText(
                     "Pystyakselilla paine logaritmisella asteikolla, vaakakselilla entalpia. " +
                         "Pisteet: 1 imukaasu, 2 kuumakaasu, 3 nestelinja, 4 paisuntaventtiilin jälkeen.",
                     style = MaterialTheme.typography.bodySmall,

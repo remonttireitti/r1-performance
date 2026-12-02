@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Vain debug-versiossa: renderöi päänäkymän esimerkkidatalla
+             asettelun tarkistusta varten (adb shell am start). Ei release-APK:ssa. -->
+        <activity
+            android:name=".LayoutPreviewActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|fontScale|density"
+            android:theme="@style/Theme.R1Mittari" />
+    </application>
+</manifest>

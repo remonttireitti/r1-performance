@@ -342,7 +342,8 @@ fun R1AppScreen(
             }
         }
 
-        WebStatusStrip(state = state)
+        // Puhelimella tila (tallennus, jako, jonossa) on yläpalkin pilleissä.
+        if (!isCompactWidth() && !isCompactHeight()) WebStatusStrip(state = state)
         WebBottomNav(selected = tab, onSelect = { tab = it })
     }
 }
@@ -419,7 +420,7 @@ private fun DeviceCards(
         expanded = open == DeviceTarget.Electrical,
         onToggle = { toggle(DeviceTarget.Electrical) },
     ) {
-        Text(
+        WebHintText(
             "Lähde, osoite ja haku tallennetaan projektiin, koska web ei ole lähiverkossa. " +
                 "Syöttövaihe tulee web-projektista.",
             style = MaterialTheme.typography.bodyMedium,
@@ -485,7 +486,7 @@ private fun DeviceCards(
         expanded = open == DeviceTarget.EspTemp,
         onToggle = { toggle(DeviceTarget.EspTemp) },
     ) {
-        Text(
+        WebHintText(
             "Samassa UDP-paketissa kuin paineet: kylmäaineen PT1000-anturit ja etäsolmujen väliaineen tulo ja lähtö.",
             style = MaterialTheme.typography.bodyMedium,
             color = R1Colors.TextMuted,
@@ -547,7 +548,7 @@ private fun DeviceCards(
         expanded = open == DeviceTarget.Cloud,
         onToggle = { toggle(DeviceTarget.Cloud) },
     ) {
-        Text(
+        WebHintText(
             "Tabletti välittää lukemat bc-smartappiin. Tallennus projektiin aloitetaan Mittaus-välilehdeltä. " +
                 "Ilman nettiä lukemat jäävät tablettiin ja lähtevät myöhemmin.",
             style = MaterialTheme.typography.bodyMedium,
@@ -693,8 +694,8 @@ private fun ScrollablePage(content: @Composable ColumnScope.() -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = if (isCompactWidth()) 12.dp else 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompactWidth()) 12.dp else 14.dp),
         content = content,
     )
 }
@@ -877,6 +878,7 @@ private fun UpdateCard(
             kicker = "Sovellus",
             title = "Päivitys",
             subtitle = "Asennettu versio ${BuildConfig.VERSION_NAME}",
+            alwaysShowSubtitle = true,
         )
         Spacer(modifier = Modifier.height(12.dp))
         WebGhostButton(
@@ -1313,7 +1315,7 @@ private fun ProbePanel(
     val roles = ProjectRequirements.forProject(project, state.channelRoles)
 
     PanelCard(title = "Anturit") {
-        Text(
+        WebHintText(
             if (plan != null) {
                 "Avaa rivi (▼), niin saat valita kanavalle mittauspaikan " +
                     "ja määrittää ilmanvirtauksen mittauskohtan."
@@ -1893,6 +1895,7 @@ private fun ElectricalPanel(
 }
 
 /** Kylmäaineen määrä: vaaka, lisäykset ja talteenotot. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChargePanel(
     state: AppState,
@@ -1905,45 +1908,48 @@ private fun ChargePanel(
     var amount by remember { mutableStateOf("") }
 
     PanelCard(title = "Kylmäaine (vaaka)") {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Paino (kg)", style = MaterialTheme.typography.labelSmall)
+        val onWeight: (String) -> Unit = {
+            weight = it
+            onScaleWeightChange(it.toDoubleOrNull())
+        }
+        val onZero: (String) -> Unit = {
+            zero = it
+            onScaleZeroChange(it.toDoubleOrNull())
+        }
+        val onAmount: (String) -> Unit = { amount = it }
+        @Composable
+        fun Field(m: Modifier, label: String, v: String, change: (String) -> Unit) {
+            Column(modifier = m) {
+                Text(label, style = MaterialTheme.typography.labelSmall)
                 OutlinedTextField(
-                    value = weight,
-                    onValueChange = {
-                        weight = it
-                        onScaleWeightChange(it.toDoubleOrNull())
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Nollapiste (kg)", style = MaterialTheme.typography.labelSmall)
-                OutlinedTextField(
-                    value = zero,
-                    onValueChange = {
-                        zero = it
-                        onScaleZeroChange(it.toDoubleOrNull())
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Määrä (kg)", style = MaterialTheme.typography.labelSmall)
-                OutlinedTextField(
-                    value = amount,
-                    onValueChange = { amount = it },
+                    value = v,
+                    onValueChange = change,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
+        if (isCompactWidth()) {
+            // Puhelimella kentät ovat allekkain, jotta ne eivät jää liian kapeiksi.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(Modifier.fillMaxWidth(), "Paino (kg)", weight, onWeight)
+                Field(Modifier.fillMaxWidth(), "Nollapiste (kg)", zero, onZero)
+                Field(Modifier.fillMaxWidth(), "Määrä (kg)", amount, onAmount)
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Field(Modifier.weight(1f), "Paino (kg)", weight, onWeight)
+                Field(Modifier.weight(1f), "Nollapiste (kg)", zero, onZero)
+                Field(Modifier.weight(1f), "Määrä (kg)", amount, onAmount)
+            }
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Button(
                 onClick = {
                     amount.toDoubleOrNull()?.let { onChargeChange(ChargeAction.Added, it) }
@@ -2370,7 +2376,7 @@ private fun ConfigPanel(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        Text(
+        WebHintText(
             "Tämä kylmäaine on vain paikallinen vara, kun mittausprojektia ei ole valittu. " +
                 "Projektin kylmäaine tulee webistä. $WEB_EDIT_HINT.",
             style = MaterialTheme.typography.bodyMedium,

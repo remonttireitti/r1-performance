@@ -137,11 +137,16 @@ fun rememberAppVersion(): String {
  */
 @Composable
 fun SettingsTabStrip(selected: SettingsTab, onSelect: (SettingsTab) -> Unit) {
+    // Puhelimella (compact) välilehdet ovat luonnollisen levyisiä ja rivi
+    // vierittyy, jos leveys ei riitä (320 dp, suuri fontti). Tabletilla
+    // välilehdet jakavat leveyden tasan kuten ennen.
+    val compact = isCompactWidth()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(CircleShape)
             .background(R1Colors.BgSubtle)
+            .then(if (compact) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -157,13 +162,12 @@ fun SettingsTabStrip(selected: SettingsTab, onSelect: (SettingsTab) -> Unit) {
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
+                modifier = (if (compact) Modifier else Modifier.weight(1f))
                     .heightIn(min = 48.dp)
                     .clip(CircleShape)
                     .background(if (active) R1Colors.BgSurface else Color.Transparent)
                     .clickable { onSelect(entry) }
-                    .padding(horizontal = 6.dp, vertical = 14.dp),
+                    .padding(horizontal = if (compact) 14.dp else 6.dp, vertical = 14.dp),
             )
         }
     }
@@ -297,6 +301,7 @@ fun DiagnosticsPanel(
             kicker = if (view.quickLook) "Pikakatsaus" else "Arvio",
             title = "Arvio ja diagnoosi",
             subtitle = "Suuntaa antava · ei valmistajan säätö- tai täyttöohje",
+            alwaysShowSubtitle = true,
         )
         if (view.banner.isNotBlank()) {
             Spacer(modifier = Modifier.height(4.dp))

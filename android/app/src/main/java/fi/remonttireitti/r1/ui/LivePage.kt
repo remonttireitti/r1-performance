@@ -323,7 +323,7 @@ fun LivePage(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = if (isCompactWidth()) 10.dp else 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TileEditBar(
@@ -529,8 +529,17 @@ private fun EmptyTile(text: String) {
  */
 @Composable
 private fun GaugeGrid(points: List<LivePoint>, onEdit: (LivePoint) -> Unit) {
-    WebResponsiveGrid(items = points, minColumnWidth = 158.dp, gap = 10.dp) { point ->
-        GaugeCard(point = point, onEdit = { onEdit(point) })
+    // Puhelimella (compact) vähintään kaksi saraketta: matala- ja korkeapaine
+    // ovat vierekkäin, kumpikin puolet leveydestä. Tabletilla sarakkeet
+    // määräytyvät leveyden mukaan kuten ennen.
+    val compact = isCompactWidth()
+    WebResponsiveGrid(
+        items = points,
+        minColumnWidth = if (compact) 120.dp else 158.dp,
+        gap = if (compact) 8.dp else 10.dp,
+        minColumns = if (compact) 2 else 1,
+    ) { point ->
+        GaugeCard(point = point, onEdit = { onEdit(point) }, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -541,7 +550,9 @@ private fun GaugeGrid(points: List<LivePoint>, onEdit: (LivePoint) -> Unit) {
  * kaikki mittarit näyttävät samankokoisilta samalla ruudukolla.
  */
 private val GaugeSizeMin = 104.dp
+private val GaugeSizeMinCompact = 72.dp
 private val GaugeSizeMax = 168.dp
+private val GaugeSizeMaxLow = 112.dp
 
 /**
  * Yksi painemittari.
@@ -574,16 +585,21 @@ private fun GaugeCard(point: LivePoint, onEdit: () -> Unit, modifier: Modifier =
     val knobFill = R1Colors.BgSurface
 
     BoxWithConstraints(modifier = modifier) {
-        // Mittari täyttää kortin leveysasemansa, mutta pysyy koossa.
-        val gaugeSize = (maxWidth - 26.dp).coerceIn(GaugeSizeMin, GaugeSizeMax)
+        // Mittari täyttää kortin leveysasemansa, mutta pysyy koossa. Puhelimella
+        // kaksi mittaria on vierekkäin, joten pienin koko on pienempi.
+        val compact = isCompactWidth()
+        val gaugeSize = (maxWidth - 26.dp)
+            .coerceAtMost(if (isCompactHeight()) GaugeSizeMaxLow else GaugeSizeMax)
+            .coerceAtLeast(if (compact) GaugeSizeMinCompact else GaugeSizeMin)
         Column(
             modifier = Modifier
+                .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clip(WebCardShape)
                 .background(R1Colors.BgSurface)
                 .border(1.dp, R1Colors.Border, WebCardShape)
                 .clickable(onClick = onEdit)
-                .padding(12.dp),
+                .padding(if (compact) 8.dp else 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
@@ -658,7 +674,11 @@ private fun GaugeCard(point: LivePoint, onEdit: () -> Unit, modifier: Modifier =
                 if (hasValue) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = fiNumber(point.value!!, 2),
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = if (compact) {
+                            MaterialTheme.typography.titleLarge
+                        } else {
+                            MaterialTheme.typography.headlineSmall
+                        },
                         color = R1Colors.Text,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,
@@ -711,9 +731,16 @@ private fun NumberGrid(
     onEdit: (LivePoint) -> Unit,
     onToggleClamp: () -> Unit,
 ) {
-    WebResponsiveGrid(items = points, minColumnWidth = 132.dp, gap = 10.dp) { point ->
+    val compact = isCompactWidth()
+    WebResponsiveGrid(
+        items = points,
+        minColumnWidth = if (compact) 120.dp else 132.dp,
+        gap = if (compact) 8.dp else 10.dp,
+        minColumns = if (compact) 2 else 1,
+    ) { point ->
         val electrical = point.role == ProbeRole.ElectricalPower
         NumberCard(
+            modifier = Modifier.fillMaxWidth(),
             point = point,
             onEdit = { if (electrical) onToggleClamp() else onEdit(point) },
             footer = if (electrical) clampSummary else null,
