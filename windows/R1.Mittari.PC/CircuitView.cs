@@ -67,6 +67,12 @@ public sealed class CircuitView : FrameworkElement {
     public static readonly DependencyProperty EstimatedRolesProperty=DependencyProperty.Register(nameof(EstimatedRoles),typeof(string[]),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
     public string[]? EstimatedRoles {get=>(string[]?)GetValue(EstimatedRolesProperty);set=>SetValue(EstimatedRolesProperty,value);}
     private bool IsEstimatedRole(string role)=>EstimatedRoles?.Contains(role)==true;
+    /// <summary>ILP:n ilmamäärän ARVIO (kylmäainepuolelta laskettu), kun ilmamäärää ei ole mitattu eikä syötetty.</summary>
+    public static readonly DependencyProperty AirflowEstimateProperty=DependencyProperty.Register(nameof(AirflowEstimate),typeof(IlpAirflowEstimate.Result),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
+    public IlpAirflowEstimate.Result? AirflowEstimate {get=>(IlpAirflowEstimate.Result?)GetValue(AirflowEstimateProperty);set=>SetValue(AirflowEstimateProperty,value);}
+    /// <summary>Syy, miksi ilmamäärän arviota ei saatu.</summary>
+    public static readonly DependencyProperty AirflowNoteProperty=DependencyProperty.Register(nameof(AirflowNote),typeof(string),typeof(CircuitView),new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
+    public string? AirflowNote {get=>(string?)GetValue(AirflowNoteProperty);set=>SetValue(AirflowNoteProperty,value);}
     private string SourceLabel(string label,string role)=>label;
     /// <summary>
     /// ILP:n toimintatila: jäähdytys, lämmitys tai null.
@@ -604,12 +610,17 @@ public sealed class CircuitView : FrameworkElement {
         var storedFlow=air?V(flowKey):Role(flowRole);
         var estimate=air||storedFlow!=null?null:FlowEstimate(side);
         var flow=storedFlow??estimate?.LitresPerMinute;
-        var flowKind=air?SourceKindFor(flow!=null,IsManualRole(flowRole)):SourceKindFor(flow!=null,IsManualRole(flowRole),estimate!=null,flow:true);
+        var indoorFlowRole=HeatingMode?"CondAirVolumeFlow":"AirVolumeFlow";
+        var airEstimate=air&&AirflowEstimate is {} ae&&flowRole==(ae.Heating?"CondAirVolumeFlow":"AirVolumeFlow")&&!IsManualRole(flowRole)?AirflowEstimate:null;
+        var airNote=air&&airEstimate==null&&flow==null&&flowRole==indoorFlowRole?AirflowNote:null;
+        var flowKind=air?(airEstimate!=null?SourceKind.Estimated:SourceKindFor(flow!=null,IsManualRole(flowRole))):SourceKindFor(flow!=null,IsManualRole(flowRole),estimate!=null,flow:true);
         if(flowKind!=null){Text(dc,SourceLabel(air?"ILMAMÄÄRÄ":"VIRTAAMA",flowRole),x,topY+224,8.5,Muted,false,true);SourceTag(dc,flowKind,x+57,topY+248);}
         else Text(dc,SourceLabel(air?"ILMAMÄÄRÄ":"VIRTAAMA",flowRole),x,topY+224,8.5,Muted,false,true);
-        var flowText=flow==null?(air? "ei mitattu":"ei arviota"):estimate!=null?F(estimate.LitresPerSecond,2)+" l/s ("+F(flow,1)+" l/min)":F(flow,air?0:1)+" "+(air?"m³/h":"l/min");
+        var flowText=flow==null?(air?(airNote!=null?"ei arviota":"ei mitattu"):"ei arviota"):estimate!=null?F(estimate.LitresPerSecond,2)+" l/s ("+F(flow,1)+" l/min)":F(flow,air?0:1)+" "+(air?"m³/h":"l/min");
         Text(dc,flowText,x,topY+238,flow==null?9:estimate!=null?11:12,flow==null?Faint:Ink,true);
-        Hit(new Rect(x-63,topY+214,126,40),flowRole,air?"ILMAMÄÄRÄ":"VIRTAAMA",air?"m³/h":"l/min",air?null:FlowEstimateNote(side));
+        if(airEstimate!=null)Text(dc,"väli "+F(airEstimate.Low,0)+"–"+F(airEstimate.High,0),x,topY+250,8,Muted);
+        else if(airNote!=null)Text(dc,airNote,x,topY+250,8,Muted);
+        Hit(new Rect(x-63,topY+214,126,40),flowRole,air?"ILMAMÄÄRÄ":"VIRTAAMA",air?"m³/h":"l/min",air?(airEstimate!=null?"ARVIO kylmäainepuolen energiataseesta (η 0,60–0,75). Mitattu tai käsin syötetty arvo voittaa.":airNote):FlowEstimateNote(side));
     }
     /// <summary>
     /// Lämmitys- ja keruupiiri kiinni lauhduttimessa ja höyrystimessä.

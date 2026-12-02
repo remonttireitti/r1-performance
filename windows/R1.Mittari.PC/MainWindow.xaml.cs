@@ -174,6 +174,8 @@ public partial class MainWindow : Window {
         view.SetBinding(CircuitView.SupplyPhaseProperty, new System.Windows.Data.Binding("SupplyPhase"));
         view.SetBinding(CircuitView.ManualRolesProperty, new System.Windows.Data.Binding("ManualRoles"));
         view.SetBinding(CircuitView.EstimatedRolesProperty, new System.Windows.Data.Binding("EstimatedRoles"));
+        view.SetBinding(CircuitView.AirflowEstimateProperty, new System.Windows.Data.Binding("AirflowEstimate"));
+        view.SetBinding(CircuitView.AirflowNoteProperty, new System.Windows.Data.Binding("AirflowNote"));
         view.SetBinding(CircuitView.HeatingModeProperty, new System.Windows.Data.Binding("HeatingMode"));
         view.SetBinding(CircuitView.RecordingActiveProperty, new System.Windows.Data.Binding("RecordingActive"));
         view.ManualPointEdit+=OnSchematicManualEdit;
