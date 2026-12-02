@@ -1671,6 +1671,13 @@ class MeasurementViewModel(
                 .onSuccess {
                     _state.value = _state.value.copy(electricalMessage = "Sähkömittari tallennettu projektiin.")
                     if (host != null) deviceStore.setShellyHost(host)
+                    // Päivitä paikallinen projektikopio: muuten applyProjectElectricalMeter
+                    // palauttaa vanhan osoitteen kenttään, kunnes projektit haetaan uudelleen.
+                    _state.value = _state.value.copy(
+                        projects = _state.value.projects.map {
+                            if (it.id == projectId) it.copy(electricalMeter = code, electricalMeterHost = host) else it
+                        },
+                    )
                     applyProjectMeasurementSettings()
                 }
                 .onFailure { error ->
