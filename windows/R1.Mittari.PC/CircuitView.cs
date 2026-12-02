@@ -80,6 +80,8 @@ public sealed class CircuitView : FrameworkElement {
     };
     /// <summary>Kaavion arvoruudun käsinarvon muokkauspyyntö (rooli, otsikko, yksikkö).</summary>
     public event Action<string,string,string,string?>? ManualPointEdit;
+    /// <summary>ILP:n toimintatilan käsinvalinta kaavion tilatekstistä.</summary>
+    public event Action? OperatingModeEdit;
     private readonly List<(Rect Box,string Role,string Caption,string Unit,string? Note)> manualHits=new();
     private void Hit(Rect box,string role,string caption,string? unit=null,string? note=null) {
         if(string.IsNullOrEmpty(role))return;
@@ -312,16 +314,9 @@ public sealed class CircuitView : FrameworkElement {
         // Mittarit: painemittarit ja lämpötila-anturit.
         foreach(var instrument in layout.Instruments) {
             // T1–T4 stay visible at their fixed physical measurement points in both modes.
-            if(Project?.IsAirHeatPump==true&&instrument.Kind=="pressure") {
-                var p1Key=HeatingMode?"p_high_barg":"p_low_barg";
-                var p2Key=HeatingMode?"p_low_barg":"p_high_barg";
-                var p1=V(p1Key) is {} p1Value&&p1Value>0;
-                var p2=V(p2Key) is {} p2Value&&p2Value>0;
-                if(!(p1&&p2)) {
-                    var onlyKey=p1?p1Key:p2?p2Key:p1Key;
-                    if(instrument.MetricKey!=onlyKey)continue;
-                }
-            }
+            // Painemittarit pysyvät paikoillaan myös ilman lukemaa: puuttuva
+            // arvo näkyy vakaasti "—", eikä mittari vaihda paikkaa.
+            if(Project?.IsAirHeatPump==true&&instrument.Kind=="pressure"&&!IlpOperatingMode.ShowPressureGauge(instrument.MetricKey))continue;
             Instrument(dc,instrument,plan);
         }
         // Kun lämmitys- tai keruupiiri on kiinnitetty lämpönvaihdimeen, sen
@@ -342,11 +337,19 @@ public sealed class CircuitView : FrameworkElement {
         TextAt(dc,badgeLabel,scene.MinX+100,21,11,RecordingActive?Recording:Faint,"middle",true);
         // Lämmitystoiminnossa siseyksikkö on lauhdutin ja ulkoyksikkö
         // höyrystin: hyödyllinen lämpöteho mitataan siseyksikön puolelta.
-        if(Project?.IsAirHeatPump==true){Text(dc,string.IsNullOrWhiteSpace(OperatingState)?(HeatingMode?"LÄMMITYS":"JÄÄHDYTYS"):OperatingState,layout.Width/2,152,11,OperatingState=="SULATUS"?High:Ink,false,true);if(HeatingMode)Text(dc,"Lämpöteho mitataan sisäyksikön puolelta",layout.Width/2,168,9.5,Muted);}
+        if(Project?.IsAirHeatPump==true){
+            var stateText=string.IsNullOrWhiteSpace(OperatingState)?(HeatingMode?"LÄMMITYS":"JÄÄHDYTYS"):OperatingState;
+            var manual=Project.ManualOperatingMode!=null;
+            var modeLabel=stateText+(manual?" · KÄSIN":"");
+            Text(dc,modeLabel,layout.Width/2,152,11,OperatingState=="SULATUS"?High:manual?ManualMark:Ink,false,true);
+            var modeWidth=Math.Max(Measure(modeLabel,11,false,true)+16,120);
+            Hit(new Rect(layout.Width/2-modeWidth/2,140,modeWidth,28),"__operating_mode__","Toimintatila","");
+            if(HeatingMode)Text(dc,"Lämpöteho mitataan sisäyksikön puolelta",layout.Width/2,168,9.5,Muted);
+        }
         var footerTop=scene.BaseHeight-78;
         var extras=new List<string>();foreach(var pair in new[]{("Humidity","Kosteus","%"),("DewPoint","Kastepiste","°C"),("CoilTemperature","Kenno CH4","°C")})if(Role(pair.Item1) is {} extraValue)extras.Add(pair.Item2+" "+F(extraValue)+" "+pair.Item3);if(extras.Count>0)Text(dc,string.Join("     ·     ",extras),layout.Width/2,footerTop+18,11,Muted);
         // Vihje: kaikki puuttuvat arvot voi täydentää käsin.
-        Text(dc,"Napsauta lukemaa: aseta tai poista käsinarvo."+(ManualRoles?.Length>0?"   ·   KÄSIN = projektin käsinarvo":""),layout.Width/2,footerTop+40,10,Muted);
+        Text(dc,"Napsauta lukemaa: aseta tai poista käsinarvo."+(Project?.IsAirHeatPump==true?"   ·   Napsauta tilaa: Auto, lämmitys tai jäähdytys.":"")+(ManualRoles?.Length>0?"   ·   KÄSIN = projektin käsinarvo":""),layout.Width/2,footerTop+40,10,Muted);
         // Väriselite: putkien väri kertoo, mitä putkessa kulkee. Selite on
         // vasemmalla ja kylmäaineen nimi oikealla, kuten webissä. Vesipuolen
         // värit näytetään vain, kun kaaviossa on lämmitys- tai kerupiiri.
@@ -869,7 +872,8 @@ public sealed class CircuitView : FrameworkElement {
         }
         var hit=HitAt(sx,sy);
         if(hit!=null){
-            ManualPointEdit?.Invoke(hit.Value.Role,hit.Value.Caption,hit.Value.Unit,hit.Value.Note);
+            if(hit.Value.Role=="__operating_mode__")OperatingModeEdit?.Invoke();
+            else ManualPointEdit?.Invoke(hit.Value.Role,hit.Value.Caption,hit.Value.Unit,hit.Value.Note);
             e.Handled=true;
         }
     }
