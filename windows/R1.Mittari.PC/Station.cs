@@ -262,6 +262,8 @@ public sealed class Station : Notify, IDisposable {
             "t_discharge_c"=>HeatingMode?"T4 · ulkoyksikön höyrystimen puhallus":"T4 · ulkoyksikön lauhduttimen puhallus",
             "evap_air_in_c" or "cond_air_in_c"=>"T5 · sisäyksikön imu",
             "evap_air_out_c" or "cond_air_out_c"=>"T6 · sisäyksikön puhallus",
+            "ilp_t7_indoor_coil_start_c"=>"T7 · sisäkennon alkupää",
+            "ilp_t8_indoor_coil_end_c"=>"T8 · sisäkennon loppupää",
             "ilp_outdoor_ambient_c"=>"Ulkoilma · käsin",
             _=>null
         };

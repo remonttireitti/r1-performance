@@ -2305,14 +2305,27 @@ Test("ILP:n sisäkennon lämpötila johdetaan puhallusilmasta",()=>{
 });
 Test("ILP:n mittauspisteissä ei ole sisäkennon antureita",()=>{
     // T7 ja T8 olivat sisäkennon alku- ja loppupää. Niitä ei voi mitata
-    // luotettavasti, joten ne eivät ole roolina eivätkä mittausavaimena.
-    Assert(!Roles.All.Any(r=>r.Id is "IlpIndoorCoilStartTemperature" or "IlpIndoorCoilEndTemperature"),"ei sisäkennon rooleja");
-    Assert(!Measurement.Fields.Values.Contains("ilp_t7_indoor_coil_start_c"),"T7 ei ole mittausavain");
-    Assert(!Measurement.Fields.Values.Contains("ilp_t8_indoor_coil_end_c"),"T8 ei ole mittausavain");
-    Assert(Measurement.RoleForField("ilp_t7_indoor_coil_start_c")==null,"T7 ei ole rooli");
-    Assert(Measurement.RoleForField("ilp_t8_indoor_coil_end_c")==null,"T8 ei ole rooli");
+    // luotettavasti, joten ne eivät ole ILP:n mittauspisteitä. Muille
+    // laitetyypeille ne ovat ennellaan, joten roolit ja avaimet säilyvät.
+    Assert(Roles.All.Any(r=>r.Id=="IlpIndoorCoilStartTemperature"),"T7 on rooli");
+    Assert(Roles.All.Any(r=>r.Id=="IlpIndoorCoilEndTemperature"),"T8 on rooli");
+    Assert(Measurement.Fields.Values.Contains("ilp_t7_indoor_coil_start_c"),"T7 on mittausavain");
+    Assert(Measurement.Fields.Values.Contains("ilp_t8_indoor_coil_end_c"),"T8 on mittausavain");
+    Assert(Measurement.RoleForField("ilp_t7_indoor_coil_start_c")=="IlpIndoorCoilStartTemperature","T7 on rooli");
+    Assert(Measurement.RoleForField("ilp_t8_indoor_coil_end_c")=="IlpIndoorCoilEndTemperature","T8 on rooli");
     Assert(!MeasurementProfiles.SplitCooling.Points.Contains("ilp_t7_indoor_coil_start_c"),"jäähdytysprofiilissa ei ole T7:tä");
     Assert(!MeasurementProfiles.SplitHeating.Points.Contains("ilp_t8_indoor_coil_end_c"),"lämmitysprofiilissa ei ole T8:a");
+    // ILP:n kokoonpanossa T7 ja T8 eivät ole käytössä, muilla laitteilla ne ovat.
+    using(var ilpJson=JsonDocument.Parse("{\"id\":\"p\",\"equipment_type\":\"air_to_air_hp\"}")) {
+        var ilpConfig=ProjectConfiguration.Parse(ilpJson.RootElement);
+        Assert(!ilpConfig.IsRelevantRole("IlpIndoorCoilStartTemperature"),"T7 ei ole ILP:n rooli");
+        Assert(!ilpConfig.IsRelevantRole("IlpIndoorCoilEndTemperature"),"T8 ei ole ILP:n rooli");
+    }
+    using(var otherJson=JsonDocument.Parse("{\"id\":\"p\",\"equipment_type\":\"air_to_water_hp\",\"evap_side_type\":\"water\",\"cond_side_type\":\"water\"}")) {
+        var other=ProjectConfiguration.Parse(otherJson.RootElement);
+        Assert(other.IsRelevantRole("IlpIndoorCoilStartTemperature"),"T7 on muilla laitteilla käytössä");
+        Assert(other.IsRelevantRole("IlpIndoorCoilEndTemperature"),"T8 on muilla laitteilla käytössä");
+    }
     // Keskusyksikön lämpötilakanavat eivät enää täydennä sisäkennolle rooleja,
     // vaan ne ovat T1–T4 ja sisäyksikön ilma T5 ja T6.
     var ilp=EspPressureRelay.TemperatureInputs(_=>false,"air","air",8.25,78.1,6.5,38.2,7.1,4.2,30.0,0,true);
