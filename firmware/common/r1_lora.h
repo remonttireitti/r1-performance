@@ -4,20 +4,18 @@
 #include <stdint.h>
 
 /*
- * Kompakti LoRa-paketti etäsolmulta (Heltec Wireless Stick Lite V3)
- * pääyksikölle (Heltec WiFi LoRa 32 V4). Molemmat päät käyttävät samaa
- * määrittelyä.
+ * Kompakti LoRa-paketti etäsolmuilta pääyksikölle (Heltec WiFi LoRa 32 V4).
+ * Molemmat päät käyttävät samaa määrittelyä.
  *
  * Taajuus 869,525 MHz on EU 869,4–869,65 MHz -kaista (10 % työjakso).
- * SF10 / 125 kHz / CR 4/5 / 11 tavua on ilmassa noin 289 ms, lähetys 5 s
- * välein: työjakso noin 5,8 % (raja 10 %). SF10 antaa pidemmän kantaman
- * kuin SF7 (noin 41 ms).
  */
 
 #define R1_LORA_MAGIC 0xD1
+#define R1_LORA_MAGIC_POWER 0xD2
 
 #define R1_LORA_NODE_LAUHDE 1
 #define R1_LORA_NODE_KERUU 2
+#define R1_LORA_NODE_POWER 3
 
 #define R1_LORA_FREQ_MHZ 869.525f
 #define R1_LORA_BW_KHZ 125.0f
@@ -34,7 +32,7 @@
 
 #define R1_LORA_CHANNELS 4
 
-// SX1262, sama kytkentä V4:llä ja Stick Lite V3:lla.
+// SX1262, sama kytkentä V4:llä ja V3:lla.
 #define R1_LORA_CS_PIN 8
 #define R1_LORA_SCK_PIN 9
 #define R1_LORA_MOSI_PIN 10
@@ -48,6 +46,17 @@ struct R1LoraTemps {
     uint8_t node;
     uint8_t valid;
     int16_t t_cC[R1_LORA_CHANNELS];
+} __attribute__((packed));
+
+struct R1LoraPower {
+    uint8_t magic;       // R1_LORA_MAGIC_POWER (0xD2)
+    uint8_t node;        // R1_LORA_NODE_POWER (3)
+    uint8_t valid;       // bitti 0=L1, 1=L2, 2=L3
+    uint16_t u_dV[3];    // jännite 0.1 V (esim. 2310 = 231.0 V)
+    uint16_t i_cA[3];    // virta 0.01 A (esim. 1820 = 18.20 A)
+    int32_t p_dW[3];     // pätöteho 0.1 W (esim. 41000 = 4100.0 W)
+    uint8_t pf_pct[3];   // tehokerroin 0..100 % (esim. 94 = 0.94)
+    uint32_t energy_Wh;  // kertynyt energia Wh
 } __attribute__((packed));
 
 #endif
