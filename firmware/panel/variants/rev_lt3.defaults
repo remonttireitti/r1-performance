@@ -1,0 +1,2 @@
+# ESP32-P4 piirirevisiot v0.x / v1.x (esim. v1.3 "ECO2")
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y

@@ -1,0 +1,21 @@
+// R1-paneelin OTA-julkaisut: staattiset tiedostot + polun uudelleenkirjoitus.
+// Reitti bestcool.eu/r1-mittari/panel/* (ja www) ei koske muita sivuja.
+// Yksityisavainta ei koskaan kopioida public/-hakemistoon.
+{
+  "name": "r1-panel-ota",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-02",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "not_found_handling": "none",
+    "run_worker_first": true
+  },
+  "routes": [
+    { "pattern": "bestcool.eu/r1-mittari/panel/*", "zone_name": "bestcool.eu" },
+    { "pattern": "www.bestcool.eu/r1-mittari/panel/*", "zone_name": "bestcool.eu" }
+  ]
+}

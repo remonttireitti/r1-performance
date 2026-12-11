@@ -1,0 +1,9 @@
+# Name,    Type, SubType, Offset,   Size
+# R1-paneeli: sama osiotaulu kuin kameravalvonnassa (ota_0 0x20000 -> USB-flashaus app-osioon 0x20000), ilman kameran model/storage-osioita.
+# Flash 16 MB. nvs 24 kt: Wi-Fi, pilviavaimet, asetukset. coredump 128 kt (vaaditaan: paniikin jalkeen syy talteen).
+nvs,       data, nvs,     0x9000,   0x6000
+otadata,   data, ota,     0xf000,   0x2000
+phy_init,  data, phy,     0x11000,  0x1000
+ota_0,     app,  ota_0,   0x20000,  0x460000
+ota_1,     app,  ota_1,   0x480000, 0x460000
+coredump,  data, coredump,0x8E0000, 0x20000

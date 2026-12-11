@@ -1,0 +1,55 @@
+menu "R1-paneeli"
+
+choice R1P_LCD_VARIANT
+    prompt "Naytton versio (JD9165 init-sekvenssi)"
+    default R1P_LCD_V2
+    help
+        Guition vaihtoi paneelin 2026. Tarra 'V2' -> V2. Vaara valinta: valkoinen ruutu ja kohinaraita.
+config R1P_LCD_V1
+    bool "LCD V1 (alkuperainen, HBP 160)"
+config R1P_LCD_V2
+    bool "LCD V2 (2026, HBP 136)"
+endchoice
+
+config R1P_UART_NUM
+    int "Heltec-UART (UART_NUM_x)"
+    default 2
+    help
+        UART0 = konsoli, UART1 = RS485 (GPIO26/27). Heltec-yhteys UART2:lla.
+config R1P_UART_RX_GPIO
+    int "Heltec-UART RX (paneeli vastaanottaa Heltecin TX:lta)"
+    default 32
+    help
+        JP1 nasta 19 = GPIO32.
+config R1P_UART_TX_GPIO
+    int "Heltec-UART TX (paneeli -> Heltecin RX)"
+    default 33
+    help
+        JP1 nasta 21 = GPIO33.
+config R1P_UART_BAUD
+    int "Heltec-UART baudinopeus"
+    default 115200
+
+config R1P_TZ
+    string "Aikavyohyke (POSIX TZ)"
+    default "EET-2EEST,M3.5.0/3,M10.5.0/4"
+config R1P_NTP_SERVER
+    string "NTP-palvelin"
+    default "pool.ntp.org"
+
+config R1P_SUPABASE_URL
+    string "Supabase-projektin URL"
+    default "https://qvqmemeexberatbqxivw.supabase.co"
+config R1P_SUPABASE_ANON_KEY
+    string "Supabase publishable (anon) -avain"
+    default "sb_publishable_Ljypp6-QPEgUWYpgeTEt_g_VeMh_HlD"
+    help
+        Julkinen avain (sama kuin Android-sovelluksen oletus, ks. r1-performance android/app/build.gradle.kts). Ei salaisuus.
+
+config R1P_OTA_MANIFEST_URL
+    string "OTA-manifestin osoite (https://...)"
+    default "https://bestcool.eu/r1-mittari/panel/manifest.json"
+    help
+        Sama osoite kuin 0.1.3. Vaihdettavissa laitteelta (NVS).
+
+endmenu

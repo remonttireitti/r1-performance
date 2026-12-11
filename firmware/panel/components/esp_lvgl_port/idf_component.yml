@@ -1,0 +1,8 @@
+## kameravalvonta: oma kopio espressif/esp_lvgl_port 2.8.0~1:sta (v0.2.30 IRAM-turvallinen DSI-takaisinkutsu)
+dependencies:
+  idf: '>=5.2'
+  lvgl/lvgl:
+    public: true
+    version: '==9.5.0'
+description: ESP LVGL port (kameravalvonta, IRAM-safe DSI callback)
+version: 2.8.0~1-kv1
