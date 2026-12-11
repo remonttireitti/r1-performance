@@ -4,10 +4,8 @@
  * Laitteisto: Heltec WiFi LoRa 32 V4 (ESP32-S3) + ADS1015 (3,3 V,
  * PGA ±4,096 V), kaksi Carel SPKT00B6P0 -lähetintä ja neljä
  * 2-johtimista PT1000-anturia MAX31865-moduuleilla (erillinen SPI).
- * LoRa vastaanottaa keruu- ja lauhde-solmujen lämpötilat.
- * Viesti on sama UDP 47811 -JSON kuin PZEM-mittasalkulla, lisättynä
- * paine- ja lämpökentillä. Tehokenttiä ei lähetetä, jotta tabletti
- * ei nollaa sähkömittausta.
+ * LoRa vastaanottaa keruu-, lauhde- ja sähkömittaussolmujen tiedot.
+ * Viesti lähetetään UDP 47811 -JSON-pakettina tabletille/PC:lle.
  *
  * Nollausta ei tehdä käynnistyksessä. Tabletti lähettää komennon
  * {"cmd":"zero","t":<unix>} siihen porttiin, josta tämä laite lähettää.
@@ -75,8 +73,14 @@ struct RemoteNode {
     uint32_t receivedAt = 0;
 };
 
+struct RemotePower {
+    R1LoraPower data;
+    uint32_t receivedAt = 0;
+};
+
 RemoteNode remoteLauhde;
 RemoteNode remoteKeruu;
+RemotePower remotePower;
 Preferences prefs;
 WiFiUDP udp;
 bool udpOpen = false;
@@ -117,7 +121,6 @@ Channel makeChannel(float vChannel, float vSupply, float calOffset, float nvsOff
     if (channel.ratio < FAULT_RATIO_MIN || channel.ratio > FAULT_RATIO_MAX) {
         channel.fault = true;
     }
-    // Nollauksen tarkistus ei sisällä aiempaa NVS-korjausta.
     channel.unclampedBar = unclampedBar(channel.ratio, calOffset);
     channel.bar = clampf(channel.unclampedBar + nvsOffset, CLAMP_MIN_BAR, CLAMP_MAX_BAR);
     return channel;
@@ -368,25 +371,29 @@ void pollLora() {
     if (!loraFlag) return;
     loraFlag = false;
     const size_t length = radio.getPacketLength();
-    uint8_t raw[32];
+    uint8_t raw[48];
     if (length == 0 || length > sizeof(raw)) {
         radio.startReceive();
         return;
     }
     const int state = radio.readData(raw, length);
-    if (state == RADIOLIB_ERR_NONE && length >= sizeof(R1LoraTemps)) {
-        R1LoraTemps pkt;
-        memcpy(&pkt, raw, sizeof(pkt));
-        if (pkt.magic == R1_LORA_MAGIC) {
+    if (state == RADIOLIB_ERR_NONE && length > 0) {
+        if (raw[0] == R1_LORA_MAGIC && length >= sizeof(R1LoraTemps)) {
+            R1LoraTemps pkt;
+            memcpy(&pkt, raw, sizeof(pkt));
             applyRemotePacket(pkt);
             Serial.printf("[R1-PAINE] LoRa solmu=%u valid=0x%02x\n", pkt.node, pkt.valid);
+        } else if (raw[0] == R1_LORA_MAGIC_POWER && length >= sizeof(R1LoraPower)) {
+            memcpy(&remotePower.data, raw, sizeof(R1LoraPower));
+            remotePower.receivedAt = millis();
+            Serial.printf("[R1-PAINE] LoRa sahko valid=0x%02x\n", remotePower.data.valid);
         }
     }
     radio.startReceive();
 }
 
 String buildPayload(const Reading &reading) {
-    char buffer[1024];
+    char buffer[1280];
     const float offLow = CAL_OFFSET_LOW_BAR + nvsOffsetLow;
     const float offHigh = CAL_OFFSET_HIGH_BAR + nvsOffsetHigh;
     snprintf(buffer, sizeof(buffer),
@@ -418,6 +425,30 @@ String buildPayload(const Reading &reading) {
     appendTemp(buffer, sizeof(buffer), "t_evap_out", remoteChannel(remoteKeruu, 1, now));
     appendTemp(buffer, sizeof(buffer), "t_evap_3", remoteChannel(remoteKeruu, 2, now));
     appendTemp(buffer, sizeof(buffer), "t_evap_4", remoteChannel(remoteKeruu, 3, now));
+
+    if (remotePower.receivedAt != 0 && (now - remotePower.receivedAt) <= R1_LORA_STALE_MS) {
+        const R1LoraPower &pw = remotePower.data;
+        const float p1 = (pw.valid & 0x01) ? (pw.p_dW[0] / 10000.0f) : 0.0f;
+        const float p2 = (pw.valid & 0x02) ? (pw.p_dW[1] / 10000.0f) : 0.0f;
+        const float p3 = (pw.valid & 0x04) ? (pw.p_dW[2] / 10000.0f) : 0.0f;
+        const float pTot = p1 + p2 + p3;
+
+        char pwrBuf[256];
+        snprintf(pwrBuf, sizeof(pwrBuf),
+                 ",\"p\":%.3f,\"tp\":%.3f,"
+                 "\"p1\":%.3f,\"p2\":%.3f,\"p3\":%.3f,"
+                 "\"u1\":%.1f,\"u2\":%.1f,\"u3\":%.1f,"
+                 "\"i1\":%.2f,\"i2\":%.2f,\"i3\":%.2f,"
+                 "\"pf1\":%.2f,\"pf2\":%.2f,\"pf3\":%.2f,"
+                 "\"e\":%lu",
+                 pTot, pTot, p1, p2, p3,
+                 pw.u_dV[0] / 10.0f, pw.u_dV[1] / 10.0f, pw.u_dV[2] / 10.0f,
+                 pw.i_cA[0] / 100.0f, pw.i_cA[1] / 100.0f, pw.i_cA[2] / 100.0f,
+                 pw.pf_pct[0] / 100.0f, pw.pf_pct[1] / 100.0f, pw.pf_pct[2] / 100.0f,
+                 static_cast<unsigned long>(pw.energy_Wh));
+        strncat(buffer, pwrBuf, sizeof(buffer) - strlen(buffer) - 1);
+    }
+
     strncat(buffer, "}", sizeof(buffer) - strlen(buffer) - 1);
     return String(buffer);
 }
@@ -475,7 +506,6 @@ void publish(const Reading &reading) {
 }
 
 bool isZeroCommand(const char *body, uint32_t &stamp) {
-    // Vain {"cmd":"zero"}. Telemetrian "zeroed" / "zero_at" ei kelpaa.
     const char *cmd = strstr(body, "\"cmd\"");
     if (cmd == nullptr) return false;
     const char *zero = strstr(cmd, "zero");
@@ -554,7 +584,6 @@ void setup() {
     delay(200);
     Serial.println("[R1-PAINE] kaynnistys");
     beginOled();
-    // Tallennettu nollaus ladataan. Uutta nollausta ei tehdä tässä.
     loadOffsets();
     beginAdc();
     rtdSuction.begin(MAX31865_2WIRE);
