@@ -1,9 +1,9 @@
 /*
- * R1 Mittari - Heltec WiFi LoRa 32 V3 sähkömittaus-etäsolmu.
+ * R1 Mittari - Heltec WiFi LoRa 32 V3 sähkömittari (3x PZEM-004T v3.0).
  *
- * Lukee kolme PZEM-004T v3.0 -moduulia (osoitteet 0x01, 0x02, 0x03)
- * sarjaväylästä (GPIO 48 RX, GPIO 47 TX), näyttää vaiheiden arvot
- * OLED-näytöllä ja lähettää ne LoRalla (869,525 MHz) V4-pääyksikölle.
+ * Lukee kolme PZEM-004T-moduulia (osoitteet 0x01, 0x02, 0x03) sarjaväylältä,
+ * näyttää vaiheiden jännitteet, virrat ja tehot OLED-näytöllä sekä lähettää
+ * tiedot LoRa-verkkoon (869,525 MHz) V4-pääyksikölle.
  */
 
 #include <Arduino.h>
@@ -11,36 +11,49 @@
 #include <SPI.h>
 #include <Wire.h>
 #include <RadioLib.h>
-#include "HT_SSD1306Wire.h"
+#include <SSD1306Wire.h>
 
-// PZEM-004T kytkentä Heltec LoRa V3:lla:
-// Musta=GND, Valkoinen=TX->GPIO48, Vihreä=RX->GPIO47, Punainen=3V3
+#include "r1_lora.h"
+
+// PZEM-004T sarjaväylä Heltec LoRa V3:lla:
+// Musta = GND, Valkoinen = TX -> GPIO 48, Vihreä = RX -> GPIO 47, Punainen = 3V3
 #define PZEM_RX_PIN 48
 #define PZEM_TX_PIN 47
 #define PZEM_BAUD 9600
 
-#include "r1_lora.h"
+// Heltec WiFi LoRa 32 V3 sisäänrakennetun OLED-näytön pinnit
+#define OLED_SDA_PIN 17
+#define OLED_SCL_PIN 18
+#define OLED_RST_PIN 21
+#define VEXT_PIN 36
 
 namespace {
 
 constexpr uint8_t PHASE_ADDRESSES[3] = {0x01, 0x02, 0x03};
 
 struct PzemReading {
+    bool valid = false;
     float voltage = 0.0f;
     float current = 0.0f;
     float power = 0.0f;
     float energy = 0.0f;
+    float frequency = 0.0f;
     float powerFactor = 0.0f;
-    bool valid = false;
 };
 
-uint16_t modbusCrc(const uint8_t *data, size_t len) {
+SX1262 radio = new Module(R1_LORA_CS_PIN, R1_LORA_DIO1_PIN, R1_LORA_RST_PIN, R1_LORA_BUSY_PIN);
+SSD1306Wire display(0x3c, OLED_SDA_PIN, OLED_SCL_PIN);
+
+uint32_t lastSend = 0;
+
+uint16_t modbusCrc(const uint8_t *buf, size_t len) {
     uint16_t crc = 0xFFFF;
-    for (size_t i = 0; i < len; i++) {
-        crc ^= data[i];
-        for (uint8_t b = 0; b < 8; b++) {
-            if (crc & 0x0001) {
-                crc = (crc >> 1) ^ 0xA001;
+    for (size_t pos = 0; pos < len; pos++) {
+        crc ^= static_cast<uint16_t>(buf[pos]);
+        for (int i = 8; i != 0; i--) {
+            if ((crc & 0x0001) != 0) {
+                crc >>= 1;
+                crc ^= 0xA001;
             } else {
                 crc >>= 1;
             }
@@ -51,59 +64,69 @@ uint16_t modbusCrc(const uint8_t *data, size_t len) {
 
 PzemReading readPzem(uint8_t addr) {
     PzemReading out;
-    while (Serial2.available()) Serial2.read();
+
+    while (Serial2.available()) {
+        Serial2.read();
+    }
 
     uint8_t req[8] = {addr, 0x04, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00};
     const uint16_t crc = modbusCrc(req, 6);
     req[6] = crc & 0xFF;
     req[7] = (crc >> 8) & 0xFF;
 
-    Serial2.write(req, sizeof(req));
+    Serial2.write(req, 8);
     Serial2.flush();
 
     uint8_t resp[25];
     size_t idx = 0;
-    const uint32_t deadline = millis() + 150;
-    while (millis() < deadline && idx < sizeof(resp)) {
+    const uint32_t start = millis();
+    while ((millis() - start) < 150 && idx < sizeof(resp)) {
         if (Serial2.available()) {
             resp[idx++] = static_cast<uint8_t>(Serial2.read());
-        } else {
-            delay(1);
         }
     }
 
-    if (idx < sizeof(resp)) return out;
-    if (resp[0] != addr || resp[1] != 0x04 || resp[2] != 0x14) return out;
+    if (idx != 25 || resp[0] != addr || resp[1] != 0x04 || resp[2] != 0x14) {
+        return out;
+    }
 
-    const uint16_t respCrc = static_cast<uint16_t>(resp[23]) | (static_cast<uint16_t>(resp[24]) << 8);
-    if (modbusCrc(resp, 23) != respCrc) return out;
+    const uint16_t respCrc = modbusCrc(resp, 23);
+    if ((respCrc & 0xFF) != resp[23] || ((respCrc >> 8) & 0xFF) != resp[24]) {
+        return out;
+    }
 
-    const uint16_t rawV = (static_cast<uint16_t>(resp[3]) << 8) | resp[4];
-    const uint32_t rawI = (static_cast<uint32_t>(resp[7]) << 24) | (static_cast<uint32_t>(resp[8]) << 16) |
-                          (static_cast<uint32_t>(resp[5]) << 8) | resp[6];
-    const uint32_t rawP = (static_cast<uint32_t>(resp[11]) << 24) | (static_cast<uint32_t>(resp[12]) << 16) |
-                          (static_cast<uint32_t>(resp[9]) << 8) | resp[10];
-    const uint32_t rawE = (static_cast<uint32_t>(resp[15]) << 24) | (static_cast<uint32_t>(resp[16]) << 16) |
-                          (static_cast<uint32_t>(resp[13]) << 8) | resp[14];
-    const uint16_t rawPf = (static_cast<uint16_t>(resp[19]) << 8) | resp[20];
+    auto u16 = [&](int offset) -> uint16_t {
+        return (static_cast<uint16_t>(resp[offset]) << 8) | resp[offset + 1];
+    };
+    auto u32 = [&](int offset) -> uint32_t {
+        return (static_cast<uint32_t>(resp[offset + 2]) << 24) |
+               (static_cast<uint32_t>(resp[offset + 3]) << 16) |
+               (static_cast<uint32_t>(resp[offset]) << 8) |
+               static_cast<uint32_t>(resp[offset + 1]);
+    };
 
-    out.voltage = rawV * 0.1f;
-    out.current = rawI * 0.001f;
-    out.power = rawP * 0.1f;
-    out.energy = static_cast<float>(rawE);
-    out.powerFactor = rawPf * 0.01f;
+    out.voltage = u16(3) * 0.1f;
+    out.current = u32(5) * 0.001f;
+    out.power = u32(9) * 0.1f;
+    out.energy = static_cast<float>(u32(13));
+    out.frequency = u16(17) * 0.1f;
+    out.powerFactor = u16(19) * 0.01f;
     out.valid = true;
     return out;
 }
 
-SX1262 radio = new Module(R1_LORA_CS_PIN, R1_LORA_DIO1_PIN, R1_LORA_RST_PIN, R1_LORA_BUSY_PIN);
-static SSD1306Wire display(0x3c, 500000, SDA_OLED, SCL_OLED, GEOMETRY_128_64, RST_OLED);
+void initOled() {
+    pinMode(VEXT_PIN, OUTPUT);
+    digitalWrite(VEXT_PIN, LOW);
+    pinMode(OLED_RST_PIN, OUTPUT);
+    digitalWrite(OLED_RST_PIN, LOW);
+    delay(20);
+    digitalWrite(OLED_RST_PIN, HIGH);
+    delay(50);
 
-uint32_t lastSend = 0;
-
-void VextON() {
-    pinMode(Vext, OUTPUT);
-    digitalWrite(Vext, LOW);
+    display.init();
+    display.flipScreenVertically();
+    display.setFont(ArialMT_Plain_10);
 }
 
 bool beginRadio() {
@@ -132,11 +155,7 @@ void setup() {
     delay(200);
     Serial.println("[R1-POWER-LORA] kaynnistys");
 
-    VextON();
-    delay(100);
-
-    display.init();
-    display.setFont(ArialMT_Plain_10);
+    initOled();
     display.clear();
     display.drawString(0, 0, "R1 Sahkomittari LoRa");
 
