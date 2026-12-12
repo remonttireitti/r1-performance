@@ -8,15 +8,19 @@
 #define PROTO_NA NAN          // null / puuttuu (kaikki luvut voivat olla null)
 #define PROTO_ISNA(x) isnan(x)
 
-typedef struct { float v, a, w; } sh_phase_t;      // NAN = ei arvoa
+typedef struct { float v, a, w, pf; bool on; } pw_phase_t;   // sahkomittari (LoRa): vaihe. NAN = ei arvoa; on = vaihe kytketty ja virrallinen
 
 typedef struct {
-    bool ok;                  // Heltecin oma ok-lippu (kaikki kentat + jannite > 0 + ika < 5 s)
-    char ip[20];
-    int32_t age_ms;           // -1 = null (ei koskaan)
-    sh_phase_t l[3];          // L1..L3
-    float total_w;            // NAN jos ei ok
-} sh_data_t;
+    bool ok;                  // true = tuore LoRa-paketti ja vahintaan yksi virrallinen vaihe
+    int32_t age_ms;           // -1 = null (ei koskaan / yli 30 s)
+    pw_phase_t l[3];          // L1..L3 (pw_recalc asettaa on-lipun)
+    int n_on;                 // virrallisten vaiheiden maara 0..3
+    float total_w;            // virrallisten vaiheiden summa (NAN jos ei yhtaan)
+    float total_a;            // virrallisten vaiheiden virtojen summa (NAN jos ei yhtaan)
+} pw_data_t;
+// Laskee on-liput, n_on, total_w, total_a. Puuttuva / null / virraton vaihe ei kaada eika tee NaN-summaa.
+// valid_mask: Heltecin bittimaski (bit0=L1..bit2=L3); -1 = ei kenttaa (kaikki sallittu).
+void pw_recalc(pw_data_t *p, int valid_mask);
 
 typedef struct {
     // paineet (bar, gauge) ja lampotilat (C)
@@ -29,8 +33,8 @@ typedef struct {
     int fault_low, fault_high, fault_supply;   // 0/1, -1 = ei kenttaa
     int zeroed;
     int adc_ok;               // -1 = ei kenttaa
-    sh_data_t shelly;
-    bool has_shelly;
+    pw_data_t pw;
+    bool has_pw;
     char fw[24];
     int proto;
     int32_t uptime_s;         // -1 = ei kenttaa

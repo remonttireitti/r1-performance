@@ -16,7 +16,6 @@ typedef struct {
     bool registered;
     bool live_only, heating;
     bool rec_busy;                 // tallennuskomento kesken palvelimella (ohita napautukset)
-    int shelly_ch;
     uint32_t ingest_age_s;         // UINT32_MAX = ei onnistunutta lahetysta
     uint32_t sent_total, queued, fails;
     int last_http;                 // viimeisen ingest-kutsun HTTP-koodi (-1 = verkko)

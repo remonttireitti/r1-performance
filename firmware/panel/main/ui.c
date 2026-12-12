@@ -190,7 +190,7 @@ static void tick_cb(lv_timer_t *t)
     update_topbar();
     int cur = ui_current_page();
     // paivita vain nakyva sivu (+ viereiset kevyesti): sivun tick on halpa, mutta ei turhaa tyota
-    if (cur != 2) ui_page_sensors_hide_shelly();
+    if (cur != 2) ui_page_sensors_hide_pw();
     if (cur == 0) ui_page_measure_tick();
     else if (cur == 1) ui_page_analyst_tick();
     else if (cur == 2) ui_page_sensors_tick();

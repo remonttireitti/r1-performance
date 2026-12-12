@@ -61,12 +61,12 @@ static void data_ok(void)
     sim_h.p_low = 4.52f; sim_h.p_high = 18.1f; sim_h.v_supply = 4.93f; sim_h.fault_low = sim_h.fault_high = sim_h.fault_supply = 0; sim_h.adc_ok = 1;
     sim_h.t_suction = 3.2f; sim_h.t_discharge = 78.5f; sim_h.t_expansion = -2.1f; sim_h.t_liquid = 33.3f;
     sim_h.t_cond_in = 28.4f; sim_h.t_cond_out = 40.5f; sim_h.t_evap_in = 2.0f; sim_h.t_evap_out = -1.5f;
-    sim_h.has_shelly = true; sim_h.shelly.ok = true; strcpy(sim_h.shelly.ip, "192.168.4.2"); sim_h.shelly.age_ms = 420;
-    sim_h.shelly.l[0] = (sh_phase_t){0, 0, 0}; sim_h.shelly.l[1] = (sh_phase_t){0, 0, 0}; sim_h.shelly.l[2] = (sh_phase_t){231.4f, 2.113f, 468.2f}; sim_h.shelly.total_w = 468.2f;
+    sim_h.has_pw = true; sim_h.pw.ok = true; sim_h.pw.age_ms = 420;
+    sim_h.pw.l[0] = (pw_phase_t){NAN, NAN, NAN, NAN, false}; sim_h.pw.l[1] = (pw_phase_t){NAN, NAN, NAN, NAN, false}; sim_h.pw.l[2] = (pw_phase_t){231.4f, 2.113f, 468.2f, 0.94f, true}; sim_h.pw.n_on = 1; sim_h.pw.total_w = 468.2f; sim_h.pw.total_a = 2.113f;
     strcpy(sim_h.fw, "1.1.0-ap"); sim_h.uptime_s = 8123; sim_h.wdt_resets = 1; sim_h.brownouts = 0; strcpy(sim_h.reset_reason, "poweron"); sim_h.ap_clients = 1;
     sim_h.lora_cond_age_ms = 2400; sim_h.lora_evap_age_ms = 7800;
     sim_link = LINK_OK; sim_age = 420;
-    memset(&sim_cs, 0, sizeof(sim_cs)); sim_cs.state = CL_OK; strcpy(sim_cs.msg, "Yhteys OK, tiedot lähtevät 5 s välein"); strcpy(sim_cs.email, "enn@example.com"); strcpy(sim_cs.project, "Hämeentie 20 ILP"); sim_cs.live_only = true; sim_cs.heating = true; sim_cs.shelly_ch = 3;
+    memset(&sim_cs, 0, sizeof(sim_cs)); sim_cs.state = CL_OK; strcpy(sim_cs.msg, "Yhteys OK, tiedot lähtevät 5 s välein"); strcpy(sim_cs.email, "enn@example.com"); strcpy(sim_cs.project, "Hämeentie 20 ILP"); sim_cs.live_only = true; sim_cs.heating = true;
     memset(&sim_as, 0, sizeof(sim_as)); sim_as.valid = true; sim_as.age_s = 6; sim_as.cop = 3.42f; sim_as.heating_kw = 1.6f; sim_as.cooling_kw = NAN; sim_as.power_w = 468; sim_as.superheat = 6.1f; sim_as.subcool = 4.3f; sim_as.evap_sat = -3.0f; sim_as.cond_sat = 38.5f;
     sim_as.estimated = true; strcpy(sim_as.flow_src, "estimated"); sim_as.n = 3;
     strcpy(sim_as.it[0].level, "ok"); strcpy(sim_as.it[0].title, "Tulistus ja alijäähdytys normaalit"); strcpy(sim_as.it[0].text, "Tulistus 6,1 K ja alijäähdytys 4,3 K ovat tavoitealueella.");
@@ -92,9 +92,9 @@ int main(void)
     run(800);
     shot("01b_mittaus_tallennetaan");
     sim_cs.live_only = true;
-    sim_link = LINK_LOST; sim_age = 14000; sim_have_as = false; sim_cs.state = CL_NEED_LOGIN; strcpy(sim_cs.msg, "Ei kirjautunut pilveen"); sim_cs.email[0] = 0; sim_h.shelly.ok = false;
+    sim_link = LINK_LOST; sim_age = 14000; sim_have_as = false; sim_cs.state = CL_NEED_LOGIN; strcpy(sim_cs.msg, "Ei kirjautunut pilveen"); sim_cs.email[0] = 0; sim_h.pw.ok = false;
     run(600); shot("02_mittaus_ei_dataa");
-    data_ok(); sim_have_as = true; sim_h.t_cond_in = NAN; sim_h.t_evap_in = NAN; sim_h.shelly.ok = false; sim_h.shelly.total_w = NAN; for (int i = 0; i < 3; i++) sim_h.shelly.l[i] = (sh_phase_t){NAN, NAN, NAN}; sim_h.p_high = NAN; sim_h.fault_high = 1;
+    data_ok(); sim_have_as = true; sim_h.t_cond_in = NAN; sim_h.t_evap_in = NAN; sim_h.pw.ok = false; sim_h.pw.total_w = NAN; for (int i = 0; i < 3; i++) sim_h.pw.l[i] = (pw_phase_t){NAN, NAN, NAN, NAN, false}; sim_h.pw.n_on = 0; sim_h.pw.total_a = NAN; sim_h.p_high = NAN; sim_h.fault_high = 1;
     run(600); shot("03_mittaus_viat");
     data_ok(); run(300);
     ui_goto_page(1); run(400); shot("04_analyytikko");

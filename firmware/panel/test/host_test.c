@@ -20,8 +20,8 @@ static int fails, checks;
 
 static const char *TELE = "{\"v_supply\":4.93,\"ratio_low\":0.1804,\"ratio_high\":0.4218,\"fault_low\":0,\"fault_high\":0,\"fault_supply\":0,\"zeroed\":1,\"p_low\":4.52,\"p_high\":18.1,"
   "\"t_suction\":3.2,\"t_discharge\":78.5,\"t_expansion\":-2.1,\"t_liquid\":33.3,\"t_cond_in\":null,\"t_cond_out\":40.5,\"t_evap_in\":2,\"t_evap_out\":-1.5,"
-  "\"shelly\":{\"ok\":true,\"ip\":\"192.168.4.2\",\"age_ms\":420,\"err\":\"\",\"l1\":{\"v\":0.0,\"a\":0.0,\"w\":0.0},\"l2\":{\"v\":0.0,\"a\":0.0,\"w\":0.0},"
-  "\"l3\":{\"v\":231.4,\"a\":2.113,\"w\":468.2},\"total_w\":468.2},\"fw\":\"1.1.0-ap\",\"proto\":1,\"uptime_s\":123,\"wdt_resets\":2,\"brownouts\":0,"
+  "\"pw\":{\"ok\":true,\"age_ms\":420,\"valid\":4,\"l1\":null,\"l2\":null,"
+  "\"l3\":{\"v\":231.4,\"a\":2.113,\"w\":468.2,\"pf\":0.94},\"total_w\":468.2,\"total_a\":2.113,\"e_wh\":1234},\"fw\":\"1.1.0-ap\",\"proto\":1,\"uptime_s\":123,\"wdt_resets\":2,\"brownouts\":0,"
   "\"reset_reason\":\"task_wdt\",\"ap_clients\":1,\"seq\":123,\"adc_ok\":true,\"lora\":{\"cond_age_ms\":1200,\"evap_age_ms\":null},\"heap\":210000}";
 
 static int nlines; static char lines[8][200];
@@ -33,17 +33,17 @@ int main(void)
     CHECK(proto_parse_line(TELE, strlen(TELE), &h, &cmd) == PROTO_TELEMETRY);
     CHECK(fabsf(h.p_low - 4.52f) < 1e-4); CHECK(isnan(h.t_cond_in)); CHECK(fabsf(h.t_cond_out - 40.5f) < 1e-4);
     CHECK(fabsf(h.ratio_low - 0.1804f) < 1e-4 && fabsf(h.v_supply - 4.93f) < 1e-4);
-    CHECK(h.has_shelly && h.shelly.ok && fabsf(h.shelly.l[2].w - 468.2f) < 1e-3); CHECK(!strcmp(h.fw, "1.1.0-ap"));
+    CHECK(h.has_pw && h.pw.ok && fabsf(h.pw.l[2].w - 468.2f) < 1e-3); CHECK(!strcmp(h.fw, "1.1.0-ap"));
     CHECK(h.wdt_resets == 2); CHECK(!strcmp(h.reset_reason, "task_wdt")); CHECK(h.lora_evap_age_ms == -1 && h.lora_cond_age_ms == 1200); CHECK(h.adc_ok == 1);
     heltec_t g; proto_init(&g);
     CHECK(proto_parse_line("hello", 5, &g, &cmd) == PROTO_SKIP);
     CHECK(proto_parse_line("{\"a\":", 5, &g, &cmd) == PROTO_BAD);
     const char *ping = "{\"cmd\":\"ping\",\"ok\":1,\"fw\":\"1.1.0-ap\",\"proto\":1,\"uptime_s\":9,\"seq\":9}";
     CHECK(proto_parse_line(ping, strlen(ping), &g, &cmd) == PROTO_CMD && !strcmp(cmd.cmd, "ping") && cmd.ok == 1 && g.uptime_s == 9);
-    // shelly ok:false -> NA
-    const char *sf = "{\"p_low\":1.0,\"shelly\":{\"ok\":false,\"ip\":\"\",\"age_ms\":null,\"err\":\"no_lease\",\"l1\":null,\"l2\":null,\"l3\":null,\"total_w\":null}}";
+    // pw ok:false -> NA
+    const char *sf = "{\"p_low\":1.0,\"pw\":{\"ok\":false,\"age_ms\":null,\"valid\":0,\"l1\":null,\"l2\":null,\"l3\":null,\"total_w\":null,\"total_a\":null,\"e_wh\":null}}";
     heltec_t f; proto_init(&f); CHECK(proto_parse_line(sf, strlen(sf), &f, &cmd) == PROTO_TELEMETRY);
-    CHECK(f.has_shelly && !f.shelly.ok && isnan(f.shelly.total_w) && isnan(f.shelly.l[2].w));
+    CHECK(f.has_pw && !f.pw.ok && isnan(f.pw.total_w) && isnan(f.pw.l[2].w));
     // rivikokooja: ROM-roska + 2 rivia + ylipitka
     proto_lines_t *pl = calloc(1, sizeof(*pl)); proto_lines_init(pl);
     const char *stream = "\xff\xfe garbage\n{\"a\":1}\r\n{\"b\":2}\n";
@@ -61,15 +61,15 @@ int main(void)
     CHECK(link_state(true, 7000, 500) == LINK_SLOW);
     CHECK(link_state(true, 12000, 500) == LINK_LOST);
     CHECK(link_state(true, 100, 4294967000u) == LINK_OK);   // kellon ympari
-    CHECK(shelly_state(&h, LINK_OK) == SHS_OK);
-    CHECK(shelly_state(&f, LINK_OK) == SHS_FAIL);
-    CHECK(shelly_state(&h, LINK_LOST) == SHS_UNKNOWN);
-    heltec_t m; link_mask_stale(&h, LINK_LOST, &m); CHECK(isnan(m.p_low) && isnan(m.shelly.total_w));
+    CHECK(pw_state(&h, LINK_OK) == PWS_OK);
+    CHECK(pw_state(&f, LINK_OK) == PWS_FAIL);
+    CHECK(pw_state(&h, LINK_LOST) == PWS_UNKNOWN);
+    heltec_t m; link_mask_stale(&h, LINK_LOST, &m); CHECK(isnan(m.p_low) && isnan(m.pw.total_w));
     link_mask_stale(&h, LINK_OK, &m); CHECK(fabsf(m.p_low - 4.52f) < 1e-4);
     CHECK(heltec_value_count(&h) >= 8);
     // 0.1.1: getter ennen initiä (s_mux == NULL) palauttaa tyhjän tilannekuvan, ei kaadu
     { heltec_t empty, shown2; proto_init(&empty); link_mask_stale(&empty, LINK_NEVER, &shown2);
-      CHECK(link_state(false, 1, 0) == LINK_NEVER); CHECK(isnan(shown2.p_low) && isnan(shown2.shelly.total_w)); }
+      CHECK(link_state(false, 1, 0) == LINK_NEVER); CHECK(isnan(shown2.p_low) && isnan(shown2.pw.total_w)); }
     CHECK(!link_show_alarm(LINK_NEVER, 0) && !link_show_alarm(LINK_NEVER, 4999));
     CHECK(link_show_alarm(LINK_NEVER, 5000) && link_show_alarm(LINK_LOST, 0) && link_show_alarm(LINK_SLOW, 0));
     CHECK(!link_show_alarm(LINK_OK, 100000));
@@ -101,14 +101,79 @@ int main(void)
     for (int i = 0; i < RR_COUNT; i++) CHECK(rr_text((rr_t)i) && rr_text((rr_t)i)[0]);
 
     // payload
-    payload_cfg_t pc = {.heating = true, .shelly_channel = 3, .ilp = false};
+    payload_cfg_t pc = {.heating = true, .ilp = false};
     char out[1500]; float pw = NAN;
     int n = payload_build(&h, &pc, out, sizeof(out), &pw); CHECK(n > 10); CHECK(fabsf(pw - 468.2f) < 0.1);
     CHECK(strstr(out, "p_low_barg") != NULL);
     printf("payload: %s\n", out);
-    CHECK(fabsf(payload_electrical_w(&h, 0) - 468.2f) < 0.1); CHECK(fabsf(payload_electrical_w(&h, 3) - 468.2f) < 0.1);
-    CHECK(payload_electrical_w(&h, 1) == 0.0f || payload_electrical_w(&h, 1) < 0.5f);
-    CHECK(isnan(payload_electrical_w(&f, 3)));
+    CHECK(fabsf(payload_electrical_w(&h) - 468.2f) < 0.1);
+    CHECK(isnan(payload_electrical_w(&f)));
+    CHECK(strstr(out, "\"_status_electrical_channel\":3.000") != NULL);   // yksi vaihe (L3) -> kanava 3
+
+    // ---- LoRa-sahkomittari: 1 / 2 / 3 / 0 virrallista vaihetta (Ennin saanto: virraton vaihe ei kaada mittausta) ----
+    {
+        struct { const char *name; const char *pw; int non; float w, a; int ch; } cs[] = {
+            {"L3 vain", "{\"ok\":true,\"age_ms\":900,\"valid\":4,\"l1\":null,\"l2\":null,\"l3\":{\"v\":231.4,\"a\":2.113,\"w\":468.2,\"pf\":0.94}}", 1, 468.2f, 2.113f, 3},
+            {"L1 vain", "{\"ok\":true,\"age_ms\":900,\"valid\":1,\"l1\":{\"v\":230.0,\"a\":1.0,\"w\":200.0,\"pf\":0.9},\"l2\":null,\"l3\":null}", 1, 200.0f, 1.0f, 1},
+            {"L1+L3", "{\"ok\":true,\"age_ms\":900,\"valid\":5,\"l1\":{\"v\":230.0,\"a\":1.0,\"w\":200.0,\"pf\":0.9},\"l2\":null,\"l3\":{\"v\":231.4,\"a\":2.0,\"w\":468.2,\"pf\":0.94}}", 2, 668.2f, 3.0f, 0},
+            {"L1+L2+L3", "{\"ok\":true,\"age_ms\":900,\"valid\":7,\"l1\":{\"v\":230.0,\"a\":1.0,\"w\":200.0,\"pf\":0.9},\"l2\":{\"v\":229.0,\"a\":0.5,\"w\":100.0,\"pf\":0.8},\"l3\":{\"v\":231.4,\"a\":2.0,\"w\":468.2,\"pf\":0.94}}", 3, 768.2f, 3.5f, 0},
+            // virrallinen vaihe jonka teho on 0 ja puuttuva w-kentta: ei NaN-summaa, ei kaadu
+            {"L2 w=0 + L3 ilman w", "{\"ok\":true,\"age_ms\":900,\"valid\":6,\"l2\":{\"v\":229.0,\"a\":0.0,\"w\":0.0},\"l3\":{\"v\":231.4,\"a\":2.0}}", 2, 0.0f, 2.0f, 0},
+            // bittimaski ratkaisee: l1-olio mukana, mutta bitti 0 ei asetettu -> ei lasketa
+            {"maski ohittaa L1:n", "{\"ok\":true,\"age_ms\":900,\"valid\":4,\"l1\":{\"v\":230.0,\"a\":9.0,\"w\":999.0},\"l3\":{\"v\":231.4,\"a\":2.0,\"w\":468.2}}", 1, 468.2f, 2.0f, 3},
+        };
+        for (size_t i = 0; i < sizeof(cs) / sizeof(cs[0]); i++) {
+            char line[700]; snprintf(line, sizeof(line), "{\"p_low\":1.0,\"pw\":%s}", cs[i].pw);
+            heltec_t x; proto_init(&x); proto_cmd_t xc;
+            CHECK(proto_parse_line(line, strlen(line), &x, &xc) == PROTO_TELEMETRY);
+            if (!(x.has_pw && x.pw.ok && x.pw.n_on == cs[i].non)) printf("  tapaus: %s n_on=%d\n", cs[i].name, x.pw.n_on);
+            CHECK(x.has_pw && x.pw.ok && x.pw.n_on == cs[i].non);
+            CHECK(!isnan(x.pw.total_w) && fabsf(x.pw.total_w - cs[i].w) < 0.05f);
+            CHECK(!isnan(x.pw.total_a) && fabsf(x.pw.total_a - cs[i].a) < 0.005f);
+            CHECK(pw_state(&x, LINK_OK) == PWS_OK);
+            CHECK(fabsf(payload_electrical_w(&x) - cs[i].w) < 0.05f);
+            float pwo = NAN; int nb = payload_build(&x, &pc, out, sizeof(out), &pwo);
+            CHECK(nb > 10); CHECK(!isnan(pwo) && fabsf(pwo - cs[i].w) < 0.05f);
+            cJSON *pj = cJSON_Parse(out); CHECK(pj != NULL);
+            if (pj) {
+                const cJSON *e;
+                e = cJSON_GetObjectItem(pj, "electrical_power_w"); CHECK(cJSON_IsNumber(e) && fabs(e->valuedouble - cs[i].w) < 0.05);
+                e = cJSON_GetObjectItem(pj, "electrical_total_current_a"); CHECK(cJSON_IsNumber(e) && fabs(e->valuedouble - cs[i].a) < 0.005);
+                e = cJSON_GetObjectItem(pj, "_status_electrical_connected"); CHECK(cJSON_IsNumber(e) && e->valuedouble == 1.0);
+                e = cJSON_GetObjectItem(pj, "_status_electrical_channel"); CHECK((cs[i].ch == 0) ? e == NULL : (cJSON_IsNumber(e) && (int)e->valuedouble == cs[i].ch));
+                int numeric = 0;
+                for (int k = 1; k <= 3; k++) {
+                    char key[40]; snprintf(key, sizeof(key), "electrical_l%d_power_w", k);
+                    e = cJSON_GetObjectItem(pj, key); CHECK(e != NULL);   // avain on aina mukana (null = virraton), ei NaN
+                    if (e && cJSON_IsNumber(e)) { numeric++; CHECK(!isnan(e->valuedouble)); }
+                    else CHECK(e && cJSON_IsNull(e));
+                }
+                CHECK(numeric == x.pw.n_on || i == 4);   // tapaus 4: L3:lta puuttuu w -> null
+                cJSON_Delete(pj);
+            }
+        }
+        // 0 virrallista vaihetta: ok:true mutta kaikki vaiheet null -> ei mittausta, ei NaN-kaatumista
+        const char *z1 = "{\"p_low\":1.0,\"pw\":{\"ok\":true,\"age_ms\":900,\"valid\":0,\"l1\":null,\"l2\":null,\"l3\":null}}";
+        const char *z2 = "{\"p_low\":1.0,\"pw\":{\"ok\":true,\"age_ms\":900,\"valid\":7,\"l1\":null,\"l2\":{},\"l3\":{\"v\":null,\"a\":null,\"w\":null}}}";
+        const char *z3 = "{\"p_low\":1.0}";   // ei pw-oliota ollenkaan
+        const char *zs[3] = {z1, z2, z3};
+        for (int i = 0; i < 3; i++) {
+            heltec_t x; proto_init(&x); proto_cmd_t xc;
+            CHECK(proto_parse_line(zs[i], strlen(zs[i]), &x, &xc) == PROTO_TELEMETRY);
+            CHECK(!x.pw.ok && x.pw.n_on == 0 && isnan(x.pw.total_w) && isnan(x.pw.total_a));
+            CHECK(isnan(payload_electrical_w(&x)));
+            float pwo = 1.0f; int nb = payload_build(&x, &pc, out, sizeof(out), &pwo);
+            CHECK(nb > 10 && isnan(pwo));
+            CHECK(strstr(out, "\"_status_electrical_connected\":0.000") != NULL);
+            CHECK(strstr(out, "nan") == NULL && strstr(out, "NaN") == NULL && strstr(out, "inf") == NULL);
+            cJSON *pj = cJSON_Parse(out); CHECK(pj != NULL); cJSON_Delete(pj);
+            CHECK(pw_state(&x, LINK_OK) == (i == 2 ? PWS_UNKNOWN : PWS_FAIL));
+        }
+        // vanha luku: age_ms >= PW_OLD_MS
+        heltec_t xo; proto_init(&xo); proto_cmd_t xco;
+        const char *old = "{\"pw\":{\"ok\":true,\"age_ms\":20000,\"valid\":4,\"l3\":{\"v\":231.0,\"a\":1.0,\"w\":100.0}}}";
+        CHECK(proto_parse_line(old, strlen(old), &xo, &xco) == PROTO_TELEMETRY && pw_state(&xo, LINK_OK) == PWS_OLD);
+    }
     CHECK(payload_build(&h, &pc, out, 8, &pw) == -1);
 
     // tallennuksen synkronointi (PR #411 -sopimus)

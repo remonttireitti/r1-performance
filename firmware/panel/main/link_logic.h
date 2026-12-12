@@ -1,5 +1,5 @@
 #pragma once
-// Heltec-yhteyden ja Shellyn tilalogiikka (puhdas C, host-testattu).
+// Heltec-yhteyden ja LoRa-sahkomittarin tilalogiikka (puhdas C, host-testattu).
 #include <stdbool.h>
 #include <stdint.h>
 #include "proto.h"
@@ -15,10 +15,11 @@ const char *link_text(link_state_t s);
 const char *link_alarm_text(void); // "Heltec ei vastaa"
 bool link_show_alarm(link_state_t s, uint32_t uptime_ms);  // punainen halytys (NEVER karenssin jalkeen, SLOW, LOST)
 
-typedef enum { SHS_UNKNOWN = 0, SHS_OK, SHS_OLD, SHS_FAIL } shelly_state_t;
-// OK vain jos Heltec-yhteys OK, shelly-olio olemassa, ok=true ja ika < 5 s
-shelly_state_t shelly_state(const heltec_t *h, link_state_t link);
-const char *shelly_text(shelly_state_t s);
+#define PW_OLD_MS 15000     // LoRa-paketti 5 s valein; yli 15 s (3 pakettia) = vanha luku (Heltec nollaa itse 30 s jalkeen)
+typedef enum { PWS_UNKNOWN = 0, PWS_OK, PWS_OLD, PWS_FAIL } pw_state_t;
+// OK vain jos Heltec-yhteys OK, pw-olio olemassa, ok=true (>=1 virrallinen vaihe) ja LoRa-paketin ika < PW_OLD_MS
+pw_state_t pw_state(const heltec_t *h, link_state_t link);
+const char *pw_text(pw_state_t s);
 
 // Tuoreet arvot UI:lle: LOST/NEVER -> kaikki NA (ei nayteta vanhaa arvoa tuoreena)
 void link_mask_stale(const heltec_t *in, link_state_t link, heltec_t *out);
