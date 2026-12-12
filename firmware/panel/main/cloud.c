@@ -93,7 +93,6 @@ void cloud_status(cl_status_t *s)
     c_give();
     s->live_only = cfg_get_int(CFG_LIVE_ONLY, 1) != 0;
     s->heating = cfg_get_int(CFG_HEATING, 1) != 0;
-    s->shelly_ch = cfg_get_int(CFG_SH_CH, 3);
     cfg_get_str(CFG_EMAIL, s->email, sizeof(s->email));
     cfg_get_str(CFG_PROJ_NAME, s->project, sizeof(s->project));
     strlcpy(s->hw_id, s_hw, sizeof(s->hw_id));
@@ -361,7 +360,7 @@ static void take_sample(void)
     heltec_t raw, shown; uint32_t age;
     link_state_t ls = heltec_snapshot(&raw, &shown, &age);
     if (ls != LINK_OK) return;     // vanhaa dataa ei lahteta tuoreena
-    payload_cfg_t pc = {.heating = cfg_get_int(CFG_HEATING, 1) != 0, .shelly_channel = cfg_get_int(CFG_SH_CH, 3), .ilp = false};
+    payload_cfg_t pc = {.heating = cfg_get_int(CFG_HEATING, 1) != 0, .ilp = false};
     char eq[24]; if (cfg_get_str(CFG_PROJ_EQ, eq, sizeof(eq))) pc.ilp = !strcmp(eq, "air_to_air_hp");
     size_t cap = 2600;
     char *buf = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);

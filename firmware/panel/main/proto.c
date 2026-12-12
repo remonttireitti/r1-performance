@@ -29,31 +29,53 @@ void proto_init(heltec_t *h)
 {
     memset(h, 0, sizeof(*h));
     float *f[] = {&h->p_low, &h->p_high, &h->t_suction, &h->t_discharge, &h->t_expansion, &h->t_liquid, &h->t_cond_in, &h->t_cond_out,
-                  &h->t_cond_3, &h->t_cond_4, &h->t_evap_in, &h->t_evap_out, &h->t_evap_3, &h->t_evap_4, &h->v_supply, &h->ratio_low, &h->ratio_high, &h->shelly.total_w};
+                  &h->t_cond_3, &h->t_cond_4, &h->t_evap_in, &h->t_evap_out, &h->t_evap_3, &h->t_evap_4, &h->v_supply, &h->ratio_low, &h->ratio_high, &h->pw.total_w, &h->pw.total_a};
     for (size_t i = 0; i < sizeof(f) / sizeof(f[0]); i++) *f[i] = PROTO_NA;
-    for (int i = 0; i < 3; i++) h->shelly.l[i].v = h->shelly.l[i].a = h->shelly.l[i].w = PROTO_NA;
-    h->shelly.age_ms = -1;
+    for (int i = 0; i < 3; i++) { h->pw.l[i].v = h->pw.l[i].a = h->pw.l[i].w = h->pw.l[i].pf = PROTO_NA; h->pw.l[i].on = false; }
+    h->pw.age_ms = -1;
     h->fault_low = h->fault_high = h->fault_supply = h->zeroed = h->adc_ok = -1;
     h->uptime_s = h->seq = -1; h->wdt_resets = h->brownouts = h->ap_clients = -1;
     h->lora_cond_age_ms = h->lora_evap_age_ms = -1; h->heap = -1;
 }
 
-static void parse_shelly(const cJSON *s, sh_data_t *o)
+// Vaihe on virrallinen, jos sille on yksikin kelvollinen luku (v, a tai w). Summat lasketaan vain virrallisista:
+// 1, 2 tai 3 vaihetta toimii; puuttuva / null vaihe ei tee NaN-summaa eika mitata pois koko mittausta.
+void pw_recalc(pw_data_t *p, int valid_mask)
+{
+    p->n_on = 0; p->total_w = PROTO_NA; p->total_a = PROTO_NA;
+    float sw = 0, sa = 0; bool hw = false, ha = false;
+    for (int i = 0; i < 3; i++) {
+        pw_phase_t *l = &p->l[i];
+        bool allowed = valid_mask < 0 || (valid_mask & (1 << i));
+        l->on = allowed && (!isnan(l->v) || !isnan(l->a) || !isnan(l->w));
+        if (!l->on) { l->v = l->a = l->w = l->pf = PROTO_NA; continue; }
+        p->n_on++;
+        if (!isnan(l->w) && !isinf(l->w)) { sw += l->w; hw = true; }
+        if (!isnan(l->a) && !isinf(l->a)) { sa += l->a; ha = true; }
+    }
+    if (hw) p->total_w = sw;
+    if (ha) p->total_a = sa;
+    p->ok = p->ok && p->n_on > 0;
+}
+
+// "pw": {"ok":true,"age_ms":1200,"valid":4,"l1":null,"l2":null,"l3":{"v":231.0,"a":2.11,"w":468.2,"pf":0.94},...}
+// Heltecin total_w / total_a eivat ole luottamusta: summa lasketaan itse virrallisista vaiheista.
+static void parse_pw(const cJSON *s, pw_data_t *o)
 {
     const cJSON *ok = cJSON_GetObjectItemCaseSensitive((cJSON *)s, "ok");
     o->ok = cJSON_IsTrue(ok);
-    str(s, "ip", o->ip, sizeof(o->ip));
     o->age_ms = inum(s, "age_ms", -1);
+    int mask = inum(s, "valid", -1);
     static const char *k[3] = {"l1", "l2", "l3"};
     for (int i = 0; i < 3; i++) {
         const cJSON *p = cJSON_GetObjectItemCaseSensitive((cJSON *)s, k[i]);
-        if (cJSON_IsObject(p)) { o->l[i].v = num(p, "v"); o->l[i].a = num(p, "a"); o->l[i].w = num(p, "w"); }
+        if (cJSON_IsObject(p)) { o->l[i].v = num(p, "v"); o->l[i].a = num(p, "a"); o->l[i].w = num(p, "w"); o->l[i].pf = num(p, "pf"); }
     }
-    o->total_w = num(s, "total_w");
-    // ok:false -> teho puuttuvana, ei nollana (PROTOCOL.md): pakota NA varmuuden vuoksi
+    pw_recalc(o, mask);
+    // ok:false -> teho puuttuvana, ei nollana: pakota NA
     if (!o->ok) {
-        for (int i = 0; i < 3; i++) o->l[i].v = o->l[i].a = o->l[i].w = PROTO_NA;
-        o->total_w = PROTO_NA;
+        for (int i = 0; i < 3; i++) { o->l[i].v = o->l[i].a = o->l[i].w = o->l[i].pf = PROTO_NA; o->l[i].on = false; }
+        o->n_on = 0; o->total_w = PROTO_NA; o->total_a = PROTO_NA;
     }
 }
 
@@ -90,8 +112,8 @@ proto_kind_t proto_parse_line(const char *line, size_t len, heltec_t *out, proto
         // vikatilassa paine pakotetaan puuttuvaksi (Heltec lahettaa null, mutta ei luoteta)
         if (n.fault_low == 1 || n.fault_supply == 1) n.p_low = PROTO_NA;
         if (n.fault_high == 1 || n.fault_supply == 1) n.p_high = PROTO_NA;
-        const cJSON *sh = cJSON_GetObjectItemCaseSensitive(j, "shelly");
-        if (cJSON_IsObject(sh)) { n.has_shelly = true; parse_shelly(sh, &n.shelly); }
+        const cJSON *sh = cJSON_GetObjectItemCaseSensitive(j, "pw");
+        if (cJSON_IsObject(sh)) { n.has_pw = true; parse_pw(sh, &n.pw); }
         str(j, "fw", n.fw, sizeof(n.fw));
         n.proto = inum(j, "proto", 0);
         n.uptime_s = inum(j, "uptime_s", -1); n.seq = inum(j, "seq", -1);

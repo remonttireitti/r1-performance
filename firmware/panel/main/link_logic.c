@@ -26,20 +26,20 @@ bool link_show_alarm(link_state_t s, uint32_t uptime_ms)
     if (s == LINK_NEVER && uptime_ms < LINK_ALARM_GRACE_MS) return false;
     return true;   // NEVER karenssin jalkeen, SLOW, LOST
 }
-shelly_state_t shelly_state(const heltec_t *h, link_state_t link)
+pw_state_t pw_state(const heltec_t *h, link_state_t link)
 {
-    if (link != LINK_OK || !h->has_shelly) return SHS_UNKNOWN;
-    if (!h->shelly.ok) return SHS_FAIL;
-    if (h->shelly.age_ms < 0 || h->shelly.age_ms >= 5000) return SHS_OLD;
-    return SHS_OK;
+    if (link != LINK_OK || !h->has_pw) return PWS_UNKNOWN;
+    if (!h->pw.ok) return PWS_FAIL;
+    if (h->pw.age_ms < 0 || h->pw.age_ms >= PW_OLD_MS) return PWS_OLD;
+    return PWS_OK;
 }
-const char *shelly_text(shelly_state_t s)
+const char *pw_text(pw_state_t s)
 {
     switch (s) {
-    case SHS_OK: return "Shelly: OK";
-    case SHS_OLD: return "Shelly: vanha luku";
-    case SHS_FAIL: return "Shelly: ei vastaa";
-    default: return "Shelly: ei tietoa";
+    case PWS_OK: return "Sähkö: OK";
+    case PWS_OLD: return "Sähkö: vanha luku";
+    case PWS_FAIL: return "Sähkö: ei lukemaa";
+    default: return "Sähkö: ei tietoa";
     }
 }
 void link_mask_stale(const heltec_t *in, link_state_t link, heltec_t *out)

@@ -44,6 +44,7 @@ int cloud_projects(cl_project_t *out, int max, uint32_t *seq) { *seq = sim_proj_
 void cloud_select_project(const cl_project_t *p) { printf("projekti %s\n", p->name); }
 void cloud_settings_changed(void) {}
 uint32_t cloud_beat(void) { return 0; }
+bool cloud_recording_set(bool start) { (void)start; return true; }
 void otap_status(otap_status_t *s) { *s = sim_os; }
 void otap_check(void) {}
 void otap_install(void) {}

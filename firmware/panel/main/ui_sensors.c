@@ -1,4 +1,4 @@
-// Sivu 3: YHDISTETYT ANTURIT - Heltec UART, paineanturit, PT1000, LoRa-solmut, Shelly (tila, ika, laatu)
+// Sivu 3: YHDISTETYT ANTURIT - Heltec UART, paineanturit, PT1000, LoRa-solmut, LoRa-sahkomittari (tila, ika, vaiheet)
 #include "ui_common.h"
 #include "ui_fmt.h"
 #include "heltec.h"
@@ -24,7 +24,7 @@ static void sh_pop_open(lv_event_t *e)
     LV_UNUSED(e);
     if (s_sh_pop) lv_obj_remove_flag(s_sh_pop, LV_OBJ_FLAG_HIDDEN);
 }
-void ui_page_sensors_hide_shelly(void)
+void ui_page_sensors_hide_pw(void)
 {
     if (s_sh_pop) lv_obj_add_flag(s_sh_pop, LV_OBJ_FLAG_HIDDEN);
 }
@@ -72,12 +72,12 @@ void ui_page_sensors_build(lv_obj_t *tile)
     ui_mk_lbl(d, "LoRa-SOLMUT", F16, C_DIM, 0, 0);
     r_lc = mk_row(d, "Solmu 1 (lauhde)", 22); r_le = mk_row(d, "Solmu 2 (keruu)", 50);
     lv_obj_t *e = ui_mk_card(tile, 496, 318, 480, 154);
-    ui_mk_lbl(e, "SHELLY PRO 3EM", F16, C_DIM, 0, 0);
-    r_sip = mk_row(e, "Osoite", 22); r_sst = mk_row(e, "Tila", 50); r_sage = mk_row(e, "Luvun ikä", 78); r_sch = mk_row(e, "Käytetty vaihe", 106);
+    ui_mk_lbl(e, "SÄHKÖMITTARI (LoRa)", F16, C_DIM, 0, 0);
+    r_sip = mk_row(e, "Virralliset vaiheet", 22); r_sst = mk_row(e, "Tila", 50); r_sage = mk_row(e, "Luvun ikä", 78); r_sch = mk_row(e, "Yhteensä", 106);
     lv_obj_add_flag(e, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(e, sh_pop_open, LV_EVENT_CLICKED, NULL);
 
-    // Vaihetaulu: napauta Shelly-korttia avataksesi, taustaa sulkeaksesi.
+    // Vaihetaulu: napauta sahkomittarikorttia avataksesi, taustaa sulkeaksesi.
     s_sh_pop = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(s_sh_pop);
     lv_obj_set_size(s_sh_pop, UI_W, UI_H);
@@ -89,7 +89,7 @@ void ui_page_sensors_build(lv_obj_t *tile)
     lv_obj_t *box = ui_mk_card(s_sh_pop, 0, 0, 900, 280);
     lv_obj_center(box);
     lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE);   // ei sulje, kun taulukkoa napautetaan
-    ui_mk_lbl(box, "SHELLY PRO 3EM", F16, C_DIM, 0, 0);
+    ui_mk_lbl(box, "SÄHKÖMITTARI (LoRa)", F16, C_DIM, 0, 0);
     s_sh_state = ui_mk_lbl(box, "", F20, C_DIM, 210, -2);
     s_sh_total = ui_mk_lbl(box, "Yhteensä –", F24, C_TEXT, 0, -4);
     lv_obj_set_width(s_sh_total, 300);
@@ -150,29 +150,31 @@ void ui_page_sensors_tick(void)
         sec_age(t2, sizeof(t2), la[i]); snprintf(b, sizeof(b), "%d/4 kanavaa · %s", cnt[i], t2);
         set(lr[i], b, la[i] < 15000 ? CGOOD : C_ORANGE);
     }
-    // Shelly
-    shelly_state_t ss = shelly_state(&h, ls);
-    set(&r_sip, h.shelly.ip[0] ? h.shelly.ip : "–", h.shelly.ip[0] ? CGOOD : CNA);
-    set(&r_sst, ss == SHS_OK ? "OK" : ss == SHS_OLD ? "vanha luku" : ss == SHS_FAIL ? "ei vastaa / ei jännitettä" : "ei tietoa", ss == SHS_OK ? CGOOD : ss == SHS_OLD ? C_ORANGE : ss == SHS_FAIL ? CBAD : CNA);
-    if (h.has_shelly && h.shelly.age_ms >= 0) { sec_age(b, sizeof(b), h.shelly.age_ms); set(&r_sage, b, h.shelly.age_ms < 5000 ? CGOOD : C_ORANGE); } else set(&r_sage, "–", CNA);
-    int ch = cfg_get_int(CFG_SH_CH, 3);
-    set(&r_sch, ch >= 1 && ch <= 3 ? (const char *[]){"", "L1", "L2", "L3 (C)"}[ch] : "Summa L1+L2+L3", CGOOD);
+    // LoRa-sahkomittari: 1..3 virrallista vaihetta, summa vain virrallisista
+    pw_state_t ss = pw_state(&h, ls);
+    int non = h.has_pw ? h.pw.n_on : 0;
+    { char ph[40] = ""; for (int i = 0; i < 3; i++) if (h.has_pw && h.pw.l[i].on) { if (ph[0]) strlcat(ph, " + ", sizeof(ph)); strlcat(ph, (const char *[]){"L1", "L2", "L3"}[i], sizeof(ph)); }
+      set(&r_sip, ph[0] ? ph : "–", ph[0] ? CGOOD : CNA); }
+    set(&r_sst, ss == PWS_OK ? "OK" : ss == PWS_OLD ? "vanha luku" : ss == PWS_FAIL ? "ei lukemaa / ei virrallista vaihetta" : "ei tietoa", ss == PWS_OK ? CGOOD : ss == PWS_OLD ? C_ORANGE : ss == PWS_FAIL ? CBAD : CNA);
+    if (h.has_pw && h.pw.age_ms >= 0) { sec_age(b, sizeof(b), h.pw.age_ms); set(&r_sage, b, h.pw.age_ms < PW_OLD_MS ? CGOOD : C_ORANGE); } else set(&r_sage, "–", CNA);
+    if (isnan(h.has_pw ? h.pw.total_w : NAN)) set(&r_sch, "–", CNA);
+    else { fmt_num(t1, sizeof(t1), h.pw.total_w, 0); fmt_num(t2, sizeof(t2), h.pw.total_a, 2); snprintf(b, sizeof(b), "%s W · %s A (%d vaihetta)", t1, t2, non); set(&r_sch, b, CGOOD); }
 
     if (s_sh_pop && !lv_obj_has_flag(s_sh_pop, LV_OBJ_FLAG_HIDDEN)) {
         char nb[40], t[16];
-        ui_set_text(s_sh_state, ss == SHS_OK ? LV_SYMBOL_OK "  OK" : ss == SHS_OLD ? "vanha luku" : ss == SHS_FAIL ? "ei vastaa" : "ei tietoa");
-        ui_set_color(s_sh_state, ss == SHS_OK ? C_GREEN : ss == SHS_OLD ? C_ORANGE : ss == SHS_FAIL ? C_RED : C_DIM);
-        float tot = h.has_shelly ? h.shelly.total_w : NAN;
+        ui_set_text(s_sh_state, ss == PWS_OK ? LV_SYMBOL_OK "  OK" : ss == PWS_OLD ? "vanha luku" : ss == PWS_FAIL ? "ei vastaa" : "ei tietoa");
+        ui_set_color(s_sh_state, ss == PWS_OK ? C_GREEN : ss == PWS_OLD ? C_ORANGE : ss == PWS_FAIL ? C_RED : C_DIM);
+        float tot = h.has_pw ? h.pw.total_w : NAN;   // vain virrallisten vaiheiden summa
         if (isnan(tot)) ui_set_text(s_sh_total, "Yhteensä –");
         else { fmt_num(t, sizeof(t), tot, 0); snprintf(nb, sizeof(nb), "Yhteensä %s W", t); ui_set_text(s_sh_total, nb); }
         for (int k = 0; k < 3; k++) {
-            const sh_phase_t *ph = &h.shelly.l[k];
+            const pw_phase_t *ph = &h.pw.l[k];
             fmt_num(t, sizeof(t), ph->v, 1); ui_set_text(s_sh_cell[0][k], t);
             fmt_num(t, sizeof(t), ph->a, 2); ui_set_text(s_sh_cell[1][k], t);
             fmt_num(t, sizeof(t), ph->w, 0); ui_set_text(s_sh_cell[2][k], t);
-            bool act = ch == k + 1;
-            for (int r = 0; r < 3; r++) ui_set_color(s_sh_cell[r][k], isnan(ph->w) ? C_FAINT : act || ch == 0 ? C_TEXT : C_DIM);
-            snprintf(nb, sizeof(nb), "L%d%s", k + 1, act ? "  (käytössä)" : "");
+            bool act = ph->on;
+            for (int r = 0; r < 3; r++) ui_set_color(s_sh_cell[r][k], act ? C_TEXT : C_FAINT);
+            snprintf(nb, sizeof(nb), "L%d%s", k + 1, act ? "" : "  (ei kytketty)");
             ui_set_text(s_sh_hdr[k], nb); ui_set_color(s_sh_hdr[k], act ? C_BLUE : C_DIM);
         }
     }

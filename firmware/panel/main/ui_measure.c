@@ -1,4 +1,4 @@
-// Sivu 1: MITTAUS - tehot ja COP, paineet, lampotilat. Shelly-vaihetaulu on Anturit-sivun popupissa.
+// Sivu 1: MITTAUS - tehot ja COP, paineet, lampotilat. Sahkomittarin (LoRa) vaihetaulu on Anturit-sivun popupissa.
 #include "ui_common.h"
 #include "ui_fmt.h"
 #include "heltec.h"
@@ -34,7 +34,7 @@ void ui_page_measure_build(lv_obj_t *tile)
     big_card(tile, 496, 232, "COP", &s_cop_val, &s_cop_sub, NULL);
     lv_obj_t *c = ui_mk_card(tile, 744, 0, 232, 116);
     s_chip_h = ui_mk_lbl(c, "Heltec: –", F20, C_DIM, 0, 0);
-    s_chip_s = ui_mk_lbl(c, "Shelly: –", F20, C_DIM, 0, 28);
+    s_chip_s = ui_mk_lbl(c, "Sähkö: –", F20, C_DIM, 0, 28);
     s_chip_c = ui_mk_lbl(c, "Pilvi: –", F20, C_DIM, 0, 56);
 
     // Punainen halytyskaista (piilossa kun yhteys OK). Peittaa teho-korttien ylareunan vain halyttaessa.
@@ -49,7 +49,7 @@ void ui_page_measure_build(lv_obj_t *tile)
     lv_obj_add_flag(s_alarm, LV_OBJ_FLAG_HIDDEN);
     s_alarm_lbl = ui_mk_lbl(s_alarm, "Heltec ei vastaa", F24, C_TEXT, 16, 10);
 
-    // Shelly-kortti poistettu: vapaa korkeus nimille (F16 rivikorkeus 20). Nimi enintään 4 riviä
+    // Sahkokortti poistettu: vapaa korkeus nimille (F16 rivikorkeus 20). Nimi enintään 4 riviä
     // kiinteässä 80 px tilassa, luku F32 sen alapuolella (y+88) — teksti ei peitä lukemaa.
     c = ui_mk_card(tile, 0, 124, 300, 360);
     ui_mk_lbl(c, "PAINEET (bar, ylipaine)", F16, C_DIM, 0, 0);
@@ -79,18 +79,18 @@ void ui_page_measure_tick(void)
     link_state_t ls = heltec_snapshot(&raw, &h, &age);
     cl_status_t cs; cloud_status(&cs);
     cl_assess_t as; bool have_as = cloud_assess(&as) && as.age_s < 60;   // vanhaa analyysia ei nayteta tuoreena
-    int ch = cfg_get_int(CFG_SH_CH, 3);
-    shelly_state_t ss = shelly_state(&h, ls);
+    pw_state_t ss = pw_state(&h, ls);
 
-    // sahkoteho: paikallinen Shelly-luku (aina jos saatavilla)
-    float pw = payload_electrical_w(&h, ch);
+    // sahkoteho: LoRa-sahkomittarin luku = kaikkien virrallisten vaiheiden summa (1..3 vaihetta)
+    float pw = payload_electrical_w(&h);
     char b[40];
     if (isnan(pw)) { ui_set_text(s_pw_val, "–"); }
     else if (pw >= 1000) { fmt_num(b, sizeof(b), pw / 1000.0f, 2); strlcat(b, " kW", sizeof(b)); ui_set_text(s_pw_val, b); }
     else { fmt_num(b, sizeof(b), pw, 0); strlcat(b, " W", sizeof(b)); ui_set_text(s_pw_val, b); }
-    snprintf(b, sizeof(b), "Shelly %s", ch >= 1 && ch <= 3 ? (const char *[]){"", "L1", "L2", "L3"}[ch] : "L1+L2+L3");
-    ui_set_text(s_pw_sub, isnan(pw) ? (ss == SHS_FAIL ? "Shelly ei vastaa" : "ei lukemaa") : b);
-    ui_set_color(s_pw_sub, isnan(pw) && ss == SHS_FAIL ? C_RED : C_DIM);
+    { char ph[16] = ""; for (int i = 0; i < 3; i++) if (h.has_pw && h.pw.l[i].on) { if (ph[0]) strlcat(ph, "+", sizeof(ph)); strlcat(ph, (const char *[]){"L1", "L2", "L3"}[i], sizeof(ph)); }
+      snprintf(b, sizeof(b), "%s", ph[0] ? ph : "–"); }
+    ui_set_text(s_pw_sub, isnan(pw) ? (ss == PWS_FAIL ? "sähkömittari ei lue" : "ei lukemaa") : b);
+    ui_set_color(s_pw_sub, isnan(pw) && ss == PWS_FAIL ? C_RED : C_DIM);
 
     bool heating = cfg_get_int(CFG_HEATING, 1) != 0;
     char eq[24]; eq[0] = 0; cfg_get_str(CFG_PROJ_EQ, eq, sizeof(eq));
@@ -109,8 +109,8 @@ void ui_page_measure_tick(void)
     else { ui_set_text(s_chip_h, link_text(ls)); ui_set_color(s_chip_h, ls == LINK_OK ? C_GREEN : C_DIM); }
     if (alarm) lv_obj_remove_flag(s_alarm, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(s_alarm, LV_OBJ_FLAG_HIDDEN);
-    ui_set_text(s_chip_s, shelly_text(ss));
-    ui_set_color(s_chip_s, ss == SHS_OK ? C_GREEN : ss == SHS_OLD ? C_ORANGE : ss == SHS_FAIL ? C_RED : C_DIM);
+    ui_set_text(s_chip_s, pw_text(ss));
+    ui_set_color(s_chip_s, ss == PWS_OK ? C_GREEN : ss == PWS_OLD ? C_ORANGE : ss == PWS_FAIL ? C_RED : C_DIM);
     const char *ct = cs.state == CL_OK ? "Pilvi: OK" : cs.state == CL_NO_WIFI ? "Pilvi: ei verkkoa" : cs.state == CL_NEED_LOGIN ? "Pilvi: ei kirjautunut" :
                      cs.state == CL_NEED_PROJECT ? "Pilvi: –" : cs.state == CL_ERROR ? "Pilvi: virhe" : "Pilvi: …";
     ui_set_text(s_chip_c, ct);

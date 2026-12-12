@@ -93,7 +93,7 @@ void ui_page_analyst_build(lv_obj_t *tile);
 void ui_page_analyst_tick(void);
 void ui_page_sensors_build(lv_obj_t *tile);
 void ui_page_sensors_tick(void);
-void ui_page_sensors_hide_shelly(void);   // sulje vaihepikkunäyttö, jos sivu vaihtuu
+void ui_page_sensors_hide_pw(void);   // sulje vaihepikkunäyttö, jos sivu vaihtuu
 void ui_page_settings_build(lv_obj_t *tile);
 void ui_page_settings_tick(void);
 void ui_open_project_picker(void);        // Mittaus-sivun tallennusnappi, jos projektia ei ole

@@ -2,6 +2,7 @@
 
 Erillinen projekti (EI kameravalvonnan firmwarea). Paneeli puhuu Heltec V4:n kanssa UART:lla (`../PROTOCOL.md`), näyttää mittauksen ja hakee analyysin Supabasesta (`r1-monitor-assess`); kaikki laskenta palvelimella.
 
+**0.1.11:** Shelly poistettu paneelilta (ei pollausta, asetusta eikä tekstiä). Sähköteho tulee LoRa-sähkömittarilta (3 × PZEM, `power_lora_node`) Heltecin kautta: UART-rivin `pw`-olio (Heltec ≥ 1.2.0-pw). 1, 2 tai 3 virrallista vaihetta toimii: teho ja virta lasketaan yhteen vain virrallisista vaiheista, virraton / puuttuva vaihe ei kaada mittausta (pilveen `electrical_lN_*` = null virrattomalle). Asetuksista poistettu Shellyn vaihevalinta.
 **0.1.10:** korjaus: sivunvaihto (pyyhkäisy) ei toiminut 0.1.9:ssä, koska piilotettu Shelly-popup (`lv_layer_top`, aina CLICKABLE) esti `swipe_page`:n, mutta kosketussuodatin oli jo pysäyttänyt vedon (`lv_indev_reset`) → tileview jäi puoliväliin, otsikko (Asetukset) ja sisältö (Mittaus) eri sivuilla. `swipe_page` ohittaa nyt piilotetut objektit. Asetuksista poistettu «Vain live / Tallenna historiaan» -valinta (kaksoiskappale yläpalkin record-napista; tallennus vain yläpalkista).
 
 **0.1.8:** Mittaus-sivun 8 lämpötilanimeä seuraavat projektin laitetyyppiä ja lämmitys/jäähdytys-tilaa (ILP: webin `r1ProjectMeasurementLabel`-nimet; muut tyypit: entiset yleisnimet). 1-vaihe-Shelly käyttää edelleen L3:a (näkyy Mittaus-sivulla).
@@ -30,10 +31,10 @@ Variantti: **LCD V1/V2** (tarra / kameravalvonnassa sama valinta) ja **P4 rev1 (
 USB-flash: kirjoita VAIN app: `esptool.py --chip esp32p4 write_flash 0x20000 build-<rev>-<lcd>/r1panel.bin`. Ensimmäisellä kerralla (tyhjä flash) myös bootloader 0x2000 (rev3: ks. `flash_args`) + partitions + ota_data. `merge_bin 0x0` pyyhkii NVS:n (Wi-Fi-tunnukset, pilvikirjautuminen).
 
 ## Sivut (pyyhkäisy, suomi, isot kosketusalueet)
-1. **Mittaus**: sähköteho (Shelly, valittu vaihe/summa), lämmitys-/jäähdytysteho ja COP (palvelimelta), paineet, 8 lämpötilaa, Shelly L1–L3. Tallennus: yläpalkin record-nappi.
+1. **Mittaus**: sähköteho (LoRa-sähkömittari, virrallisten vaiheiden summa), lämmitys-/jäähdytysteho ja COP (palvelimelta), paineet, 8 lämpötilaa. Tallennus: yläpalkin record-nappi.
 2. **Analyytikko**: palvelimen `r1-monitor-assess`-havainnot ja ARVIO-merkintä.
-3. **Yhdistetyt anturit**: Heltec/UART, paineanturit, PT1000, LoRa-solmut, Shelly (tila, ikä, vaihe).
-4. **Asetukset**: Wi-Fi-haku/yhdistys, pilvi (kirjautuminen, projekti, lämmitys/jäähdytys, Shelly-vaihe), paneelin OTA, Heltecin OTA, tiedot (versiot, resetin syy, vikaresetit, RAM, Hosted P4/C6), uudelleenkäynnistys.
+3. **Yhdistetyt anturit**: Heltec/UART, paineanturit, PT1000, LoRa-solmut, LoRa-sähkömittari (tila, ikä, vaiheet, summa).
+4. **Asetukset**: Wi-Fi-haku/yhdistys, pilvi (kirjautuminen, projekti, lämmitys/jäähdytys), paneelin OTA, Heltecin OTA, tiedot (versiot, resetin syy, vikaresetit, RAM, Hosted P4/C6), uudelleenkäynnistys.
 Arvot tyhjennetään (–) jos Heltec ei ole vastannut 10 s (ei vanhaa arvoa tuoreena).
 
 ## Vahtikoira

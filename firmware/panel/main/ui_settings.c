@@ -1,4 +1,4 @@
-// Sivu 4: ASETUKSET - Wi-Fi-haku, pilvi (tili, projekti, kayttotila, Shelly-vaihe), paivitykset (paneeli + Heltec), tiedot, uudelleenkaynnistys
+// Sivu 4: ASETUKSET - Wi-Fi-haku, pilvi (tili, projekti, kayttotila), paivitykset (paneeli + Heltec), tiedot, uudelleenkaynnistys
 #include "ui_common.h"
 #include "ui_fmt.h"
 #include "app_state.h"
@@ -16,7 +16,7 @@
 #include <stdlib.h>
 
 static lv_obj_t *s_cont;
-static lv_obj_t *s_wifi_st, *s_cl_st, *s_cl_acct, *s_cl_proj, *s_cl_hw, *s_cl_acct_btn, *s_cl_proj_btn, *s_seg_mode, *s_seg_ch;
+static lv_obj_t *s_wifi_st, *s_cl_st, *s_cl_acct, *s_cl_proj, *s_cl_hw, *s_cl_acct_btn, *s_cl_proj_btn, *s_seg_mode;
 static lv_obj_t *s_ota_ver, *s_ota_msg, *s_ota_bar, *s_ota_btn_check, *s_ota_btn_inst;
 static lv_obj_t *s_hota_ver, *s_hota_msg, *s_hota_bar, *s_hota_btn_check, *s_hota_btn_inst;
 static lv_obj_t *s_info[16];
@@ -131,7 +131,6 @@ static void proj_poll(void)
     } else if (lv_tick_elaps(s_proj_t0) > 20000 && !n) lv_label_set_text(s_proj_hint, "Haku ei onnistunut – katso pilven tila Asetuksista.");
 }
 static void mode_cb(lv_event_t *e) { cfg_set_int(CFG_HEATING, (int)(intptr_t)lv_event_get_user_data(e) == 0 ? 1 : 0); cloud_settings_changed(); }
-static void ch_cb(lv_event_t *e) { int i = (int)(intptr_t)lv_event_get_user_data(e); cfg_set_int(CFG_SH_CH, i == 3 ? 0 : i + 1); cloud_settings_changed(); }
 
 // ---- paivitys ----
 static void ota_check_cb(lv_event_t *e) { otap_check(); }
@@ -174,10 +173,7 @@ void ui_page_settings_build(lv_obj_t *tile)
     wrap_lbl(c, "Käyttötila (vaikuttaa ARVIO-laskentaan ja anturien rooleihin)", F16, C_DIM);
     const char *m[2] = {"Lämmitys", "Jäähdytys"};
     s_seg_mode = ui_segmented(c, m, 2, cfg_get_int(CFG_HEATING, 1) ? 0 : 1, mode_cb, 200);
-    wrap_lbl(c, "Shellyn vaihe jota käytetään sähkötehona (testimittaus: L3)", F16, C_DIM);
-    const char *ch[4] = {"L1", "L2", "L3", "Summa 3-vaihe"};
-    int chv = cfg_get_int(CFG_SH_CH, 3);
-    s_seg_ch = ui_segmented(c, ch, 4, chv == 0 ? 3 : chv - 1, ch_cb, 160);
+    wrap_lbl(c, "Sähköteho: LoRa-sähkömittari, kaikki virralliset vaiheet (1–3) lasketaan yhteen automaattisesti.", F16, C_DIM);
 
     c = sec(IC_DOWNLOAD "  Paneelin päivitys");
     s_ota_ver = wrap_lbl(c, "", F20, C_TEXT);

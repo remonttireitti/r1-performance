@@ -14,14 +14,10 @@ static void put(sb_t *s, const char *key, float v)
     s->len += w;
 }
 
-float payload_electrical_w(const heltec_t *h, int ch)
+float payload_electrical_w(const heltec_t *h)
 {
-    if (!h->has_shelly || !h->shelly.ok) return NAN;
-    if (ch >= 1 && ch <= 3) return h->shelly.l[ch - 1].w;
-    if (!isnan(h->shelly.total_w)) return h->shelly.total_w;
-    float s = 0; int k = 0;
-    for (int i = 0; i < 3; i++) if (!isnan(h->shelly.l[i].w)) { s += h->shelly.l[i].w; k++; }
-    return k ? s : NAN;
+    if (!h->has_pw || !h->pw.ok) return NAN;
+    return h->pw.total_w;   // pw_recalc: vain virrallisten vaiheiden summa
 }
 
 int payload_build(const heltec_t *h, const payload_cfg_t *c, char *out, size_t n, float *power_w)
@@ -46,22 +42,27 @@ int payload_build(const heltec_t *h, const payload_cfg_t *c, char *out, size_t n
         put(&s, "evap_air_in_c", h->t_evap_in); put(&s, "evap_air_out_c", h->t_evap_out);
         put(&s, "cond_air_in_c", h->t_cond_in); put(&s, "cond_air_out_c", h->t_cond_out);
     }
-    float pw = payload_electrical_w(h, c->shelly_channel);
+    float pw = payload_electrical_w(h);
     if (power_w) *power_w = pw;
     put(&s, "electrical_power_w", pw);
-    if (h->has_shelly && h->shelly.ok) {
-        const sh_phase_t *l = h->shelly.l;
-        if (c->shelly_channel >= 1 && c->shelly_channel <= 3) {
-            const sh_phase_t *p = &l[c->shelly_channel - 1];
-            put(&s, "electrical_current_a", p->a);
-            put(&s, "electrical_voltage_v", p->v);
-            put(&s, "_status_electrical_channel", (float)c->shelly_channel);
+    if (h->has_pw && h->pw.ok) {
+        // Vain virralliset vaiheet (1..3) saavat arvon; virraton vaihe lahtee null:ina. Web summaa ja nayttaa 3-vaihe-kortin
+        // sen verran vaiheita kuin on mitattu (avaimet kuten Shelly Pro 3EM: electrical_lN_*).
+        const pw_phase_t *l = h->pw.l;
+        put(&s, "electrical_total_current_a", h->pw.total_a);
+        if (h->pw.n_on == 1) {   // yksi vaihe: nimea mitattu vaihe + sen virta/jannite (web: yhden vaiheen mittaus)
+            for (int i = 0; i < 3; i++) if (l[i].on) {
+                put(&s, "electrical_current_a", l[i].a);
+                put(&s, "electrical_voltage_v", l[i].v);
+                put(&s, "_status_electrical_channel", (float)(i + 1));
+            }
         }
         put(&s, "electrical_l1_voltage_v", l[0].v); put(&s, "electrical_l2_voltage_v", l[1].v); put(&s, "electrical_l3_voltage_v", l[2].v);
         put(&s, "electrical_l1_current_a", l[0].a); put(&s, "electrical_l2_current_a", l[1].a); put(&s, "electrical_l3_current_a", l[2].a);
         put(&s, "electrical_l1_power_w", l[0].w); put(&s, "electrical_l2_power_w", l[1].w); put(&s, "electrical_l3_power_w", l[2].w);
+        put(&s, "electrical_l1_power_factor", l[0].pf); put(&s, "electrical_l2_power_factor", l[1].pf); put(&s, "electrical_l3_power_factor", l[2].pf);
     }
-    put(&s, "_status_electrical_source", isnan(pw) ? 0.0f : 4.0f);   // 4 = Shelly (kuten Android/PC)
+    put(&s, "_status_electrical_source", isnan(pw) ? 0.0f : 1.0f);   // 1 = ESP32-sahkomittari (LoRa), kuten PC/Android
     put(&s, "_status_operating_mode", c->heating ? 1.0f : 0.0f);
     put(&s, "_status_defrost", 0.0f);
     int pc = (!isnan(h->p_low) ? 1 : 0) + (!isnan(h->p_high) ? 1 : 0);
