@@ -74,3 +74,12 @@ int cfg_set_str(const char *key, const char *val)
 int cfg_get_int(const char *key, int def) { char b[24]; return cfg_get_str(key, b, sizeof(b)) ? atoi(b) : def; }
 int cfg_set_int(const char *key, int v) { char b[24]; snprintf(b, sizeof(b), "%d", v); return cfg_set_str(key, b); }
 #endif
+
+bool cfg_el_separate(void) { return cfg_get_int(CFG_EL_MODE, 0) == 1; }
+uint8_t cfg_el_cop_mask(void) { return (uint8_t)(cfg_get_int(CFG_EL_COP, 7) & 7); }
+void cfg_el_name(int ch, char *out, size_t n)
+{
+    static const char *keys[3] = {CFG_EL_NAME1, CFG_EL_NAME2, CFG_EL_NAME3};
+    if (ch < 0 || ch > 2) { out[0] = 0; return; }
+    if (!cfg_get_str(keys[ch], out, n)) snprintf(out, n, "L%d", ch + 1);
+}

@@ -101,6 +101,7 @@ void ui_page_sensors_build(lv_obj_t *tile)
         char b[8]; snprintf(b, sizeof(b), "L%d", k + 1);
         s_sh_hdr[k] = ui_mk_lbl(box, b, F20, C_DIM, 200 + k * 220, 26);
         lv_obj_set_width(s_sh_hdr[k], 210);
+        lv_label_set_long_mode(s_sh_hdr[k], LV_LABEL_LONG_DOT);
         for (int r = 0; r < 3; r++) s_sh_cell[r][k] = ui_mk_lbl(box, "–", F32, C_TEXT, 200 + k * 220, 56 + r * 48);
     }
 }
@@ -174,7 +175,9 @@ void ui_page_sensors_tick(void)
             fmt_num(t, sizeof(t), ph->w, 0); ui_set_text(s_sh_cell[2][k], t);
             bool act = ph->on;
             for (int r = 0; r < 3; r++) ui_set_color(s_sh_cell[r][k], act ? C_TEXT : C_FAINT);
-            snprintf(nb, sizeof(nb), "L%d%s", k + 1, act ? "" : "  (ei kytketty)");
+            char nm[32]; snprintf(nm, sizeof(nm), "L%d", k + 1);
+            if (cfg_el_separate()) cfg_el_name(k, nm, sizeof(nm));   // erilliset kanavat: kanavan nimi
+            snprintf(nb, sizeof(nb), "%s%s", nm, act ? "" : "  (ei kytketty)");
             ui_set_text(s_sh_hdr[k], nb); ui_set_color(s_sh_hdr[k], act ? C_BLUE : C_DIM);
         }
     }

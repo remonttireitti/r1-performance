@@ -176,6 +176,44 @@ int main(void)
     }
     CHECK(payload_build(&h, &pc, out, 8, &pw) == -1);
 
+    // ---- sahkokanavat: yksi kuluttaja / erilliset kanavat ----
+    {
+        const char *three = "{\"pw\":{\"ok\":true,\"age_ms\":900,\"valid\":7,\"l1\":{\"v\":230.0,\"a\":1.0,\"w\":200.0},\"l2\":{\"v\":229.0,\"a\":0.5,\"w\":100.0},\"l3\":{\"v\":231.4,\"a\":2.0,\"w\":468.2}}}";
+        const char *l13 = "{\"pw\":{\"ok\":true,\"age_ms\":900,\"valid\":5,\"l1\":{\"v\":230.0,\"a\":1.0,\"w\":200.0},\"l2\":null,\"l3\":{\"v\":231.4,\"a\":2.0,\"w\":468.2}}}";
+        const char *none = "{\"pw\":{\"ok\":true,\"age_ms\":900,\"valid\":0,\"l1\":null,\"l2\":null,\"l3\":null}}";
+        heltec_t a, b, z; proto_cmd_t cc;
+        proto_init(&a); proto_init(&b); proto_init(&z);
+        CHECK(proto_parse_line(three, strlen(three), &a, &cc) == PROTO_TELEMETRY);
+        CHECK(proto_parse_line(l13, strlen(l13), &b, &cc) == PROTO_TELEMETRY);
+        CHECK(proto_parse_line(none, strlen(none), &z, &cc) == PROTO_TELEMETRY);
+        payload_cfg_t one = {.heating = true, .el_separate = false, .el_cop_mask = 1};   // maski ei vaikuta yhden kuluttajan tilassa
+        payload_cfg_t sep_all = {.heating = true, .el_separate = true, .el_cop_mask = 7};
+        payload_cfg_t sep_l1 = {.heating = true, .el_separate = true, .el_cop_mask = 1};
+        payload_cfg_t sep_l2 = {.heating = true, .el_separate = true, .el_cop_mask = 2};
+        CHECK(fabsf(payload_electrical_cop_w(&a, &one) - 768.2f) < 0.05f);
+        CHECK(fabsf(payload_electrical_cop_w(&a, &sep_all) - 768.2f) < 0.05f);
+        CHECK(fabsf(payload_electrical_cop_w(&a, &sep_l1) - 200.0f) < 0.05f);
+        CHECK(fabsf(payload_electrical_cop_w(&b, &sep_l2) - 0.0f) < 0.05f);      // valittu L2 ei virrallinen -> 0, ei kaadu
+        CHECK(fabsf(payload_electrical_cop_w(&b, &sep_l1) - 200.0f) < 0.05f);
+        CHECK(isnan(payload_electrical_cop_w(&z, &sep_all)));
+        float pwo = NAN; payload_build(&a, &sep_l1, out, sizeof(out), &pwo);
+        CHECK(fabsf(pwo - 200.0f) < 0.05f);
+        cJSON *pj = cJSON_Parse(out); CHECK(pj != NULL);
+        if (pj) {
+            const cJSON *e = cJSON_GetObjectItem(pj, "electrical_power_w"); CHECK(cJSON_IsNumber(e) && fabs(e->valuedouble - 200.0) < 0.05);
+            e = cJSON_GetObjectItem(pj, "electrical_l2_power_w"); CHECK(cJSON_IsNumber(e) && fabs(e->valuedouble - 100.0) < 0.05);   // raaka vaihe ennallaan
+            e = cJSON_GetObjectItem(pj, "electrical_l3_power_w"); CHECK(cJSON_IsNumber(e) && fabs(e->valuedouble - 468.2) < 0.05);
+            e = cJSON_GetObjectItem(pj, "electrical_total_current_a"); CHECK(cJSON_IsNumber(e) && fabs(e->valuedouble - 3.5) < 0.005);
+            cJSON_Delete(pj);
+        }
+        payload_build(&b, &sep_l2, out, sizeof(out), &pwo);
+        CHECK(strstr(out, "\"electrical_power_w\":0.000") != NULL);
+        CHECK(strstr(out, "\"electrical_l2_power_w\":null") != NULL);
+        CHECK(strstr(out, "\"_status_electrical_connected\":1.000") != NULL);
+        payload_build(&a, &one, out, sizeof(out), &pwo);
+        CHECK(strstr(out, "\"electrical_power_w\":768.200") != NULL);
+    }
+
     // tallennuksen synkronointi (PR #411 -sopimus)
     {
         const char *P = "c5969f19-9802-5c80-c3e2-8fd74b56a3f8";
@@ -198,6 +236,18 @@ int main(void)
         CHECK(rec_parse_projects(j, "a") == REC_OFF); CHECK(rec_parse_projects(j, P) == REC_ON);
         CHECK(rec_parse_projects(j, "d") == REC_UNKNOWN); CHECK(rec_parse_projects(j, "nope") == REC_UNKNOWN); CHECK(rec_parse_projects(j, "") == REC_UNKNOWN);
         cJSON_Delete(j);
+        // vain yksi tallennus kerrallaan: toisen projektin avoin jakso estaa aloituksen
+        {
+            char nm[48];
+            j = cJSON_Parse(g);
+            CHECK(rec_other_open(j, "a", nm, sizeof(nm)) && !strcmp(nm, "B"));   // B tallentaa, A haluaa aloittaa
+            CHECK(!rec_other_open(j, P, nm, sizeof(nm)));                         // B itse: oma jakso ei esta
+            cJSON_Delete(j);
+            j = cJSON_Parse("{\"projects\":[{\"id\":\"a\",\"recording\":null},{\"id\":\"b\",\"recording\":null}]}");
+            CHECK(!rec_other_open(j, "a", nm, sizeof(nm)) && nm[0] == 0);
+            cJSON_Delete(j);
+            CHECK(!rec_other_open(NULL, "a", nm, sizeof(nm)));
+        }
         // komento: live_only=1 (ei tallenna) -> start; live_only=0 -> stop
         CHECK(rec_next_cmd(true) == REC_CMD_START && rec_next_cmd(false) == REC_CMD_STOP);
         CHECK(!strcmp(rec_cmd_text(REC_CMD_START), "start") && !strcmp(rec_cmd_text(REC_CMD_STOP), "stop"));

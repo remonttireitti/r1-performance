@@ -31,6 +31,23 @@ rec_obs_t rec_parse_projects(cJSON *root, const char *pid)
     return REC_UNKNOWN;
 }
 
+bool rec_other_open(cJSON *root, const char *pid, char *name, size_t n)
+{
+    if (name && n) name[0] = 0;
+    if (!root || !pid || !pid[0]) return false;
+    cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "projects"), *p;
+    cJSON_ArrayForEach(p, arr) {
+        const char *id = js(p, "id");
+        if (!id || !strcmp(id, pid)) continue;
+        if (rec_parse_field(p, NULL) == REC_ON) {
+            const char *nm = js(p, "name");
+            if (name && n && nm) { strncpy(name, nm, n - 1); name[n - 1] = 0; }
+            return true;
+        }
+    }
+    return false;
+}
+
 rec_cmd_t rec_next_cmd(bool live_only) { return live_only ? REC_CMD_START : REC_CMD_STOP; }
 const char *rec_cmd_text(rec_cmd_t c) { return c == REC_CMD_START ? "start" : c == REC_CMD_STOP ? "stop" : ""; }
 

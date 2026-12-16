@@ -20,6 +20,18 @@ float payload_electrical_w(const heltec_t *h)
     return h->pw.total_w;   // pw_recalc: vain virrallisten vaiheiden summa
 }
 
+float payload_electrical_cop_w(const heltec_t *h, const payload_cfg_t *c)
+{
+    float all = payload_electrical_w(h);
+    if (!c || !c->el_separate || isnan(all)) return all;
+    float sum = 0.0f;
+    for (int i = 0; i < 3; i++) {
+        const pw_phase_t *ph = &h->pw.l[i];
+        if ((c->el_cop_mask & (1u << i)) && ph->on && !isnan(ph->w)) sum += ph->w;
+    }
+    return sum;
+}
+
 int payload_build(const heltec_t *h, const payload_cfg_t *c, char *out, size_t n, float *power_w)
 {
     sb_t s = {out, n, 0, false};
@@ -33,8 +45,8 @@ int payload_build(const heltec_t *h, const payload_cfg_t *c, char *out, size_t n
     put(&s, "t_expansion_out_c", h->t_expansion);
     // LoRa-solmut: keruu (evap) T5/T6 ja lauhde (cond). Android: ILP:n T5/T6 ovat sisayksikon ilmapisteet, kayttotila vaihtaa roolin.
     if (c->ilp) {
-        if (c->heating) { put(&s, "cond_air_in_c", h->t_evap_in); put(&s, "cond_air_out_c", h->t_evap_out); }
-        else { put(&s, "evap_air_in_c", h->t_evap_in); put(&s, "evap_air_out_c", h->t_evap_out); }
+        // T5/T6 aina hoyrystimen avaimiin; web kohdistaa ne ILP:n tilan mukaan (r1IlpMeasurementPayload).
+        put(&s, "evap_air_in_c", h->t_evap_in); put(&s, "evap_air_out_c", h->t_evap_out);
     } else {
         // Projektin vaihdinpuolten tyyppi ei ole paneelin tiedossa (ingest-lista ei kerro) -> molemmat avainsarjat samoista antureista
         put(&s, "evap_in_c", h->t_evap_in); put(&s, "evap_out_c", h->t_evap_out);
@@ -42,7 +54,7 @@ int payload_build(const heltec_t *h, const payload_cfg_t *c, char *out, size_t n
         put(&s, "evap_air_in_c", h->t_evap_in); put(&s, "evap_air_out_c", h->t_evap_out);
         put(&s, "cond_air_in_c", h->t_cond_in); put(&s, "cond_air_out_c", h->t_cond_out);
     }
-    float pw = payload_electrical_w(h);
+    float pw = payload_electrical_cop_w(h, c);
     if (power_w) *power_w = pw;
     put(&s, "electrical_power_w", pw);
     if (h->has_pw && h->pw.ok) {
@@ -63,7 +75,7 @@ int payload_build(const heltec_t *h, const payload_cfg_t *c, char *out, size_t n
         put(&s, "electrical_l1_power_factor", l[0].pf); put(&s, "electrical_l2_power_factor", l[1].pf); put(&s, "electrical_l3_power_factor", l[2].pf);
     }
     put(&s, "_status_electrical_source", isnan(pw) ? 0.0f : 1.0f);   // 1 = ESP32-sahkomittari (LoRa), kuten PC/Android
-    put(&s, "_status_operating_mode", c->heating ? 1.0f : 0.0f);
+    // Kayttotila ei tule enaa paneelin naytolta: ILP:n tila on projektikohtainen (web) tai tunnistetaan.
     put(&s, "_status_defrost", 0.0f);
     int pc = (!isnan(h->p_low) ? 1 : 0) + (!isnan(h->p_high) ? 1 : 0);
     int tc = (!isnan(h->t_suction) ? 1 : 0) + (!isnan(h->t_discharge) ? 1 : 0) + (!isnan(h->t_expansion) ? 1 : 0) + (!isnan(h->t_liquid) ? 1 : 0);

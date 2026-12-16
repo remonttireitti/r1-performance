@@ -15,5 +15,8 @@ rec_obs_t rec_parse_projects(cJSON *root, const char *pid);
 // Komennon valinta: paikallinen tila (live_only 1 = ei tallenna) -> seuraava komento.
 rec_cmd_t rec_next_cmd(bool live_only);
 const char *rec_cmd_text(rec_cmd_t c);                 // "start" / "stop"
+// GET-vastaus: etsi projects[]-listasta MUU projekti (id != pid), jonka recording on auki.
+// Palauttaa true ja kirjoittaa projektin nimen name-puskuriin (voi olla tyhja).
+bool rec_other_open(cJSON *root, const char *pid, char *name, size_t n);
 // Komennon vastaus: HTTP 200 + recording started/already_open -> ON; stopped/already_stopped -> OFF; muu -> UNKNOWN (virhe).
 rec_obs_t rec_parse_cmd_reply(int http, cJSON *root, rec_cmd_t c);
