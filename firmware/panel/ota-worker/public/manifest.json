@@ -1,31 +1,31 @@
 {
-    "versionName": "0.1.16",
-    "publishedAt": "2026-12-16T16:07:35+0200",
+    "versionName": "0.1.17",
+    "publishedAt": "2026-12-16T16:11:47+0200",
     "notes": "",
     "variants": {
         "LCDv1-P4rev1": {
-            "binUrl": "r1panel-LCDv1-P4rev1-0.1.16.bin",
+            "binUrl": "r1panel-LCDv1-P4rev1-0.1.17.bin",
             "sizeBytes": 1799824,
-            "sha256": "73d471e01cba5c92851e9adddf52495681b424c9075223f7e809295fbe702503",
-            "sig": "3045022100d7051fdf3dd18ee2c621de6648ed5b5dd953eae79e773aa61fbc7406c57c0a5c02207da3218283efe3af59b6dea7148b3ab64cd48238908bec4159eef5b8f8fe3e7b"
+            "sha256": "ceb0818196e2a93781567ff11314438d2d2a64ceb8053c1d387ccb7eb13cb4ee",
+            "sig": "3045022061a1f39b4a4426bc8c6e439ebf2367c10c6ad2d08d67a41ad30a01fae80c1486022100b24865bff4ae0f6ba680f44bbf37dd755d290b1afd6a7cbf78b31e421dc78d26"
         },
         "LCDv2-P4rev1": {
-            "binUrl": "r1panel-LCDv2-P4rev1-0.1.16.bin",
+            "binUrl": "r1panel-LCDv2-P4rev1-0.1.17.bin",
             "sizeBytes": 1800032,
-            "sha256": "1d34cc43b2c713011fc4d37915c334402701fea67bc54e86615fff9189bc31fd",
-            "sig": "304502201eff0c1f7cf634b06469817b1f977b0852b22fb4d10530e726b354c52a073e41022100bc90f1b14225827894eaccee3a2d01e6d41f650f2106a291bc5ccaace704be95"
+            "sha256": "25d79b9e548061cd21cb28b9a3f725cc5fd51ac84cdabb72a0e29668066cc353",
+            "sig": "3046022100c753c0e58e4e1fdfaa693ebfbf547896de74b80d3fe25f79291b2d0b15562b050221009c5484bd904f2d4b15d08f1159e5109a82f4e682ba8cb13fecc311f1f33d71f2"
         },
         "LCDv1-P4rev3": {
-            "binUrl": "r1panel-LCDv1-P4rev3-0.1.16.bin",
+            "binUrl": "r1panel-LCDv1-P4rev3-0.1.17.bin",
             "sizeBytes": 1802704,
-            "sha256": "73fb083cdfe2de17d22f3ba781ab140006d3a1174738fd0190e8e50217bc7ee9",
-            "sig": "3046022100c327baeaae8437caf13fd3f7179604b1ea80104f2b1ac198eec47a0433cad5f4022100cd6225dfeeb02afa67f3ca311b3e068b2b56dbda605ea2e313c1190ba78f190c"
+            "sha256": "603aa62633053e55c633a0f23c0799d72fa7c6e62b3736af8902232608045c4f",
+            "sig": "3045022100971fbbc4cb82de434715272744c363d87d8db77ab394a71672abcd8ef381d49102206c384b56325334ec25bf790d48de143549e3c09a7b28a032cfa9f20a9e908abd"
         },
         "LCDv2-P4rev3": {
-            "binUrl": "r1panel-LCDv2-P4rev3-0.1.16.bin",
+            "binUrl": "r1panel-LCDv2-P4rev3-0.1.17.bin",
             "sizeBytes": 1802848,
-            "sha256": "8a7cded19423ad839d599f968bf99c8b471fe3abc21d097a66f826945f9d3071",
-            "sig": "3046022100dd690ff5137587386c02e60d58fa72a32f14c0e33e93f864c5f5facb8a4e1ab8022100eba2b146287b9583b75a7d433ab0ad99010fa350b3330fe528fff9fffa44c9b0"
+            "sha256": "b2f28db694219080ecf7dff93023d5801fa745e6880a70a362d76d89eb26bae8",
+            "sig": "30460221009cea5074fc3d114e66b59bea0be0341c5b855a243bda4ce9ad3edd709dcf4a6c0221008f523ac90d255a0cd9fc0f5781979b17c7eee3100832fdb59db4b8959b054fa4"
         }
     },
     "heltec": {
