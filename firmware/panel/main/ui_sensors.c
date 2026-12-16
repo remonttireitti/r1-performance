@@ -137,7 +137,8 @@ void ui_page_sensors_tick(void)
         else { fmt_num(t1, sizeof(t1), pv[i], 2); snprintf(b, sizeof(b), "%s bar", t1); set(pr[i], isnan(pv[i]) ? "ei arvoa" : b, isnan(pv[i]) ? C_ORANGE : CGOOD); }
     }
     fmt_num(t1, sizeof(t1), raw.v_supply, 2); snprintf(b, sizeof(b), "%s V", t1);
-    bool vs_ok = !isnan(raw.v_supply) && raw.v_supply >= 4.2f && raw.v_supply <= 5.5f && ls != LINK_LOST && ls != LINK_NEVER;
+    // 0.1.15: punainen vain syottovian halytyksessa (hystereesi 4,0/4,1 V, 3 s) tai yli 5,5 V
+    bool vs_ok = !isnan(raw.v_supply) && !supply_alarm_active() && raw.v_supply <= SUPPLY_ALARM_HIGH_V && ls != LINK_LOST && ls != LINK_NEVER;
     set(&r_vs, isnan(h.v_supply) ? "–" : b, isnan(h.v_supply) ? CNA : vs_ok ? CGOOD : CBAD);
     // PT1000
     float tv[4] = {h.t_suction, h.t_discharge, h.t_expansion, h.t_liquid};

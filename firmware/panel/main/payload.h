@@ -10,6 +10,12 @@ typedef struct {
     bool ilp;              // projektin equipment_type == "air_to_air_hp" (ILP)
     bool el_separate;      // sahkokanavat: false = yksi kuluttaja (oletus), true = erilliset kanavat
     uint8_t el_cop_mask;   // erilliset kanavat: bit0=L1..bit2=L3 mukana COP-tehossa
+    // 0.1.15: paneelin kaynnistystiedot pilveen (numerot, koska ingest hyvaksyy vain lukuja ja null)
+    bool panel_info;       // true = lisaa reset_reason, uptime_s, boot_count, fault_resets
+    int reset_reason;      // rr_t (sama kuin Asetukset -> Tiedot -> Edellinen kaynnistys)
+    uint32_t uptime_s;
+    int boot_count;
+    int fault_resets;   // erilliset kanavat: bit0=L1..bit2=L3 mukana COP-tehossa
 } payload_cfg_t;
 
 // Kirjoittaa JSON-olion {"p_low_barg":..,...} out-puskuriin. Palauttaa pituuden, tai -1 jos ei mahdu.

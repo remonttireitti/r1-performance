@@ -84,7 +84,35 @@ int main(void)
     CHECK(pressure_state(1, 0, 0.94f, 5.00f) == PRES_FAULT);   // 4,70 V @ 5 V
     CHECK(pressure_state(0, 0, 0.90f, 4.80f) == PRES_OK);      // 4,32 V @ 4,80 V = 90 %
     CHECK(pressure_state(0, 0, 0.90f, 5.00f) == PRES_OK);      // 4,50 V
-    CHECK(pressure_state(1, 1, 0.01f, 3.00f) == PRES_SUPPLY);
+    // 0.1.15: syottovika hystereesilla. Pelkka hetkellinen 3,0 V ei viela halyta; halytys tulee suodattimelta.
+    CHECK(pressure_state(1, 1, 0.01f, 3.00f) != PRES_SUPPLY);
+    {
+        supply_filter_t f; supply_filter_init(&f);
+        for (uint32_t t = 0; t <= 10000; t += 1000) supply_filter_update(&f, 4.95f, t);
+        CHECK(!f.alarm);
+        // 4,1-4,3 V heilunta: ei halytysta
+        for (uint32_t t = 11000; t <= 30000; t += 1000) supply_filter_update(&f, (t / 1000) % 2 ? 4.10f : 4.30f, t);
+        CHECK(!f.alarm);
+        // alle 4,0 V alle 3 s: ei viela
+        supply_filter_update(&f, 3.80f, 31000); supply_filter_update(&f, 3.80f, 32000);
+        CHECK(!f.alarm);
+        // takaisin yli 4,0 V: ajastus nollautuu
+        supply_filter_update(&f, 4.05f, 33000);
+        CHECK(!f.alarm);
+        // alle 4,0 V yli 3 s -> halytys
+        for (uint32_t t = 34000; t <= 40000; t += 1000) supply_filter_update(&f, 3.85f, t);
+        CHECK(f.alarm);
+        supply_filter_apply(&(heltec_t){.v_supply = NAN}, 0);   // ei lukemaa: yhteinen tila ei muutu
+        // 4,05 V: pysyy (poistuu vasta yli 4,1 V)
+        for (uint32_t t = 41000; t <= 44000; t += 1000) supply_filter_update(&f, 4.05f, t);
+        CHECK(f.alarm);
+        for (uint32_t t = 45000; t <= 48000; t += 1000) supply_filter_update(&f, 4.30f, t);
+        CHECK(!f.alarm);
+        CHECK(pressure_state(0, 0, 0.10f, 4.30f) == PRES_OK);
+        // yli 5,5 V heti
+        supply_filter_update(&f, 5.80f, 49000);
+        CHECK(f.alarm);
+    }
     CHECK(pressure_state(1, 0, NAN, 5.00f) == PRES_FAULT);     // ei suhdetta: vanha vikalippu
     CHECK(!strcmp(pressure_text(PRES_OPEN), "ei kytketty"));
 

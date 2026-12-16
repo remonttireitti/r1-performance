@@ -380,7 +380,9 @@ static void take_sample(void)
     heltec_t raw, shown; uint32_t age;
     link_state_t ls = heltec_snapshot(&raw, &shown, &age);
     if (ls != LINK_OK) return;     // vanhaa dataa ei lahteta tuoreena
-    payload_cfg_t pc = {.heating = true, .ilp = false, .el_separate = cfg_el_separate(), .el_cop_mask = cfg_el_cop_mask()};
+    payload_cfg_t pc = {.heating = true, .ilp = false, .el_separate = cfg_el_separate(), .el_cop_mask = cfg_el_cop_mask(),
+        .panel_info = true, .reset_reason = (int)sv_boot_reason(), .uptime_s = sv_uptime_s(),
+        .boot_count = sv_boot_count(), .fault_resets = sv_wdt_resets()};
     char eq[24]; if (cfg_get_str(CFG_PROJ_EQ, eq, sizeof(eq))) pc.ilp = !strcmp(eq, "air_to_air_hp");
     size_t cap = 2600;
     char *buf = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);

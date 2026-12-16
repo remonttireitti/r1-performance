@@ -77,6 +77,13 @@ int payload_build(const heltec_t *h, const payload_cfg_t *c, char *out, size_t n
     put(&s, "_status_electrical_source", isnan(pw) ? 0.0f : 1.0f);   // 1 = ESP32-sahkomittari (LoRa), kuten PC/Android
     // Kayttotila ei tule enaa paneelin naytolta: ILP:n tila on projektikohtainen (web) tai tunnistetaan.
     put(&s, "_status_defrost", 0.0f);
+    if (c->panel_info) {
+        put(&s, "reset_reason", (float)c->reset_reason);
+        put(&s, "uptime_s", (float)c->uptime_s);
+        put(&s, "boot_count", (float)c->boot_count);
+        put(&s, "fault_resets", (float)c->fault_resets);
+    }
+    put(&s, "v_supply", h->v_supply);
     int pc = (!isnan(h->p_low) ? 1 : 0) + (!isnan(h->p_high) ? 1 : 0);
     int tc = (!isnan(h->t_suction) ? 1 : 0) + (!isnan(h->t_discharge) ? 1 : 0) + (!isnan(h->t_expansion) ? 1 : 0) + (!isnan(h->t_liquid) ? 1 : 0);
     put(&s, "_status_pressure_connected", (float)pc); put(&s, "_status_pressure_total", 2.0f);

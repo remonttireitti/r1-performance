@@ -38,3 +38,28 @@ typedef enum { PRES_OK = 0, PRES_OPEN, PRES_FAULT, PRES_SUPPLY, PRES_UNKNOWN } p
 pres_st_t pressure_state(int fault, int fault_supply, float ratio, float v_supply);
 const char *pressure_text(pres_st_t s);
 
+
+// Syottovian halytys hystereesilla (0.1.15): halytys vasta kun syoton keskiarvo on alle 4,0 V noin 3 s ajan,
+// poistuu kun keskiarvo on yli 4,1 V. Yli 5,5 V on heti syottovika (kuten ennen).
+#define SUPPLY_ALARM_LOW_V 4.0f
+#define SUPPLY_ALARM_CLEAR_V 4.1f
+#define SUPPLY_ALARM_HIGH_V 5.5f
+#define SUPPLY_ALARM_DELAY_MS 3000
+#define SUPPLY_AVG_MS 1000
+typedef struct {
+    bool alarm;
+    bool low_timing;
+    uint32_t low_since_ms;
+    float avg;
+    bool have_avg;
+    uint32_t last_ms;
+    bool seen;
+} supply_filter_t;
+void supply_filter_init(supply_filter_t *f);
+// Uusi syottolukema (kutsutaan jokaisesta Heltec-telemetriasta). Palauttaa halytyksen tilan.
+bool supply_filter_update(supply_filter_t *f, float v_supply, uint32_t now_ms);
+// Vastaanotettu telemetria: paivittaa yhteisen suodattimen ja palauttaa paineet suhteesta, jos Heltec nollasi ne
+// vain oman 4,2 V:n syottorajansa takia eika paneelin halytys ole paalla.
+void supply_filter_apply(heltec_t *h, uint32_t now_ms);
+bool supply_alarm_active(void);
+float supply_recover_bar(float ratio, float offset);

@@ -18,6 +18,7 @@ static RTC_NOINIT_ATTR uint32_t s_magic;
 static RTC_NOINIT_ATTR uint32_t s_custom;   // rr_t ennen esp_restart
 static rr_t s_boot_reason = RR_UNKNOWN;
 static int s_wdt_count;
+static int s_boot_count;
 static volatile uint32_t s_ui, s_net, s_ota;
 static wd_t s_wd;
 static int w_ui, w_uart, w_net, w_ota;
@@ -33,6 +34,7 @@ void sv_ota_active(bool on) { s_ota_active = on; wd_arm(&s_wd, w_ota, on, now_ms
 void sv_ui_ready(void) { wd_arm(&s_wd, w_ui, true, now_ms()); }
 rr_t sv_boot_reason(void) { return s_boot_reason; }
 int sv_wdt_resets(void) { return s_wdt_count; }
+int sv_boot_count(void) { return s_boot_count; }
 
 static rr_t map_esp(esp_reset_reason_t r)
 {
@@ -94,6 +96,7 @@ void supervisor_init(void)
     s_magic = 0; s_custom = 0;
     s_boot_reason = rr_resolve(esp, custom);
     s_wdt_count = cfg_get_int("wdt_n", 0);
+    s_boot_count = cfg_get_int("boot_n", 0) + 1; cfg_set_int("boot_n", s_boot_count);
     if (rr_is_fault(s_boot_reason) && custom == RR_UNKNOWN) { s_wdt_count++; cfg_set_int("wdt_n", s_wdt_count); }
     ESP_LOGW(TAG, "Edellinen kaynnistys: %s (esp-syy %d); vikaresetteja yhteensa %d", rr_text(s_boot_reason), (int)esp_reset_reason(), s_wdt_count);
 
