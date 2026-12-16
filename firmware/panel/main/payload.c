@@ -47,6 +47,9 @@ int payload_build(const heltec_t *h, const payload_cfg_t *c, char *out, size_t n
     if (c->ilp) {
         // T5/T6 aina hoyrystimen avaimiin; web kohdistaa ne ILP:n tilan mukaan (r1IlpMeasurementPayload).
         put(&s, "evap_air_in_c", h->t_evap_in); put(&s, "evap_air_out_c", h->t_evap_out);
+        // 0.1.16: T7/T8 (lauhdesolmu) myos ILP-projektille, samat avaimet kuin muille tyypeille.
+        put(&s, "cond_in_c", h->t_cond_in); put(&s, "cond_out_c", h->t_cond_out);
+        put(&s, "cond_air_in_c", h->t_cond_in); put(&s, "cond_air_out_c", h->t_cond_out);
     } else {
         // Projektin vaihdinpuolten tyyppi ei ole paneelin tiedossa (ingest-lista ei kerro) -> molemmat avainsarjat samoista antureista
         put(&s, "evap_in_c", h->t_evap_in); put(&s, "evap_out_c", h->t_evap_out);
