@@ -61,16 +61,17 @@ void ui_page_sensors_build(lv_obj_t *tile)
     r_rst = mk_row(a, "Edellinen reset", 106); r_wdt = mk_row(a, "Vahtikoira / brownout", 134); r_ap = mk_row(a, "Wi-Fi-AP:n laitteet", 162);
     lv_obj_t *b = ui_mk_card(tile, 0, 238, 480, 234);
     ui_mk_lbl(b, "PAINEANTURIT (Carel)", F16, C_DIM, 0, 0);
-    r_adc = mk_row(b, "ADC (ADS1015)", 22); r_pl = mk_row(b, "Matala (imu)", 50); r_ph = mk_row(b, "Korkea", 78); r_vs = mk_row(b, "Syöttöjännite", 106);
+    r_adc = mk_row(b, "ADC (ADS1015)", 22); r_pl = mk_row(b, "P1", 50); r_ph = mk_row(b, "P2", 78); r_vs = mk_row(b, "Syöttöjännite", 106);
     r_rx = mk_row(b, "UART-rivit / huonot", 134);
 
     lv_obj_t *c = ui_mk_card(tile, 496, 0, 480, 190);
     ui_mk_lbl(c, "PT1000-ANTURIT", F16, C_DIM, 0, 0);
-    const char *tn[4] = {"Imuputki", "Kuumakaasu", "Paisunnan jälkeen", "Neste"};
+    // 0.1.18: tunnukset; jarjestys t_suction, t_discharge, t_expansion, t_liquid
+    const char *tn[4] = {"T1", "T4", "T2", "T3"};
     for (int i = 0; i < 4; i++) r_t[i] = mk_row(c, tn[i], 22 + i * 28);
     lv_obj_t *d = ui_mk_card(tile, 496, 200, 480, 108);
     ui_mk_lbl(d, "LoRa-SOLMUT", F16, C_DIM, 0, 0);
-    r_lc = mk_row(d, "Solmu 1 (lauhde)", 22); r_le = mk_row(d, "Solmu 2 (keruu)", 50);
+    r_lc = mk_row(d, "T7/T8", 22); r_le = mk_row(d, "T5/T6", 50);   // 0.1.18: lauhdesolmu = T7/T8, keruusolmu = T5/T6
     lv_obj_t *e = ui_mk_card(tile, 496, 318, 480, 154);
     ui_mk_lbl(e, "SÄHKÖMITTARI (LoRa)", F16, C_DIM, 0, 0);
     r_sip = mk_row(e, "Virralliset vaiheet", 22); r_sst = mk_row(e, "Tila", 50); r_sage = mk_row(e, "Luvun ikä", 78); r_sch = mk_row(e, "Yhteensä", 106);

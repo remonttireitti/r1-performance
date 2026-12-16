@@ -6,7 +6,6 @@
 #include "cfg.h"
 #include "supervisor.h"
 #include "payload.h"
-#include "temp_labels.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -60,7 +59,7 @@ void ui_page_measure_build(lv_obj_t *tile)
     // kiinteässä 80 px tilassa, luku F32 sen alapuolella (y+88) — teksti ei peitä lukemaa.
     c = ui_mk_card(tile, 0, 124, 300, 360);
     ui_mk_lbl(c, "PAINEET (bar, ylipaine)", F16, C_DIM, 0, 0);
-    const char *pn[2] = {"Matala (imu)", "Korkea"};
+    const char *pn[2] = {"P1", "P2"};   // 0.1.18: tunnukset
     for (int i = 0; i < 2; i++) {
         int x = i * 136;
         ui_mk_lbl(c, pn[i], F16, C_DIM, x, 26);
@@ -119,9 +118,10 @@ void ui_page_measure_tick(void)
     char eq[24]; eq[0] = 0; cfg_get_str(CFG_PROJ_EQ, eq, sizeof(eq));
     // Tila palvelimen laskennasta (projektin asetukset / tunnistus), ei nayton asetuksesta.
     bool heating = have_as ? assess_heating(&as, eq) : true;
-    const char *tnames[8];
-    temp_labels(eq, heating, tnames);
-    for (int i = 0; i < 8; i++) ui_set_text(s_t_name[i], tnames[i]);
+    // 0.1.18: lampotilat vain tunnuksilla, laitetyypista riippumatta (jarjestys: t_suction, t_discharge, t_expansion,
+    // t_liquid, t_evap_in, t_evap_out, t_cond_in, t_cond_out)
+    static const char *const ids[8] = {"T1", "T4", "T2", "T3", "T5", "T6", "T7", "T8"};
+    for (int i = 0; i < 8; i++) ui_set_text(s_t_name[i], ids[i]);
     ui_set_text(s_kw_title, heating ? "LÄMMITYSTEHO" : "JÄÄHDYTYSTEHO");
     float kw = have_as ? (heating ? as.heating_kw : as.cooling_kw) : NAN;
     if (isnan(kw)) { ui_set_text(s_kw_val, "–"); ui_set_text(s_kw_sub, have_as ? "palvelin: ei arvoa" : "vaatii pilviyhteyden"); }

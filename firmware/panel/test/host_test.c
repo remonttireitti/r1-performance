@@ -129,10 +129,16 @@ int main(void)
     for (int i = 0; i < RR_COUNT; i++) CHECK(rr_text((rr_t)i) && rr_text((rr_t)i)[0]);
 
     // payload
-    payload_cfg_t pc = {.heating = true, .ilp = false};
+    payload_cfg_t pc = {.heating = true};
     char out[1500]; float pw = NAN;
     int n = payload_build(&h, &pc, out, sizeof(out), &pw); CHECK(n > 10); CHECK(fabsf(pw - 468.2f) < 0.1);
-    CHECK(strstr(out, "p_low_barg") != NULL);
+    // 0.1.18: raaka-avaimet, ei tyypitettyja avaimia
+    CHECK(strstr(out, "\"raw_p1_bar\":4.520") != NULL); CHECK(strstr(out, "\"raw_p2_bar\":18.100") != NULL);
+    CHECK(strstr(out, "\"raw_t1_c\":3.200") != NULL); CHECK(strstr(out, "\"raw_t2_c\":-2.100") != NULL);
+    CHECK(strstr(out, "\"raw_t3_c\":33.300") != NULL); CHECK(strstr(out, "\"raw_t4_c\":78.500") != NULL);
+    CHECK(strstr(out, "\"raw_t7_c\":null") != NULL); CHECK(strstr(out, "\"raw_t8_c\":40.500") != NULL);
+    CHECK(strstr(out, "p_low_barg") == NULL); CHECK(strstr(out, "p_high_barg") == NULL); CHECK(strstr(out, "t_suction_c") == NULL);
+    CHECK(strstr(out, "\"evap_") == NULL); CHECK(strstr(out, "\"cond_") == NULL);
     printf("payload: %s\n", out);
     CHECK(fabsf(payload_electrical_w(&h) - 468.2f) < 0.1);
     CHECK(isnan(payload_electrical_w(&f)));

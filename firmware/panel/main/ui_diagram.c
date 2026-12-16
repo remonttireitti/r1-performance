@@ -365,11 +365,12 @@ void ui_page_diagram_tick(void)
     bool nodata = ls == LINK_LOST || ls == LINK_NEVER;
     char b[64];
 
+    // 0.1.18: kaavio on aina yleiskaavio (asettelu 0), tunnukset T1-T8 ja P1/P2. Laitetyyppi tulee palvelimen
+    // projektilistasta (CFG_PROJ_EQ) ja sita kaytetaan vain ILP-tilamerkin nayttamiseen; ilman tietoa merkki piilossa.
     char eq[24]; eq[0] = 0; cfg_get_str(CFG_PROJ_EQ, eq, sizeof(eq));
     bool ilp = !strcmp(eq, "air_to_air_hp");
     bool heating = have_as ? assess_heating(&as, eq) : true;
-    int L = ilp ? (heating ? 1 : 2) : 0;
-    if (L != s_built_layout) layout(s_tile, L);
+    if (s_built_layout != 0) layout(s_tile, 0);
 
     // Tilan merkki (vain ILP, kuten webissa)
     if (ilp && have_as) {
@@ -414,9 +415,8 @@ void ui_page_diagram_tick(void)
 
     // Paineet
     const char *pid[2];
-    // 0.1.16: vain anturitunnukset. ILP: P1/P2 riippuvat lämmitys/jäähdytys-tilasta; muuten p_low = P1, p_high = P2.
-    if (ilp) { pid[0] = heating ? "P2" : "P1"; pid[1] = heating ? "P1" : "P2"; }
-    else { pid[0] = "P1"; pid[1] = "P2"; }
+    // 0.1.18: fyysiset tunnukset aina: p_low = P1 (vasen mittari), p_high = P2 (oikea mittari).
+    pid[0] = "P1"; pid[1] = "P2";
     float pv[2] = {h.p_low, h.p_high}; float ratio[2] = {h.ratio_low, h.ratio_high}; int fl[2] = {h.fault_low, h.fault_high};
     for (int i = 0; i < 2; i++) {
         gauge_t *g = &s_g[i];
@@ -441,7 +441,7 @@ void ui_page_diagram_tick(void)
     // 0.1.16: T7/T8 = lauhdesolmun kanavat 1/2 (t_cond_in/out). Tavallisessa asettelussa ne ovat oikean sarakkeen laatikot;
     // ILP-asettelussa ne naytetaan keskella sahkomittarin alla, jos Heltec lahettaa jommankumman.
     {
-        bool have_x = ilp && !nodata && (!isnan(h.t_cond_in) || !isnan(h.t_cond_out));
+        bool have_x = false;   // 0.1.18: yleiskaaviossa T7/T8 ovat oikeassa sarakkeessa
         for (int i = 0; i < 2; i++) {
             if (have_x) lv_obj_remove_flag(s_x[i].box, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s_x[i].box, LV_OBJ_FLAG_HIDDEN);
         }
@@ -451,7 +451,7 @@ void ui_page_diagram_tick(void)
     // Lampotilat
     float tv[8] = {h.t_suction, h.t_discharge, h.t_expansion, h.t_liquid, h.t_evap_in, h.t_evap_out, h.t_cond_in, h.t_cond_out};
     bool ok = !nodata;
-    if (!ilp) {
+    if (true) {   // 0.1.18: aina yleiskaavion sijoittelu
         // 0.1.16: vain tunnukset, sama kanavatunnus kuin ILP:llä (t_suction T1, t_discharge T4, t_expansion T2, t_liquid T3)
         tbox_set(&s_tb[0], "T1", tv[0], ok);
         tbox_set(&s_tb[1], "T4", tv[1], ok);

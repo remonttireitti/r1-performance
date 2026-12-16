@@ -1,5 +1,6 @@
 #pragma once
-// Heltecin raakadata -> bc-smartappin ingest-payload (avaimet kuten Android: R1PayloadMapper.kt). Puhdas C, host-testattu.
+// Heltecin raakadata -> bc-smartappin ingest-payload. 0.1.18: anturit raakana raw_t1_c..raw_t8_c, raw_p1_bar, raw_p2_bar;
+// tyypitetyt avaimet (p_low_barg, t_suction_c, evap_*, cond_*) tayttaa pilvi projektin laitetyypin mukaan. Puhdas C, host-testattu.
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -7,7 +8,6 @@
 
 typedef struct {
     bool heating;          // kayttotila (Asetukset): lammitys
-    bool ilp;              // projektin equipment_type == "air_to_air_hp" (ILP)
     bool el_separate;      // sahkokanavat: false = yksi kuluttaja (oletus), true = erilliset kanavat
     uint8_t el_cop_mask;   // erilliset kanavat: bit0=L1..bit2=L3 mukana COP-tehossa
     // 0.1.15: paneelin kaynnistystiedot pilveen (numerot, koska ingest hyvaksyy vain lukuja ja null)
