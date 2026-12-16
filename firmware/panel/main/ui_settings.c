@@ -16,12 +16,15 @@
 #include <stdlib.h>
 
 static lv_obj_t *s_cont;
-static lv_obj_t *s_wifi_st, *s_cl_st, *s_cl_acct, *s_cl_proj, *s_cl_hw, *s_cl_acct_btn, *s_cl_proj_btn, *s_seg_mode;
+static lv_obj_t *s_wifi_st, *s_cl_st, *s_cl_acct, *s_cl_proj, *s_cl_hw, *s_cl_acct_btn, *s_cl_proj_btn;
 static lv_obj_t *s_ota_ver, *s_ota_msg, *s_ota_bar, *s_ota_btn_check, *s_ota_btn_inst;
 static lv_obj_t *s_hota_ver, *s_hota_msg, *s_hota_bar, *s_hota_btn_check, *s_hota_btn_inst;
 static lv_obj_t *s_info[16];
 static lv_obj_t *s_proj_modal, *s_proj_list, *s_proj_hint; static uint32_t s_proj_seq0; static uint32_t s_proj_t0;
 static cl_project_t s_proj_cache[CL_MAX_PROJECTS];
+// Sahkokanavat: yksi kuluttaja / erilliset kanavat
+static lv_obj_t *s_el_box, *s_el_name_btn[3], *s_el_cop_cb[3];
+static const char *EL_NAME_KEYS[3] = {CFG_EL_NAME1, CFG_EL_NAME2, CFG_EL_NAME3};
 
 #define NINFO 14
 static const char *INFO_NAMES[NINFO] = {"Versio", "Rakennettu", "Näyttö (LCD)", "Piiri", "ESP-Hosted P4 / C6", "Laite-ID", "Käynnissä", "Edellinen käynnistys", "Vikaresetit yhteensä", "Vapaa RAM (sis. / PSRAM)", "Wi-Fi-signaali", "Heltec firmware", "Heltec vahtikoira / brownout", "Heltec edellinen reset"};
@@ -130,7 +133,42 @@ static void proj_poll(void)
         }
     } else if (lv_tick_elaps(s_proj_t0) > 20000 && !n) lv_label_set_text(s_proj_hint, "Haku ei onnistunut – katso pilven tila Asetuksista.");
 }
-static void mode_cb(lv_event_t *e) { cfg_set_int(CFG_HEATING, (int)(intptr_t)lv_event_get_user_data(e) == 0 ? 1 : 0); cloud_settings_changed(); }
+
+
+// ---- sahkokanavat ----
+static void el_refresh(void)
+{
+    if (!s_el_box) return;
+    if (cfg_el_separate()) lv_obj_remove_flag(s_el_box, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s_el_box, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 3; i++) {
+        char nm[32], t[48]; cfg_el_name(i, nm, sizeof(nm));
+        snprintf(t, sizeof(t), "L%d: %s", i + 1, nm);
+        ui_set_text(ui_btn_label(s_el_name_btn[i]), t);
+    }
+}
+static void el_mode_cb(lv_event_t *e) { cfg_set_int(CFG_EL_MODE, (int)(intptr_t)lv_event_get_user_data(e) == 1 ? 1 : 0); el_refresh(); }
+static void el_cop_cb(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    int m = cfg_el_cop_mask();
+    m = on ? (m | (1 << i)) : (m & ~(1 << i));
+    cfg_set_int(CFG_EL_COP, m & 7);
+}
+static void el_name_done(const char *t, void *ctx)
+{
+    int i = (int)(intptr_t)ctx;
+    while (*t == ' ') t++;
+    cfg_set_str(EL_NAME_KEYS[i], t);   // tyhja = oletusnimi L1..L3
+    el_refresh();
+}
+static void el_name_cb(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    char nm[32], t[48]; cfg_el_name(i, nm, sizeof(nm));
+    snprintf(t, sizeof(t), "Kanavan L%d nimi", i + 1);
+    ui_text_input(t, nm, 16, el_name_done, (void *)(intptr_t)i);
+}
 
 // ---- paivitys ----
 static void ota_check_cb(lv_event_t *e) { otap_check(); }
@@ -170,10 +208,25 @@ void ui_page_settings_build(lv_obj_t *tile)
     s_cl_proj_btn = btn(r, "Valitse projekti", C_CARD2, proj_open_cb, 220);
     s_cl_hw = wrap_lbl(c, "Laitetunnus: –", F20, C_TEXT);
     wrap_lbl(c, "Tämä tunnus syötetään webissä: Etäseuranta → R1-mittaukset → Keskusyksiköt. Kirjautuminen paneelilla parittaa laitteen samaan tiliin kuin PC- ja tablettisovellus.", F16, C_DIM);
-    wrap_lbl(c, "Käyttötila (vaikuttaa ARVIO-laskentaan ja anturien rooleihin)", F16, C_DIM);
-    const char *m[2] = {"Lämmitys", "Jäähdytys"};
-    s_seg_mode = ui_segmented(c, m, 2, cfg_get_int(CFG_HEATING, 1) ? 0 : 1, mode_cb, 200);
     wrap_lbl(c, "Sähköteho: LoRa-sähkömittari, kaikki virralliset vaiheet (1–3) lasketaan yhteen automaattisesti.", F16, C_DIM);
+    wrap_lbl(c, "Sähkökanavat", F16, C_DIM);
+    const char *em[2] = {"Yksi kuluttaja", "Erilliset kanavat"};
+    ui_segmented(c, em, 2, cfg_el_separate() ? 1 : 0, el_mode_cb, 260);
+    s_el_box = ui_flex(c, LV_FLEX_FLOW_COLUMN, 8);
+    lv_obj_set_width(s_el_box, lv_pct(100));
+    wrap_lbl(s_el_box, "Nimeä kanava napauttamalla. Valitse, mitkä kanavat lasketaan COP-tehoon.", F16, C_DIM);
+    for (int i = 0; i < 3; i++) {
+        r = row(s_el_box);
+        s_el_name_btn[i] = btn(r, "", C_CARD2, NULL, 360);
+        lv_obj_add_event_cb(s_el_name_btn[i], el_name_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        s_el_cop_cb[i] = lv_checkbox_create(r);
+        lv_checkbox_set_text(s_el_cop_cb[i], "COP");
+        lv_obj_set_style_text_font(s_el_cop_cb[i], F20, 0);
+        lv_obj_set_style_text_color(s_el_cop_cb[i], C_TEXT, 0);
+        if (cfg_el_cop_mask() & (1 << i)) lv_obj_add_state(s_el_cop_cb[i], LV_STATE_CHECKED);
+        lv_obj_add_event_cb(s_el_cop_cb[i], el_cop_cb, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
+    }
+    el_refresh();
 
     c = sec(IC_DOWNLOAD "  Paneelin päivitys");
     s_ota_ver = wrap_lbl(c, "", F20, C_TEXT);

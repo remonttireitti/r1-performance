@@ -36,6 +36,16 @@ void app_state_unlock(void) {}
 void app_state_update(void (*fn)(app_state_t *, void *), void *a) { fn(&sim_st, a); }
 
 void cloud_status(cl_status_t *s) { *s = sim_cs; }
+#include <math.h>
+bool assess_heating(const cl_assess_t *a, const char *equipment_type)
+{
+    if (a && a->mode >= 0) return a->mode == 1;
+    if (a && isnan(a->heating_kw) && !isnan(a->cooling_kw)) return false;
+    if (a && !isnan(a->heating_kw) && isnan(a->cooling_kw)) return true;
+    if (equipment_type && (!strcmp(equipment_type, "chiller") || !strcmp(equipment_type, "air_conditioner")
+                           || !strcmp(equipment_type, "cold_room") || !strcmp(equipment_type, "freezer"))) return false;
+    return true;
+}
 bool cloud_assess(cl_assess_t *o) { if (!sim_have_as) return false; *o = sim_as; return true; }
 void cloud_cmd_login(const char *e, const char *p) { printf("login %s\n", e); }
 void cloud_cmd_logout(void) {}

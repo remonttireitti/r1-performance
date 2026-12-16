@@ -61,16 +61,17 @@ void ui_page_sensors_build(lv_obj_t *tile)
     r_rst = mk_row(a, "Edellinen reset", 106); r_wdt = mk_row(a, "Vahtikoira / brownout", 134); r_ap = mk_row(a, "Wi-Fi-AP:n laitteet", 162);
     lv_obj_t *b = ui_mk_card(tile, 0, 238, 480, 234);
     ui_mk_lbl(b, "PAINEANTURIT (Carel)", F16, C_DIM, 0, 0);
-    r_adc = mk_row(b, "ADC (ADS1015)", 22); r_pl = mk_row(b, "Matala (imu)", 50); r_ph = mk_row(b, "Korkea", 78); r_vs = mk_row(b, "Syöttöjännite", 106);
+    r_adc = mk_row(b, "ADC (ADS1015)", 22); r_pl = mk_row(b, "P1", 50); r_ph = mk_row(b, "P2", 78); r_vs = mk_row(b, "Syöttöjännite", 106);
     r_rx = mk_row(b, "UART-rivit / huonot", 134);
 
     lv_obj_t *c = ui_mk_card(tile, 496, 0, 480, 190);
     ui_mk_lbl(c, "PT1000-ANTURIT", F16, C_DIM, 0, 0);
-    const char *tn[4] = {"Imuputki", "Kuumakaasu", "Paisunnan jälkeen", "Neste"};
+    // 0.1.18: tunnukset; jarjestys t_suction, t_discharge, t_expansion, t_liquid
+    const char *tn[4] = {"T1", "T4", "T2", "T3"};
     for (int i = 0; i < 4; i++) r_t[i] = mk_row(c, tn[i], 22 + i * 28);
     lv_obj_t *d = ui_mk_card(tile, 496, 200, 480, 108);
     ui_mk_lbl(d, "LoRa-SOLMUT", F16, C_DIM, 0, 0);
-    r_lc = mk_row(d, "Solmu 1 (lauhde)", 22); r_le = mk_row(d, "Solmu 2 (keruu)", 50);
+    r_lc = mk_row(d, "T7/T8", 22); r_le = mk_row(d, "T5/T6", 50);   // 0.1.18: lauhdesolmu = T7/T8, keruusolmu = T5/T6
     lv_obj_t *e = ui_mk_card(tile, 496, 318, 480, 154);
     ui_mk_lbl(e, "SÄHKÖMITTARI (LoRa)", F16, C_DIM, 0, 0);
     r_sip = mk_row(e, "Virralliset vaiheet", 22); r_sst = mk_row(e, "Tila", 50); r_sage = mk_row(e, "Luvun ikä", 78); r_sch = mk_row(e, "Yhteensä", 106);
@@ -101,6 +102,7 @@ void ui_page_sensors_build(lv_obj_t *tile)
         char b[8]; snprintf(b, sizeof(b), "L%d", k + 1);
         s_sh_hdr[k] = ui_mk_lbl(box, b, F20, C_DIM, 200 + k * 220, 26);
         lv_obj_set_width(s_sh_hdr[k], 210);
+        lv_label_set_long_mode(s_sh_hdr[k], LV_LABEL_LONG_DOT);
         for (int r = 0; r < 3; r++) s_sh_cell[r][k] = ui_mk_lbl(box, "–", F32, C_TEXT, 200 + k * 220, 56 + r * 48);
     }
 }
@@ -136,7 +138,8 @@ void ui_page_sensors_tick(void)
         else { fmt_num(t1, sizeof(t1), pv[i], 2); snprintf(b, sizeof(b), "%s bar", t1); set(pr[i], isnan(pv[i]) ? "ei arvoa" : b, isnan(pv[i]) ? C_ORANGE : CGOOD); }
     }
     fmt_num(t1, sizeof(t1), raw.v_supply, 2); snprintf(b, sizeof(b), "%s V", t1);
-    bool vs_ok = !isnan(raw.v_supply) && raw.v_supply >= 4.2f && raw.v_supply <= 5.5f && ls != LINK_LOST && ls != LINK_NEVER;
+    // 0.1.15: punainen vain syottovian halytyksessa (hystereesi 4,0/4,1 V, 3 s) tai yli 5,5 V
+    bool vs_ok = !isnan(raw.v_supply) && !supply_alarm_active() && raw.v_supply <= SUPPLY_ALARM_HIGH_V && ls != LINK_LOST && ls != LINK_NEVER;
     set(&r_vs, isnan(h.v_supply) ? "–" : b, isnan(h.v_supply) ? CNA : vs_ok ? CGOOD : CBAD);
     // PT1000
     float tv[4] = {h.t_suction, h.t_discharge, h.t_expansion, h.t_liquid};
@@ -174,7 +177,9 @@ void ui_page_sensors_tick(void)
             fmt_num(t, sizeof(t), ph->w, 0); ui_set_text(s_sh_cell[2][k], t);
             bool act = ph->on;
             for (int r = 0; r < 3; r++) ui_set_color(s_sh_cell[r][k], act ? C_TEXT : C_FAINT);
-            snprintf(nb, sizeof(nb), "L%d%s", k + 1, act ? "" : "  (ei kytketty)");
+            char nm[32]; snprintf(nm, sizeof(nm), "L%d", k + 1);
+            if (cfg_el_separate()) cfg_el_name(k, nm, sizeof(nm));   // erilliset kanavat: kanavan nimi
+            snprintf(nb, sizeof(nb), "%s%s", nm, act ? "" : "  (ei kytketty)");
             ui_set_text(s_sh_hdr[k], nb); ui_set_color(s_sh_hdr[k], act ? C_BLUE : C_DIM);
         }
     }

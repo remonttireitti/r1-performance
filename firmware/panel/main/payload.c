@@ -20,29 +20,37 @@ float payload_electrical_w(const heltec_t *h)
     return h->pw.total_w;   // pw_recalc: vain virrallisten vaiheiden summa
 }
 
+float payload_electrical_cop_w(const heltec_t *h, const payload_cfg_t *c)
+{
+    float all = payload_electrical_w(h);
+    if (!c || !c->el_separate || isnan(all)) return all;
+    float sum = 0.0f;
+    for (int i = 0; i < 3; i++) {
+        const pw_phase_t *ph = &h->pw.l[i];
+        if ((c->el_cop_mask & (1u << i)) && ph->on && !isnan(ph->w)) sum += ph->w;
+    }
+    return sum;
+}
+
 int payload_build(const heltec_t *h, const payload_cfg_t *c, char *out, size_t n, float *power_w)
 {
     sb_t s = {out, n, 0, false};
     if (n < 4) return -1;
     out[0] = '{'; out[1] = 0; s.len = 1;
-    put(&s, "p_low_barg", h->p_low);
-    put(&s, "p_high_barg", h->p_high);
-    put(&s, "t_suction_c", h->t_suction);
-    put(&s, "t_discharge_c", h->t_discharge);
-    put(&s, "t_liquid_c", h->t_liquid);
-    put(&s, "t_expansion_out_c", h->t_expansion);
-    // LoRa-solmut: keruu (evap) T5/T6 ja lauhde (cond). Android: ILP:n T5/T6 ovat sisayksikon ilmapisteet, kayttotila vaihtaa roolin.
-    if (c->ilp) {
-        if (c->heating) { put(&s, "cond_air_in_c", h->t_evap_in); put(&s, "cond_air_out_c", h->t_evap_out); }
-        else { put(&s, "evap_air_in_c", h->t_evap_in); put(&s, "evap_air_out_c", h->t_evap_out); }
-    } else {
-        // Projektin vaihdinpuolten tyyppi ei ole paneelin tiedossa (ingest-lista ei kerro) -> molemmat avainsarjat samoista antureista
-        put(&s, "evap_in_c", h->t_evap_in); put(&s, "evap_out_c", h->t_evap_out);
-        put(&s, "cond_in_c", h->t_cond_in); put(&s, "cond_out_c", h->t_cond_out);
-        put(&s, "evap_air_in_c", h->t_evap_in); put(&s, "evap_air_out_c", h->t_evap_out);
-        put(&s, "cond_air_in_c", h->t_cond_in); put(&s, "cond_air_out_c", h->t_cond_out);
-    }
-    float pw = payload_electrical_w(h);
+    // 0.1.18: aina raakana tunnuksittain, laitetyypista riippumatta. Pilvi/web sijoittaa anturit projektin laitetyypin mukaan.
+    // T1 = t_suction, T2 = t_expansion, T3 = t_liquid, T4 = t_discharge (fyysiset PT1000-kanavat, kuten ILP-tunnukset),
+    // T5/T6 = keruusolmu kanavat 1/2, T7/T8 = lauhdesolmu kanavat 1/2. P1 = p_low (huoltoyhde), P2 = p_high (toinen anturi).
+    put(&s, "raw_t1_c", h->t_suction);
+    put(&s, "raw_t2_c", h->t_expansion);
+    put(&s, "raw_t3_c", h->t_liquid);
+    put(&s, "raw_t4_c", h->t_discharge);
+    put(&s, "raw_t5_c", h->t_evap_in);
+    put(&s, "raw_t6_c", h->t_evap_out);
+    put(&s, "raw_t7_c", h->t_cond_in);
+    put(&s, "raw_t8_c", h->t_cond_out);
+    put(&s, "raw_p1_bar", h->p_low);
+    put(&s, "raw_p2_bar", h->p_high);
+    float pw = payload_electrical_cop_w(h, c);
     if (power_w) *power_w = pw;
     put(&s, "electrical_power_w", pw);
     if (h->has_pw && h->pw.ok) {
@@ -63,8 +71,15 @@ int payload_build(const heltec_t *h, const payload_cfg_t *c, char *out, size_t n
         put(&s, "electrical_l1_power_factor", l[0].pf); put(&s, "electrical_l2_power_factor", l[1].pf); put(&s, "electrical_l3_power_factor", l[2].pf);
     }
     put(&s, "_status_electrical_source", isnan(pw) ? 0.0f : 1.0f);   // 1 = ESP32-sahkomittari (LoRa), kuten PC/Android
-    put(&s, "_status_operating_mode", c->heating ? 1.0f : 0.0f);
+    // Kayttotila ei tule enaa paneelin naytolta: ILP:n tila on projektikohtainen (web) tai tunnistetaan.
     put(&s, "_status_defrost", 0.0f);
+    if (c->panel_info) {
+        put(&s, "reset_reason", (float)c->reset_reason);
+        put(&s, "uptime_s", (float)c->uptime_s);
+        put(&s, "boot_count", (float)c->boot_count);
+        put(&s, "fault_resets", (float)c->fault_resets);
+    }
+    put(&s, "v_supply", h->v_supply);
     int pc = (!isnan(h->p_low) ? 1 : 0) + (!isnan(h->p_high) ? 1 : 0);
     int tc = (!isnan(h->t_suction) ? 1 : 0) + (!isnan(h->t_discharge) ? 1 : 0) + (!isnan(h->t_expansion) ? 1 : 0) + (!isnan(h->t_liquid) ? 1 : 0);
     put(&s, "_status_pressure_connected", (float)pc); put(&s, "_status_pressure_total", 2.0f);

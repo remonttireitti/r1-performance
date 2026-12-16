@@ -14,7 +14,7 @@ typedef struct {
     char project[48];
     char hw_id[24];
     bool registered;
-    bool live_only, heating;
+    bool live_only;
     bool rec_busy;                 // tallennuskomento kesken palvelimella (ohita napautukset)
     uint32_t ingest_age_s;         // UINT32_MAX = ei onnistunutta lahetysta
     uint32_t sent_total, queued, fails;
@@ -34,6 +34,7 @@ typedef struct {
     float cop, heating_kw, cooling_kw, power_w, superheat, subcool, evap_sat, cond_sat;   // NAN = ei
     bool estimated;                // cop_basis.estimated
     char flow_src[12];             // measured / manual / estimated
+    int mode;                      // palvelimen cop_basis.mode: 1 = lammitys, 0 = jaahdytys, -1 = ei tietoa
     int n;
     cl_item_t it[CL_MAX_ITEMS];
 } cl_assess_t;
@@ -53,3 +54,6 @@ void cloud_settings_changed(void);                // UI muutti kayttotilaa / vai
 bool cloud_recording_set(bool start);              // true = aloita, false = lopeta palvelimen jakso; false paluu = komento kesken
 bool cloud_assess(cl_assess_t *out);              // false = ei viela analyysia
 uint32_t cloud_beat(void);
+// Nayton lammitys/jaahdytys palvelimen laskennasta: cop_basis.mode, muuten kumpi teho on laskettu,
+// muuten laitetyypin mukaan (kylmaa tuottavat laitteet = jaahdytys).
+bool assess_heating(const cl_assess_t *a, const char *equipment_type);

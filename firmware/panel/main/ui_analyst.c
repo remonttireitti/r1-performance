@@ -2,6 +2,7 @@
 #include "ui_common.h"
 #include "ui_fmt.h"
 #include "cloud.h"
+#include "cfg.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -84,7 +85,8 @@ void ui_page_analyst_tick(void)
         ui_set_text(s_age, a->age_s > 60 ? "vanha – ei päivity" : b);
         ui_set_color(s_age, a->age_s > 60 ? C_ORANGE : C_DIM);
     } else ui_set_text(s_age, "ei analyysia");
-    bool heating = cs.heating;
+    char eq[24]; eq[0] = 0; cfg_get_str(CFG_PROJ_EQ, eq, sizeof(eq));
+    bool heating = have ? assess_heating(a, eq) : true;
     char t[24];
     float v[6] = {have ? a->cop : NAN, have ? (heating ? a->heating_kw : a->cooling_kw) : NAN, have ? a->power_w : NAN, have ? a->superheat : NAN, have ? a->subcool : NAN, NAN};
     int dec[6] = {2, 2, 0, 1, 1, 0};

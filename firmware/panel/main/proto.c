@@ -29,7 +29,7 @@ void proto_init(heltec_t *h)
 {
     memset(h, 0, sizeof(*h));
     float *f[] = {&h->p_low, &h->p_high, &h->t_suction, &h->t_discharge, &h->t_expansion, &h->t_liquid, &h->t_cond_in, &h->t_cond_out,
-                  &h->t_cond_3, &h->t_cond_4, &h->t_evap_in, &h->t_evap_out, &h->t_evap_3, &h->t_evap_4, &h->v_supply, &h->ratio_low, &h->ratio_high, &h->pw.total_w, &h->pw.total_a};
+                  &h->t_cond_3, &h->t_cond_4, &h->t_evap_in, &h->t_evap_out, &h->t_evap_3, &h->t_evap_4, &h->v_supply, &h->ratio_low, &h->ratio_high, &h->offset_low, &h->offset_high, &h->pw.total_w, &h->pw.total_a};
     for (size_t i = 0; i < sizeof(f) / sizeof(f[0]); i++) *f[i] = PROTO_NA;
     for (int i = 0; i < 3; i++) { h->pw.l[i].v = h->pw.l[i].a = h->pw.l[i].w = h->pw.l[i].pf = PROTO_NA; h->pw.l[i].on = false; }
     h->pw.age_ms = -1;
@@ -108,8 +108,11 @@ proto_kind_t proto_parse_line(const char *line, size_t len, heltec_t *out, proto
         n.v_supply = num(j, "v_supply");
         n.ratio_low = num(j, "ratio_low"); n.ratio_high = num(j, "ratio_high");
         n.fault_low = inum(j, "fault_low", -1); n.fault_high = inum(j, "fault_high", -1); n.fault_supply = inum(j, "fault_supply", -1);
-        n.zeroed = inum(j, "zeroed", -1); n.adc_ok = inum(j, "adc_ok", -1);
-        // vikatilassa paine pakotetaan puuttuvaksi (Heltec lahettaa null, mutta ei luoteta)
+        n.zeroed = inum(j, "zeroed", -1);
+        n.offset_low = num(j, "offset_low"); n.offset_high = num(j, "offset_high"); n.adc_ok = inum(j, "adc_ok", -1);
+        // vikatilassa paine pakotetaan puuttuvaksi (Heltec lahettaa null, mutta ei luoteta).
+        // Syottovika kasitellaan vasta vastaanotossa (supply_filter_apply), jossa hystereesin tila paivitetaan ensin.
+        n.p_low_null = isnan(n.p_low); n.p_high_null = isnan(n.p_high);
         if (n.fault_low == 1 || n.fault_supply == 1) n.p_low = PROTO_NA;
         if (n.fault_high == 1 || n.fault_supply == 1) n.p_high = PROTO_NA;
         const cJSON *sh = cJSON_GetObjectItemCaseSensitive(j, "pw");

@@ -32,6 +32,8 @@ typedef struct {
     float ratio_low, ratio_high;              // kanavan jannite / syotto (PROTOCOL.md); NAN = ei kenttaa
     int fault_low, fault_high, fault_supply;   // 0/1, -1 = ei kenttaa
     int zeroed;
+    float offset_low, offset_high;
+    bool p_low_null, p_high_null;     // Heltec lahetti paineen nullina; offset_low/high = Heltecin kalibrointi + nollaus, NAN = ei kenttaa
     int adc_ok;               // -1 = ei kenttaa
     pw_data_t pw;
     bool has_pw;

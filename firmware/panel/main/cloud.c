@@ -92,7 +92,6 @@ void cloud_status(cl_status_t *s)
     s->ingest_age_s = s_have_ingest ? (now_ms() - s_last_ingest_ok_ms) / 1000 : UINT32_MAX;
     c_give();
     s->live_only = cfg_get_int(CFG_LIVE_ONLY, 1) != 0;
-    s->heating = cfg_get_int(CFG_HEATING, 1) != 0;
     cfg_get_str(CFG_EMAIL, s->email, sizeof(s->email));
     cfg_get_str(CFG_PROJ_NAME, s->project, sizeof(s->project));
     strlcpy(s->hw_id, s_hw, sizeof(s->hw_id));
@@ -281,6 +280,27 @@ static void do_rec_cmd(rbuf_t *rb, rec_cmd_t c)
 {
     char pid[40];
     if (!cfg_get_str(CFG_PROJ_ID, pid, sizeof(pid))) { rec_fail("Tallennus: valitse projekti"); return; }
+    if (c == REC_CMD_START) {
+        // Vain yksi tallennus kerrallaan: jos toisessa projektissa on avoin jakso, ei aloiteta.
+        // (Palvelin tarkistaa vain saman projektin; lopullinen esto vaatii palvelinmuutoksen.)
+        int g = http_do(HTTP_METHOD_GET, "/functions/v1/r1-monitor-ingest", s_access, s_devkey, NULL, rb);
+        if (g != 200) {
+            if (g == 401) s_access_exp_ms = 0;
+            rec_fail("Tallennus: muiden projektien tilaa ei voitu tarkistaa");
+            return;
+        }
+        cJSON *lj = cJSON_Parse(rb->buf);
+        char other[48] = {0};
+        bool busy = rec_other_open(lj, pid, other, sizeof(other));
+        cJSON_Delete(lj);
+        if (busy) {
+            char m[112];
+            snprintf(m, sizeof(m), "Toinen tallennus käynnissä: %.40s", other[0] ? other : "toinen projekti");
+            ESP_LOGW(TAG, "Tallennus start estetty: %s", m);
+            rec_fail(m);
+            return;
+        }
+    }
     char body[160];
     snprintf(body, sizeof(body), "{\"hardware_id\":\"%s\",\"project_id\":\"%s\",\"recording\":\"%s\"}", s_hw, pid, rec_cmd_text(c));
     int code = http_do(HTTP_METHOD_POST, "/functions/v1/r1-monitor-ingest", s_access, s_devkey, body, rb);
@@ -360,8 +380,9 @@ static void take_sample(void)
     heltec_t raw, shown; uint32_t age;
     link_state_t ls = heltec_snapshot(&raw, &shown, &age);
     if (ls != LINK_OK) return;     // vanhaa dataa ei lahteta tuoreena
-    payload_cfg_t pc = {.heating = cfg_get_int(CFG_HEATING, 1) != 0, .ilp = false};
-    char eq[24]; if (cfg_get_str(CFG_PROJ_EQ, eq, sizeof(eq))) pc.ilp = !strcmp(eq, "air_to_air_hp");
+    payload_cfg_t pc = {.heating = true, .el_separate = cfg_el_separate(), .el_cop_mask = cfg_el_cop_mask(),
+        .panel_info = true, .reset_reason = (int)sv_boot_reason(), .uptime_s = sv_uptime_s(),
+        .boot_count = sv_boot_count(), .fault_resets = sv_wdt_resets()};
     size_t cap = 2600;
     char *buf = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     char *pl = heap_caps_malloc(2000, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -437,6 +458,7 @@ static bool do_assess(rbuf_t *rb)
     cJSON *j = cJSON_Parse(rb->buf);
     if (!j) { set_state(CL_ERROR, "Analyysi: virheellinen vastaus"); return false; }
     cl_assess_t *a = heap_caps_calloc(1, sizeof(*a), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (a) a->mode = -1;
     if (!a) { cJSON_Delete(j); return false; }
     cJSON *calc = cJSON_GetObjectItemCaseSensitive(j, "calculated");
     a->cop = fnum(calc, "cop"); a->heating_kw = fnum(calc, "heating_capacity_kw"); a->cooling_kw = fnum(calc, "cooling_capacity_kw");
@@ -446,6 +468,8 @@ static bool do_assess(rbuf_t *rb)
     if (basis) {
         cJSON *est = cJSON_GetObjectItemCaseSensitive(basis, "estimated"); a->estimated = cJSON_IsTrue(est);
         const char *fs = json_str(basis, "flowSource"); if (fs) strlcpy(a->flow_src, fs, sizeof(a->flow_src));
+        const char *md = json_str(basis, "mode");
+        a->mode = md ? (!strcmp(md, "heating") ? 1 : !strcmp(md, "cooling") ? 0 : -1) : -1;
     }
     const char *ra = json_str(j, "recorded_at"); if (ra) strlcpy(a->recorded_at, ra, sizeof(a->recorded_at));
     const char *src = json_str(j, "source"); if (src) strlcpy(a->source, src, sizeof(a->source));
@@ -576,4 +600,14 @@ void cloud_init(void)
     if (started) return;
     started = true;
     xTaskCreatePinnedToCore(cloud_task, "pilvi", 12288, NULL, 4, NULL, 1);
+}
+
+bool assess_heating(const cl_assess_t *a, const char *equipment_type)
+{
+    if (a && a->mode >= 0) return a->mode == 1;
+    if (a && isnan(a->heating_kw) && !isnan(a->cooling_kw)) return false;
+    if (a && !isnan(a->heating_kw) && isnan(a->cooling_kw)) return true;
+    if (equipment_type && (!strcmp(equipment_type, "chiller") || !strcmp(equipment_type, "air_conditioner")
+                           || !strcmp(equipment_type, "cold_room") || !strcmp(equipment_type, "freezer"))) return false;
+    return true;
 }

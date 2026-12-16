@@ -6,7 +6,6 @@
 #include "cfg.h"
 #include "supervisor.h"
 #include "payload.h"
-#include "temp_labels.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -15,6 +14,7 @@ static lv_obj_t *s_pw_val, *s_pw_sub, *s_kw_title, *s_kw_val, *s_kw_sub, *s_cop_
 static lv_obj_t *s_chip_h, *s_chip_s, *s_chip_c, *s_alarm, *s_alarm_lbl;
 static lv_obj_t *s_p_val[2], *s_p_st[2];
 static lv_obj_t *s_t_name[8], *s_t_val[8];
+static lv_obj_t *s_pw_card, *s_pw_ch[3];   // erilliset kanavat: yksi rivi per kanava
 
 static lv_obj_t *big_card(lv_obj_t *p, int x, int w, const char *title, lv_obj_t **val, lv_obj_t **sub, lv_obj_t **title_lbl)
 {
@@ -29,7 +29,13 @@ static lv_obj_t *big_card(lv_obj_t *p, int x, int w, const char *title, lv_obj_t
 
 void ui_page_measure_build(lv_obj_t *tile)
 {
-    big_card(tile, 0, 232, "SÄHKÖTEHO", &s_pw_val, &s_pw_sub, NULL);
+    s_pw_card = big_card(tile, 0, 232, "SÄHKÖTEHO", &s_pw_val, &s_pw_sub, NULL);
+    for (int i = 0; i < 3; i++) {   // erilliset kanavat (piilossa tilassa "yksi kuluttaja")
+        s_pw_ch[i] = ui_mk_lbl(s_pw_card, "", F16, C_TEXT, 0, 22 + i * 20);
+        lv_obj_set_width(s_pw_ch[i], 204);
+        lv_label_set_long_mode(s_pw_ch[i], LV_LABEL_LONG_DOT);
+        lv_obj_add_flag(s_pw_ch[i], LV_OBJ_FLAG_HIDDEN);
+    }
     big_card(tile, 248, 232, "LÄMMITYSTEHO", &s_kw_val, &s_kw_sub, &s_kw_title);
     big_card(tile, 496, 232, "COP", &s_cop_val, &s_cop_sub, NULL);
     lv_obj_t *c = ui_mk_card(tile, 744, 0, 232, 116);
@@ -53,7 +59,7 @@ void ui_page_measure_build(lv_obj_t *tile)
     // kiinteässä 80 px tilassa, luku F32 sen alapuolella (y+88) — teksti ei peitä lukemaa.
     c = ui_mk_card(tile, 0, 124, 300, 360);
     ui_mk_lbl(c, "PAINEET (bar, ylipaine)", F16, C_DIM, 0, 0);
-    const char *pn[2] = {"Matala (imu)", "Korkea"};
+    const char *pn[2] = {"P1", "P2"};   // 0.1.18: tunnukset
     for (int i = 0; i < 2; i++) {
         int x = i * 136;
         ui_mk_lbl(c, pn[i], F16, C_DIM, x, 26);
@@ -82,8 +88,25 @@ void ui_page_measure_tick(void)
     pw_state_t ss = pw_state(&h, ls);
 
     // sahkoteho: LoRa-sahkomittarin luku = kaikkien virrallisten vaiheiden summa (1..3 vaihetta)
-    float pw = payload_electrical_w(&h);
+    bool el_sep = cfg_el_separate();
+    payload_cfg_t epc = {.el_separate = el_sep, .el_cop_mask = cfg_el_cop_mask()};
+    float pw = payload_electrical_cop_w(&h, &epc);   // erilliset kanavat: COP:iin valittujen kanavien summa
     char b[40];
+    // erilliset kanavat: kanavat nimineen omina riveinaan, iso lukema ja vaiheluettelo piiloon
+    for (int i = 0; i < 3; i++) {
+        if (!el_sep) { lv_obj_add_flag(s_pw_ch[i], LV_OBJ_FLAG_HIDDEN); continue; }
+        lv_obj_remove_flag(s_pw_ch[i], LV_OBJ_FLAG_HIDDEN);
+        char nm[32], w[16], line[64]; cfg_el_name(i, nm, sizeof(nm));
+        bool on = h.has_pw && h.pw.ok && h.pw.l[i].on;
+        if (on) fmt_num(w, sizeof(w), h.pw.l[i].w, 0); else snprintf(w, sizeof(w), "–");
+        bool cop = epc.el_cop_mask & (1 << i);
+        snprintf(line, sizeof(line), "%s%s  %s%s", cop ? "" : "(", nm, w, on ? " W" : "");
+        if (!cop) strlcat(line, ")", sizeof(line));   // suluissa = ei mukana COP-tehossa
+        ui_set_text(s_pw_ch[i], line);
+        ui_set_color(s_pw_ch[i], on && cop ? C_TEXT : C_FAINT);
+    }
+    if (el_sep) { lv_obj_add_flag(s_pw_val, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(s_pw_sub, LV_OBJ_FLAG_HIDDEN); }
+    else { lv_obj_remove_flag(s_pw_val, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(s_pw_sub, LV_OBJ_FLAG_HIDDEN); }
     if (isnan(pw)) { ui_set_text(s_pw_val, "–"); }
     else if (pw >= 1000) { fmt_num(b, sizeof(b), pw / 1000.0f, 2); strlcat(b, " kW", sizeof(b)); ui_set_text(s_pw_val, b); }
     else { fmt_num(b, sizeof(b), pw, 0); strlcat(b, " W", sizeof(b)); ui_set_text(s_pw_val, b); }
@@ -92,11 +115,13 @@ void ui_page_measure_tick(void)
     ui_set_text(s_pw_sub, isnan(pw) ? (ss == PWS_FAIL ? "sähkömittari ei lue" : "ei lukemaa") : b);
     ui_set_color(s_pw_sub, isnan(pw) && ss == PWS_FAIL ? C_RED : C_DIM);
 
-    bool heating = cfg_get_int(CFG_HEATING, 1) != 0;
     char eq[24]; eq[0] = 0; cfg_get_str(CFG_PROJ_EQ, eq, sizeof(eq));
-    const char *tnames[8];
-    temp_labels(eq, heating, tnames);
-    for (int i = 0; i < 8; i++) ui_set_text(s_t_name[i], tnames[i]);
+    // Tila palvelimen laskennasta (projektin asetukset / tunnistus), ei nayton asetuksesta.
+    bool heating = have_as ? assess_heating(&as, eq) : true;
+    // 0.1.18: lampotilat vain tunnuksilla, laitetyypista riippumatta (jarjestys: t_suction, t_discharge, t_expansion,
+    // t_liquid, t_evap_in, t_evap_out, t_cond_in, t_cond_out)
+    static const char *const ids[8] = {"T1", "T4", "T2", "T3", "T5", "T6", "T7", "T8"};
+    for (int i = 0; i < 8; i++) ui_set_text(s_t_name[i], ids[i]);
     ui_set_text(s_kw_title, heating ? "LÄMMITYSTEHO" : "JÄÄHDYTYSTEHO");
     float kw = have_as ? (heating ? as.heating_kw : as.cooling_kw) : NAN;
     if (isnan(kw)) { ui_set_text(s_kw_val, "–"); ui_set_text(s_kw_sub, have_as ? "palvelin: ei arvoa" : "vaatii pilviyhteyden"); }

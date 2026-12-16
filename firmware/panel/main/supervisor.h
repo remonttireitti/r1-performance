@@ -13,5 +13,6 @@ void sv_ota_active(bool on);                 // viritetaan vain OTA:n ajaksi
 void sv_ui_ready(void);                      // UI rakennettu -> UI-vahti viritetaan
 rr_t sv_boot_reason(void);                   // edellisen kaynnistyksen syy (esp + oma merkinta)
 int sv_wdt_resets(void);                     // vikaresetit yhteensa (NVS)
+int sv_boot_count(void);                     // kaynnistykset yhteensa (NVS, 0.1.15)                     // vikaresetit yhteensa (NVS)
 void sv_restart(rr_t why);                   // kirjaa syyn RTC:hen ja kaynnistaa uudelleen
 uint32_t sv_uptime_s(void);

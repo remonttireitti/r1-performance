@@ -88,6 +88,7 @@ static void on_line(const char *line, size_t len, void *ctx)
             s_st.restarts++;
             ESP_LOGW(TAG, "Heltec kaynnistyi uudelleen (uptime %ld s, seq %ld, wdt_resets %d, syy '%s')", (long)h.uptime_s, (long)h.seq, h.wdt_resets, h.reset_reason);
         }
+        supply_filter_apply(&h, now_ms());
         s_last = h; s_have = true; s_last_rx_ms = now_ms(); s_st.lines++;
     } else if (k == PROTO_CMD) {
         s_last.uptime_s = cur.uptime_s; s_last.seq = cur.seq;

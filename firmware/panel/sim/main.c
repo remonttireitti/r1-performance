@@ -1,6 +1,7 @@
 // PC-simulaattori: piirtaa R1-paneelin UI:n 1024x600 -puskuriin ja tallentaa kuvat ../shots/
 #include "lvgl.h"
 #include "ui.h"
+#include "cfg.h"
 #include "ui_common.h"
 #include "touch_filter.h"
 #include "heltec.h"
@@ -66,7 +67,7 @@ static void data_ok(void)
     strcpy(sim_h.fw, "1.1.0-ap"); sim_h.uptime_s = 8123; sim_h.wdt_resets = 1; sim_h.brownouts = 0; strcpy(sim_h.reset_reason, "poweron"); sim_h.ap_clients = 1;
     sim_h.lora_cond_age_ms = 2400; sim_h.lora_evap_age_ms = 7800;
     sim_link = LINK_OK; sim_age = 420;
-    memset(&sim_cs, 0, sizeof(sim_cs)); sim_cs.state = CL_OK; strcpy(sim_cs.msg, "Yhteys OK, tiedot lähtevät 5 s välein"); strcpy(sim_cs.email, "enn@example.com"); strcpy(sim_cs.project, "Hämeentie 20 ILP"); sim_cs.live_only = true; sim_cs.heating = true;
+    memset(&sim_cs, 0, sizeof(sim_cs)); sim_cs.state = CL_OK; strcpy(sim_cs.msg, "Yhteys OK, tiedot lähtevät 5 s välein"); strcpy(sim_cs.email, "enn@example.com"); strcpy(sim_cs.project, "Hämeentie 20 ILP"); sim_cs.live_only = true;
     memset(&sim_as, 0, sizeof(sim_as)); sim_as.valid = true; sim_as.age_s = 6; sim_as.cop = 3.42f; sim_as.heating_kw = 1.6f; sim_as.cooling_kw = NAN; sim_as.power_w = 468; sim_as.superheat = 6.1f; sim_as.subcool = 4.3f; sim_as.evap_sat = -3.0f; sim_as.cond_sat = 38.5f;
     sim_as.estimated = true; strcpy(sim_as.flow_src, "estimated"); sim_as.n = 3;
     strcpy(sim_as.it[0].level, "ok"); strcpy(sim_as.it[0].title, "Tulistus ja alijäähdytys normaalit"); strcpy(sim_as.it[0].text, "Tulistus 6,1 K ja alijäähdytys 4,3 K ovat tavoitealueella.");
@@ -87,6 +88,8 @@ int main(void)
     lv_indev_t *in = lv_indev_create(); lv_indev_set_type(in, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(in, read_cb);
     data_ok();
     ui_init(d); run(500);
+    shot("00_kaavio");
+    ui_goto_page(1); run(400);
     shot("01_mittaus");
     sim_cs.live_only = false;
     run(800);
@@ -97,17 +100,28 @@ int main(void)
     data_ok(); sim_have_as = true; sim_h.t_cond_in = NAN; sim_h.t_evap_in = NAN; sim_h.pw.ok = false; sim_h.pw.total_w = NAN; for (int i = 0; i < 3; i++) sim_h.pw.l[i] = (pw_phase_t){NAN, NAN, NAN, NAN, false}; sim_h.pw.n_on = 0; sim_h.pw.total_a = NAN; sim_h.p_high = NAN; sim_h.fault_high = 1;
     run(600); shot("03_mittaus_viat");
     data_ok(); run(300);
-    ui_goto_page(1); run(400); shot("04_analyytikko");
+    ui_goto_page(2); run(400); shot("04_analyytikko");
     sim_have_as = false; sim_cs.state = CL_NO_WIFI; strcpy(sim_cs.msg, "Ei Wi-Fi-yhteyttä"); run(500); shot("05_analyytikko_ei_pilvea");
-    data_ok(); ui_goto_page(2); run(400); shot("06_anturit");
+    data_ok(); ui_goto_page(3); run(400); shot("06_anturit");
     sim_link = LINK_LOST; sim_age = 20000; run(400); shot("07_anturit_ei_dataa"); sim_link = LINK_OK; sim_age = 300;
-    ui_goto_page(3); run(400); shot("08_asetukset");
+    ui_goto_page(4); run(400); shot("08_asetukset");
     lv_obj_t *sc = find_scroller(lv_screen_active());
     if (sc) { lv_obj_scroll_to_y(sc, 520, LV_ANIM_OFF); run(100); shot("09_asetukset_pilvi"); lv_obj_scroll_to_y(sc, 1000, LV_ANIM_OFF); run(100);
         sim_hs.phase = HOTA_SENDING; sim_hs.pct = 42; strcpy(sim_hs.msg, "Siirretään Heltecille… 42 %"); sim_os.phase = OTAP_AVAILABLE; strcpy(sim_os.new_version, "0.1.1"); strcpy(sim_os.msg, "Uusi versio 0.1.1 saatavilla (nyt 0.1.0)"); run(400); shot("10_asetukset_paivitys");
         lv_obj_scroll_to_y(sc, 3000, LV_ANIM_OFF); run(100); shot("11_asetukset_tiedot"); lv_obj_scroll_to_y(sc, 0, LV_ANIM_OFF); }
     click("Valitse projekti"); run(300); shot("12_projektilista"); click("Sulje");
     click("Wi-Fi-haku"); run(500); shot("13_wifi");
+    // kaavio muissa tiloissa
+    click("Takaisin"); run(300);
+    data_ok(); sim_have_as = true; ui_goto_page(0); run(500); shot("00_kaavio");
+    sim_link = LINK_LOST; sim_age = 14000; sim_have_as = false; run(600); shot("00b_kaavio_ei_dataa");
+    data_ok(); sim_have_as = true; sim_h.t_cond_in = NAN; sim_h.t_evap_in = NAN; sim_h.p_high = NAN; sim_h.fault_high = 1;
+    run(600); shot("00c_kaavio_viat");
+    // ILP-projekti: lammitys ja jaahdytys, tallennus kaynnissa
+    cfg_set_str(CFG_PROJ_EQ, "air_to_air_hp");
+    data_ok(); sim_have_as = true; sim_as.mode = 1; sim_cs.live_only = false; run(600); shot("00d_kaavio_ilp_lammitys");
+    sim_as.mode = 0; sim_cs.live_only = true; run(600); shot("00e_kaavio_ilp_jaahdytys");
+    cfg_set_str(CFG_PROJ_EQ, "");
     printf("valmis\n");
     return 0;
 }
