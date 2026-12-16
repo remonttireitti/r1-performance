@@ -1,4 +1,4 @@
-// Paanakyma: ylapalkki, 4 pyyhkaistavaa sivua (tileview) ja sivuindikaattori.
+// Paanakyma: ylapalkki, 5 pyyhkaistavaa sivua (tileview) ja sivuindikaattori.
 // Sivut: 0 Mittaus, 1 Analyytikko, 2 Yhdistetyt anturit, 3 Asetukset
 #include "ui.h"
 #include "ui_common.h"
@@ -19,8 +19,8 @@
 #endif
 
 static const char *TAG = "ui";
-#define PAGES 4
-static const char *s_page_names[PAGES] = {"Mittaus", "Analyytikko", "Yhdistetyt anturit", "Asetukset"};
+#define PAGES 5
+static const char *s_page_names[PAGES] = {"Kaavio", "Mittaus", "Analyytikko", "Yhdistetyt anturit", "Asetukset"};
 static lv_obj_t *s_scr, *s_tv, *s_tiles[PAGES], *s_dots[PAGES], *s_page_lbl, *s_top_bar, *s_top_link, *s_top_wifi, *s_top_clock, *s_rec_btn, *s_rec_dot, *s_rec_name;
 
 lv_obj_t *ui_main_screen(void) { return s_scr; }
@@ -31,7 +31,7 @@ static void rec_cb(lv_event_t *e)
     (void)e;
     cl_status_t cs; cloud_status(&cs);
     if (!cs.project[0]) {
-        ui_goto_page(3);
+        ui_goto_page(4);
         ui_open_project_picker();
         return;
     }
@@ -190,10 +190,11 @@ static void tick_cb(lv_timer_t *t)
     update_topbar();
     int cur = ui_current_page();
     // paivita vain nakyva sivu (+ viereiset kevyesti): sivun tick on halpa, mutta ei turhaa tyota
-    if (cur != 2) ui_page_sensors_hide_pw();
-    if (cur == 0) ui_page_measure_tick();
-    else if (cur == 1) ui_page_analyst_tick();
-    else if (cur == 2) ui_page_sensors_tick();
+    if (cur != 3) ui_page_sensors_hide_pw();
+    if (cur == 0) ui_page_diagram_tick();
+    else if (cur == 1) ui_page_measure_tick();
+    else if (cur == 2) ui_page_analyst_tick();
+    else if (cur == 3) ui_page_sensors_tick();
     else ui_page_settings_tick();
     ui_wifi_tick();
 }
@@ -237,10 +238,11 @@ void ui_init(lv_display_t *disp)
         lv_obj_set_style_radius(s_dots[i], 5, 0);
         lv_obj_set_style_bg_opa(s_dots[i], LV_OPA_COVER, 0);
     }
-    ui_page_measure_build(s_tiles[0]); ui_build_yield();
-    ui_page_analyst_build(s_tiles[1]); ui_build_yield();
-    ui_page_sensors_build(s_tiles[2]); ui_build_yield();
-    ui_page_settings_build(s_tiles[3]);
+    ui_page_diagram_build(s_tiles[0]); ui_build_yield();
+    ui_page_measure_build(s_tiles[1]); ui_build_yield();
+    ui_page_analyst_build(s_tiles[2]); ui_build_yield();
+    ui_page_sensors_build(s_tiles[3]); ui_build_yield();
+    ui_page_settings_build(s_tiles[4]);
     lv_tileview_set_tile(s_tv, s_tiles[0], LV_ANIM_OFF);
     tv_changed_cb(NULL);
     lv_screen_load(s_scr);

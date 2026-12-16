@@ -1,7 +1,7 @@
 idf_component_register(SRCS "app_main.c" "display.c" "wifi_mgr.c" "hosted_info.c" "touch_filter.c"
                             "cfg.c" "proto.c" "link_logic.c" "wd_logic.c" "rr_logic.c" "rec_logic.c" "supervisor.c" "heltec.c" "heltec_ota.c" "ota_frame.c"
                             "payload.c" "temp_labels.c" "cloud.c" "ota_panel.c" "ota_verify.c"
-                            "ui.c" "ui_theme.c" "ui_wifi.c" "ui_backend.c" "ui_fmt.c" "ui_pages_common.c" "ui_measure.c" "ui_analyst.c" "ui_sensors.c" "ui_settings.c" "ui_nochange.c"
+                            "ui.c" "ui_theme.c" "ui_wifi.c" "ui_backend.c" "ui_fmt.c" "ui_pages_common.c" "ui_diagram.c" "ui_measure.c" "ui_analyst.c" "ui_sensors.c" "ui_settings.c" "ui_nochange.c"
                             "font_inter_16.c" "font_inter_20.c" "font_inter_24.c" "font_inter_32.c" "font_inter_48.c" "font_inter_88.c"
                        INCLUDE_DIRS "."
                        EMBED_TXTFILES "ota_pub.pem"

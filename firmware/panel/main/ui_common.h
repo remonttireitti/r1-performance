@@ -87,6 +87,8 @@ void ui_busy_show(const char *msg);
 void ui_busy_hide(void);
 
 // sivut (v0.1)
+void ui_page_diagram_build(lv_obj_t *tile);
+void ui_page_diagram_tick(void);
 void ui_page_measure_build(lv_obj_t *tile);
 void ui_page_measure_tick(void);
 void ui_page_analyst_build(lv_obj_t *tile);
