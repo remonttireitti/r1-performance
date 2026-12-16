@@ -8,7 +8,6 @@
 #include "cfg.h"
 #include "supervisor.h"
 #include "payload.h"
-#include "temp_labels.h"
 #include "link_logic.h"
 #include <stdio.h>
 #include <string.h>
@@ -126,7 +125,7 @@ static void gauge_build(lv_obj_t *p, gauge_t *g, int cx, int cy, int r, const ch
     rect(g->scale, r - 6, r - 6, 12, 12, lv_color_white(), lv_color_white(), LV_RADIUS_CIRCLE);
 
     g->cap = lbl(p, cap, F16, K_MUTED, cx - 130, cy - r - 22, 260);
-    lv_obj_set_y(g->cap, 32);
+    lv_obj_set_y(g->cap, 8);   // 0.1.16: ylemmäs, ettei mittarin ylin lukema (esim. 30) osu otsikkoon
 
     lv_obj_t *vb = rect(p, cx - 58, cy + 62, 116, 64, K_READOUT, K_SOFT, 4);
     g->val = lbl(vb, "–", F32, lv_color_white(), 0, 0, 116);
@@ -222,10 +221,9 @@ static void layout(lv_obj_t *tile, int L)
         // jaahdytyksessa imukaasu (vasemmalla). T2 on ohut nesteputki pohjalla.
         bool t1_right = L == 1;
         tbox_width(&s_tb[0], 112); tbox_width(&s_tb[1], 112);
-        int t1x = t1_right ? (COMP_CX + COMP_R + hxR_l) / 2 : (hxL_r + COMP_CX - COMP_R) / 2;
         if (t1_right) tbox_move(&s_tb[0], COMP_CX + COMP_R + 6, PIPE_Y - 92);
         else tbox_move(&s_tb[0], hxL_r + 6, PIPE_Y - 92);
-        tbox_move(&s_tb[1], RX - 120, BOT_Y - 90);
+        tbox_move(&s_tb[1], RX - 120, BOT_Y - 96);   // 0.1.16: ylemmäs, jotta MITATTU ei osu nesteputkeen
         lv_obj_add_flag(s_tb[4].box, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(s_tb[5].box, LV_OBJ_FLAG_HIDDEN);
     }
     // Sivusarakkeet
@@ -244,6 +242,7 @@ static void layout(lv_obj_t *tile, int L)
 
 static lv_obj_t *s_tile;
 static tbox_t s_rt[2];   // oikean sarakkeen laatikot
+static tbox_t s_x[2];    // 0.1.16: T7/T8 (lauhdutinpuolen LoRa-solmu) ILP-asettelussa, keskella sahkomittarin alla
 
 void ui_page_diagram_build(lv_obj_t *tile)
 {
@@ -328,6 +327,13 @@ void ui_page_diagram_build(lv_obj_t *tile)
     // oikea sarake
     tbox_move(&s_rt[0], CW - 2 - SIDE_W, HX_Y + 24);
     tbox_move(&s_rt[1], CW - 2 - SIDE_W, HX_Y + 96);
+    tbox_pipe(tile, &s_x[0], 160);
+    tbox_pipe(tile, &s_x[1], 160);
+    tbox_move(&s_x[0], CW / 2 - 180, 128);
+    tbox_move(&s_x[1], CW / 2 - 8, 128);
+    // 0.1.16: lampotilalaatikot putkien ja nuolten paalle, jotta MITATTU ei jaa viivan alle
+    for (int i = 0; i < 6; i++) lv_obj_move_foreground(s_tb[i].box);
+    for (int i = 0; i < 2; i++) lv_obj_move_foreground(s_rt[i].box);
 
     s_alarm = rect(tile, 363, 0, 250, 40, C_RED, C_RED, 8);
     lv_obj_add_flag(s_alarm, LV_OBJ_FLAG_HIDDEN);
@@ -408,8 +414,9 @@ void ui_page_diagram_tick(void)
 
     // Paineet
     const char *pid[2];
-    if (ilp) { pid[0] = heating ? "P2 · IMUPAINE" : "P1 · IMUPAINE"; pid[1] = heating ? "P1 · KORKEAPAINE" : "P2 · KORKEAPAINE"; }
-    else { pid[0] = "IMUPAINE"; pid[1] = "KORKEAPAINE"; }
+    // 0.1.16: vain anturitunnukset. ILP: P1/P2 riippuvat lämmitys/jäähdytys-tilasta; muuten p_low = P1, p_high = P2.
+    if (ilp) { pid[0] = heating ? "P2" : "P1"; pid[1] = heating ? "P1" : "P2"; }
+    else { pid[0] = "P1"; pid[1] = "P2"; }
     float pv[2] = {h.p_low, h.p_high}; float ratio[2] = {h.ratio_low, h.ratio_high}; int fl[2] = {h.fault_low, h.fault_high};
     for (int i = 0; i < 2; i++) {
         gauge_t *g = &s_g[i];
@@ -431,36 +438,46 @@ void ui_page_diagram_tick(void)
         ui_set_text(g->ref, b);
     }
 
+    // 0.1.16: T7/T8 = lauhdesolmun kanavat 1/2 (t_cond_in/out). Tavallisessa asettelussa ne ovat oikean sarakkeen laatikot;
+    // ILP-asettelussa ne naytetaan keskella sahkomittarin alla, jos Heltec lahettaa jommankumman.
+    {
+        bool have_x = ilp && !nodata && (!isnan(h.t_cond_in) || !isnan(h.t_cond_out));
+        for (int i = 0; i < 2; i++) {
+            if (have_x) lv_obj_remove_flag(s_x[i].box, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s_x[i].box, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (have_x) { tbox_set(&s_x[0], "T7", h.t_cond_in, true); tbox_set(&s_x[1], "T8", h.t_cond_out, true); }
+    }
+
     // Lampotilat
     float tv[8] = {h.t_suction, h.t_discharge, h.t_expansion, h.t_liquid, h.t_evap_in, h.t_evap_out, h.t_cond_in, h.t_cond_out};
     bool ok = !nodata;
     if (!ilp) {
-        const char *tn[8]; temp_labels(eq, heating, tn);
-        tbox_set(&s_tb[0], tn[0], tv[0], ok);
-        tbox_set(&s_tb[1], tn[1], tv[1], ok);
-        tbox_set(&s_tb[4], tn[2], tv[2], ok);
-        tbox_set(&s_tb[5], tn[3], tv[3], ok);
-        ui_set_text(s_side_title[0], "HÖYRYSTINPUOLI");
-        ui_set_text(s_side_title[1], "LAUHDUTINPUOLI");
-        (void)tn;
-        tbox_set(&s_tb[2], "SISÄÄN", tv[4], ok);
-        tbox_set(&s_tb[3], "ULOS", tv[5], ok);
-        tbox_set(&s_rt[0], "SISÄÄN", tv[6], ok);
-        tbox_set(&s_rt[1], "ULOS", tv[7], ok);
+        // 0.1.16: vain tunnukset, sama kanavatunnus kuin ILP:llä (t_suction T1, t_discharge T4, t_expansion T2, t_liquid T3)
+        tbox_set(&s_tb[0], "T1", tv[0], ok);
+        tbox_set(&s_tb[1], "T4", tv[1], ok);
+        tbox_set(&s_tb[4], "T2", tv[2], ok);
+        tbox_set(&s_tb[5], "T3", tv[3], ok);
+        // 0.1.16: yleiskaavio, ei puoliotsikoita
+        ui_set_text(s_side_title[0], "");
+        ui_set_text(s_side_title[1], "");
+        tbox_set(&s_tb[2], "T5", tv[4], ok);
+        tbox_set(&s_tb[3], "T6", tv[5], ok);
+        tbox_set(&s_rt[0], "T7", tv[6], ok);
+        tbox_set(&s_rt[1], "T8", tv[7], ok);
     } else {
-        tbox_set(&s_tb[0], "T1 · PAKSU", tv[0], ok);
-        tbox_set(&s_tb[1], "T2 · OHUT", tv[2], ok);
+        tbox_set(&s_tb[0], "T1", tv[0], ok);
+        tbox_set(&s_tb[1], "T2", tv[2], ok);
         int out_side = heating ? 0 : 1;   // ulkoyksikon sarake
-        ui_set_text(s_side_title[out_side], "ULKOYKSIKKÖ");
-        ui_set_text(s_side_title[1 - out_side], "SISÄYKSIKKÖ");
+        ui_set_text(s_side_title[0], "");   // 0.1.16: ULKOYKSIKKÖ/SISÄYKSIKKÖ poistettu
+        ui_set_text(s_side_title[1], "");
         // ulkoyksikko: T3 kenno = t_liquid, T4 puhallus = t_discharge
         tbox_t outb[2], inb[2];
         if (out_side == 0) { outb[0] = s_tb[2]; outb[1] = s_tb[3]; inb[0] = s_rt[0]; inb[1] = s_rt[1]; }
         else { outb[0] = s_rt[0]; outb[1] = s_rt[1]; inb[0] = s_tb[2]; inb[1] = s_tb[3]; }
-        tbox_set(&outb[0], "T3 · KENNO", tv[3], ok);
-        tbox_set(&outb[1], "T4 · PUHALLUS", tv[1], ok);
-        tbox_set(&inb[0], "T5 · IMU", tv[4], ok);
-        tbox_set(&inb[1], "T6 · PUHALLUS", tv[5], ok);
+        tbox_set(&outb[0], "T3", tv[3], ok);
+        tbox_set(&outb[1], "T4", tv[1], ok);
+        tbox_set(&inb[0], "T5", tv[4], ok);
+        tbox_set(&inb[1], "T6", tv[5], ok);
     }
 
     bool alarm = link_show_alarm(ls, sv_uptime_s() * 1000u);
